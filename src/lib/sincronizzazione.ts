@@ -166,10 +166,20 @@ const TABELLE: Tabella[] = [
         tabella: "gruppo_sezioni",
         cancellaPer: "gruppo_id",
         estrai: (g) =>
-          ((g.sezioni as string[]) ?? []).map((s) => ({
-            gruppoId: g.id,
-            sezione: s,
-          })),
+          ((g.sezioni as string[]) ?? [])
+            // solo le sezioni che esistono ANCORA: nei dati vecchi può
+            // esserci "produzione" (menù cancellato) e il database la
+            // rifiuterebbe in blocco
+            .filter((s) =>
+              [
+                "oggi","calendario","contatti","aziende","prodotti",
+                "preventivi","report","assistenza","super-admin",
+              ].includes(s),
+            )
+            .map((s) => ({
+              gruppoId: g.id,
+              sezione: s,
+            })),
         colonne: [
           ["gruppoId", "gruppo_id"],
           ["sezione", "sezione"],
@@ -213,6 +223,121 @@ const TABELLE: Tabella[] = [
       ["ultimo", "ultimo", 0],
       ["numeri", "numeri"],
     ],
+  },
+
+  // ── CATALOGO SERVIZI (governo: lo spinge solo la Proprietà) ──────────
+  // Le sezioni/step del servizio in locale hanno id corti ("avvio") uguali
+  // per tutti i servizi: nel database diventano unici col prefisso del
+  // codice (SWGSMS1§avvio), e al ritorno il prefisso si toglie.
+  {
+    chiave: "crm-servizi",
+    tabella: "servizi",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["codice", "codice"],
+      ["nome", "nome"],
+      ["categoria", "categoria"],
+      ["ricorrenza", "ricorrenza", "una_tantum"],
+      ["descrizione", "descrizione"],
+      ["prezzoNetto", "prezzo_netto"],
+      ["prezzoAcquisto", "prezzo_acquisto"],
+      ["tempoOverride", "tempo_override"],
+      ["custom", "custom", false],
+      ["gruppoId", "gruppo_id"],
+      ["ricorrenteMensile", "ricorrente_mensile", false],
+      ["giorniPreparazione", "giorni_preparazione"],
+      ["giorniOkCliente", "giorni_ok_cliente"],
+      ["sottoTask", "sotto_task", []],
+      ["checklistAvvio", "checklist_avvio", []],
+      ["checklistChiusura", "checklist_chiusura", []],
+      ["creatoDaId", "creato_da_id"],
+      ["creatoDaNome", "creato_da_nome"],
+    ],
+    figli: [
+      {
+        tabella: "servizio_sezioni",
+        cancellaPer: "servizio_id",
+        estrai: (s) =>
+          ((s.sezioni as Record_[]) ?? []).map((sez, i) => ({
+            id: `${s.id}§${sez.id}`,
+            servizioId: s.id,
+            nome: sez.nome,
+            bloccante: sez.bloccante ?? false,
+            ordine: i,
+          })),
+        colonne: [
+          ["id", "id"],
+          ["servizioId", "servizio_id"],
+          ["nome", "nome"],
+          ["bloccante", "bloccante", false],
+          ["ordine", "ordine", 0],
+        ],
+      },
+      {
+        // cadono per cascata insieme alle sezioni
+        tabella: "servizio_step",
+        estrai: (s) =>
+          ((s.sezioni as Record_[]) ?? []).flatMap((sez) =>
+            ((sez.step as string[]) ?? []).map((testo, i) => ({
+              id: `${s.id}§${sez.id}§${i}`,
+              sezioneId: `${s.id}§${sez.id}`,
+              testo,
+              ordine: i,
+            })),
+          ),
+        colonne: [
+          ["id", "id"],
+          ["sezioneId", "sezione_id"],
+          ["testo", "testo"],
+          ["ordine", "ordine", 0],
+        ],
+      },
+      {
+        tabella: "servizio_specializzazioni",
+        cancellaPer: "servizio_id",
+        estrai: (s) =>
+          ((s.specializzazioni as string[]) ?? []).map((c) => ({
+            servizioId: s.id,
+            specializzazioneId: c,
+          })),
+        colonne: [
+          ["servizioId", "servizio_id"],
+          ["specializzazioneId", "specializzazione_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      // via il prefisso: "SWGSMS1§avvio" → "avvio" (e i vecchi id del
+      // travaso, "SWGSMS1:avvio", perdono il codice allo stesso modo)
+      const nudo = (dbId: string) =>
+        dbId.includes("§")
+          ? dbId.split("§").slice(1).join("§")
+          : dbId.includes(":")
+            ? dbId.split(":").slice(1).join(":")
+            : dbId;
+      const sezioni = (figli.servizio_sezioni ?? [])
+        .filter((s) => s.servizioId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+        .map((s) => ({
+          id: nudo(String(s.id)),
+          nome: s.nome,
+          ...(s.bloccante ? { bloccante: true } : {}),
+          step: (figli.servizio_step ?? [])
+            .filter((x) => x.sezioneId === s.id)
+            .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+            .map((x) => String(x.testo)),
+        }));
+      const spec = (figli.servizio_specializzazioni ?? [])
+        .filter((r) => r.servizioId === locale.id)
+        .map((r) => String(r.specializzazioneId));
+      return {
+        ...locale,
+        ...(sezioni.length > 0 ? { sezioni } : {}),
+        ...(spec.length > 0 ? { specializzazioni: spec } : {}),
+        sottoTask: locale.sottoTask ?? [],
+      };
+    },
   },
 
   {
@@ -703,7 +828,14 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-compiti",
     tabella: "compiti",
-    prima: (c) => ({ ...c, entroData: soloData(c.entroData) }),
+    prima: (c) => ({
+      ...c,
+      entroData: soloData(c.entroData),
+      // il database accetta solo le 3 aree vere: il resto diventa nulla
+      area: ["grafica", "marketing", "sviluppo"].includes(String(c.area))
+        ? c.area
+        : undefined,
+    }),
     colonne: [
       ...BASE,
       ["titolo", "titolo"],
@@ -826,120 +958,6 @@ const TABELLE: Tabella[] = [
     },
   },
 
-  // ── CATALOGO SERVIZI (governo: lo spinge solo la Proprietà) ──────────
-  // Le sezioni/step del servizio in locale hanno id corti ("avvio") uguali
-  // per tutti i servizi: nel database diventano unici col prefisso del
-  // codice (SWGSMS1§avvio), e al ritorno il prefisso si toglie.
-  {
-    chiave: "crm-servizi",
-    tabella: "servizi",
-    soloAdmin: true,
-    colonne: [
-      ...BASE,
-      ["codice", "codice"],
-      ["nome", "nome"],
-      ["categoria", "categoria"],
-      ["ricorrenza", "ricorrenza", "una_tantum"],
-      ["descrizione", "descrizione"],
-      ["prezzoNetto", "prezzo_netto"],
-      ["prezzoAcquisto", "prezzo_acquisto"],
-      ["tempoOverride", "tempo_override"],
-      ["custom", "custom", false],
-      ["gruppoId", "gruppo_id"],
-      ["ricorrenteMensile", "ricorrente_mensile", false],
-      ["giorniPreparazione", "giorni_preparazione"],
-      ["giorniOkCliente", "giorni_ok_cliente"],
-      ["sottoTask", "sotto_task", []],
-      ["checklistAvvio", "checklist_avvio", []],
-      ["checklistChiusura", "checklist_chiusura", []],
-      ["creatoDaId", "creato_da_id"],
-      ["creatoDaNome", "creato_da_nome"],
-    ],
-    figli: [
-      {
-        tabella: "servizio_sezioni",
-        cancellaPer: "servizio_id",
-        estrai: (s) =>
-          ((s.sezioni as Record_[]) ?? []).map((sez, i) => ({
-            id: `${s.id}§${sez.id}`,
-            servizioId: s.id,
-            nome: sez.nome,
-            bloccante: sez.bloccante ?? false,
-            ordine: i,
-          })),
-        colonne: [
-          ["id", "id"],
-          ["servizioId", "servizio_id"],
-          ["nome", "nome"],
-          ["bloccante", "bloccante", false],
-          ["ordine", "ordine", 0],
-        ],
-      },
-      {
-        // cadono per cascata insieme alle sezioni
-        tabella: "servizio_step",
-        estrai: (s) =>
-          ((s.sezioni as Record_[]) ?? []).flatMap((sez) =>
-            ((sez.step as string[]) ?? []).map((testo, i) => ({
-              id: `${s.id}§${sez.id}§${i}`,
-              sezioneId: `${s.id}§${sez.id}`,
-              testo,
-              ordine: i,
-            })),
-          ),
-        colonne: [
-          ["id", "id"],
-          ["sezioneId", "sezione_id"],
-          ["testo", "testo"],
-          ["ordine", "ordine", 0],
-        ],
-      },
-      {
-        tabella: "servizio_specializzazioni",
-        cancellaPer: "servizio_id",
-        estrai: (s) =>
-          ((s.specializzazioni as string[]) ?? []).map((c) => ({
-            servizioId: s.id,
-            specializzazioneId: c,
-          })),
-        colonne: [
-          ["servizioId", "servizio_id"],
-          ["specializzazioneId", "specializzazione_id"],
-        ],
-      },
-    ],
-    monta: (locale, figli) => {
-      // via il prefisso: "SWGSMS1§avvio" → "avvio" (e i vecchi id del
-      // travaso, "SWGSMS1:avvio", perdono il codice allo stesso modo)
-      const nudo = (dbId: string) =>
-        dbId.includes("§")
-          ? dbId.split("§").slice(1).join("§")
-          : dbId.includes(":")
-            ? dbId.split(":").slice(1).join(":")
-            : dbId;
-      const sezioni = (figli.servizio_sezioni ?? [])
-        .filter((s) => s.servizioId === locale.id)
-        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
-        .map((s) => ({
-          id: nudo(String(s.id)),
-          nome: s.nome,
-          ...(s.bloccante ? { bloccante: true } : {}),
-          step: (figli.servizio_step ?? [])
-            .filter((x) => x.sezioneId === s.id)
-            .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
-            .map((x) => String(x.testo)),
-        }));
-      const spec = (figli.servizio_specializzazioni ?? [])
-        .filter((r) => r.servizioId === locale.id)
-        .map((r) => String(r.specializzazioneId));
-      return {
-        ...locale,
-        ...(sezioni.length > 0 ? { sezioni } : {}),
-        ...(spec.length > 0 ? { specializzazioni: spec } : {}),
-        sottoTask: locale.sottoTask ?? [],
-      };
-    },
-  },
 ];
 
 const versoTabella = (colonne: Colonne, locale: Record_): Record_ => {
