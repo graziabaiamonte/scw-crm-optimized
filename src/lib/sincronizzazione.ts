@@ -63,6 +63,9 @@ type Tabella = {
    *  (le regole del database rifiuterebbero comunque: qui si evita il
    *  tentativo e la spia rossa inutile) */
   soloAdmin?: boolean;
+  /** lo store salva un OGGETTO (impostazioni, progressivi), non un elenco:
+   *  qui si spezza in righe {id, …} e si rimonta al contrario */
+  oggetto?: boolean;
 };
 
 const BASE: Colonne = [["id", "id"]];
@@ -80,6 +83,14 @@ const soloData = (v: unknown): unknown =>
 // preventivi prima dei progetti che ne nascono, i progetti prima dei piani
 // (e le cancellazioni si fanno al contrario).
 const TABELLE: Tabella[] = [
+  // ── SPECIALIZZAZIONI (anagrafica, prima del team che le usa) ──────────
+  {
+    chiave: "crm-specializzazioni",
+    tabella: "specializzazioni",
+    soloAdmin: true,
+    colonne: [...BASE, ["nome", "nome"], ["createdAt", "creato_at"]],
+  },
+
   // ── IL TEAM (governo: lo spinge solo la Proprietà) ────────────────────
   // La pagina «Utenti e Gruppi» è la plancia dell'admin: nome, mail,
   // ruolo, colore e specializzazioni salvati lì arrivano QUI e finiscono
@@ -122,6 +133,83 @@ const TABELLE: Tabella[] = [
     },
   },
 
+  // ── I GRUPPI (con membri e voci di menù) ──────────────────────────────
+  {
+    chiave: "crm-gruppi",
+    tabella: "gruppi",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["padreId", "padre_id"],
+      ["livello", "livello"],
+      ["createdAt", "creato_at"],
+    ],
+    figli: [
+      {
+        tabella: "gruppo_membri",
+        cancellaPer: "gruppo_id",
+        estrai: (g) =>
+          ((g.membri as string[]) ?? []).map((m) => ({
+            gruppoId: g.id,
+            utenteId: m,
+          })),
+        colonne: [
+          ["gruppoId", "gruppo_id"],
+          ["utenteId", "utente_id"],
+        ],
+      },
+      {
+        tabella: "gruppo_sezioni",
+        cancellaPer: "gruppo_id",
+        estrai: (g) =>
+          ((g.sezioni as string[]) ?? []).map((s) => ({
+            gruppoId: g.id,
+            sezione: s,
+          })),
+        colonne: [
+          ["gruppoId", "gruppo_id"],
+          ["sezione", "sezione"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const membri = (figli.gruppo_membri ?? [])
+        .filter((r) => r.gruppoId === locale.id)
+        .map((r) => String(r.utenteId));
+      const sezioni = (figli.gruppo_sezioni ?? [])
+        .filter((r) => r.gruppoId === locale.id)
+        .map((r) => String(r.sezione));
+      return {
+        ...locale,
+        membri,
+        ...(sezioni.length > 0 ? { sezioni } : {}),
+      };
+    },
+  },
+
+  // ── IMPOSTAZIONI e NUMERI PROGRESSIVI (oggetti, non elenchi) ─────────
+  {
+    chiave: "crm-impostazioni",
+    tabella: "impostazioni",
+    soloAdmin: true,
+    oggetto: true,
+    colonne: [
+      ["id", "chiave"],
+      ["valore", "valore"],
+    ],
+  },
+  {
+    chiave: "crm-progressivi",
+    tabella: "progressivi",
+    oggetto: true,
+    colonne: [
+      ["id", "registro"],
+      ["ultimo", "ultimo", 0],
+      ["numeri", "numeri"],
+    ],
+  },
+
   {
     chiave: "crm-contatti",
     tabella: "aziende",
@@ -154,6 +242,7 @@ const TABELLE: Tabella[] = [
       ["giorniPreparazione", "giorni_preparazione"],
       ["giorniOkCliente", "giorni_ok_cliente"],
       ["membroDiId", "membro_di_id"],
+      ["assegnatiA", "assegnati_a", []],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],
@@ -341,6 +430,8 @@ const TABELLE: Tabella[] = [
       ["gruppoId", "gruppo_id"],
       ["gruppoNome", "gruppo_nome"],
       ["specializzazioni", "specializzazioni", []],
+      ["assegnatiA", "assegnati_a", []],
+      ["assegnatiNomi", "assegnati_nomi", []],
       ["preventivoId", "preventivo_id"],
       ["servizioCodice", "servizio_codice"],
       ["quantita", "quantita"],
@@ -694,6 +785,7 @@ const TABELLE: Tabella[] = [
       ["descrizione", "descrizione"],
       ["stato", "stato", "aperto"],
       ["priorita", "priorita", "media"],
+      ["assegnatiA", "assegnati_a", []],
       ["chiusoAt", "chiuso_at"],
       ...FIRMA,
     ],
@@ -899,13 +991,33 @@ let accesa = false;
 // tornano indietro dal realtime e non devono suonare come "novità"
 let ultimaSpintaAt = 0;
 
-const leggiElenco = (chiave: string): Record_[] => {
+const leggiElenco = (t: Tabella): Record_[] => {
   try {
-    const v = JSON.parse(leggiLocale(chiave) || "[]");
+    const v = JSON.parse(leggiLocale(t.chiave) || (t.oggetto ? "{}" : "[]"));
+    if (t.oggetto) {
+      // {chiave: valore} → righe; il valore può essere semplice o un blocco
+      return Object.entries(v as Record_).map(([id, val]) =>
+        val !== null && typeof val === "object"
+          ? { id, ...(val as Record_) }
+          : { id, valore: val },
+      );
+    }
     return Array.isArray(v) ? (v as Record_[]) : [];
   } catch {
     return [];
   }
+};
+
+/** L'inverso: dalle righe all'oggetto che lo store si aspetta. */
+const versoOggetto = (righe: Record_[]): Record_ => {
+  const out: Record_ = {};
+  for (const r of righe) {
+    const { id, ...resto } = r;
+    const chiavi = Object.keys(resto);
+    out[String(id)] =
+      chiavi.length === 1 && chiavi[0] === "valore" ? resto.valore : resto;
+  }
+  return out;
 };
 
 /** La firma di un blocco: padre tradotto + tutti i suoi figli tradotti. */
@@ -1039,7 +1151,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     });
 
     const idDb = new Set(dalDb.map((r) => String(r.id)));
-    const locali = leggiElenco(t.chiave);
+    const locali = leggiElenco(t);
     const localePerId = new Map(locali.map((r) => [String(r.id), r]));
     // Sullo stesso id vince il database, MA CON PRUDENZA: se la copia
     // locale ha i figli (step, righe…) e quella del database è monca —
@@ -1077,7 +1189,10 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         [...e].sort((a, b) => String(a.id).localeCompare(String(b.id))),
       );
     if (stabile(fusi) !== stabile(locali)) {
-      salvaLocale(t.chiave, JSON.stringify(fusi));
+      salvaLocale(
+        t.chiave,
+        JSON.stringify(t.oggetto ? versoOggetto(fusi) : fusi),
+      );
       cambiatoLocale = true;
     }
     // quello che esiste solo qui (o che localmente è più completo) va su
@@ -1089,7 +1204,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   // da qui in poi: ogni salvataggio locale viene spinto
   onSalvaLocale((chiave) => {
     const t = TABELLE.find((x) => x.chiave === chiave);
-    if (t) void spingi(t, leggiElenco(chiave));
+    if (t) void spingi(t, leggiElenco(t));
   });
 
   // ── AGGIORNAMENTO LIVE ──────────────────────────────────────────────
