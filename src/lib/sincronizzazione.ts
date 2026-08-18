@@ -365,6 +365,8 @@ const TABELLE: Tabella[] = [
       ...p,
       // i vecchissimi non avevano lo stato, solo la spunta "bozza"
       stato: p.stato ?? (p.bozza ? "da_finire" : "pronto"),
+      // il preventivo non ha un "creato il" suo: vale la sua data
+      createdAt: p.createdAt ?? p.data,
     }),
     colonne: [
       ...BASE,
