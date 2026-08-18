@@ -1,0 +1,231 @@
+"use client";
+
+// Archivio LOCALE dei preventivi inviati. Nessun database.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { firma, chiSeiAdesso, elencoTeam } from "@/lib/team-store";
+import {
+  generaTaskDaPreventivo,
+  esistonoProgettiDiPreventivo,
+} from "@/lib/lavori-store";
+import { spostaInZona, updateContatto, getContatto } from "@/lib/contatti-store";
+import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
+import { addNotifica } from "@/lib/notifiche-store";
+import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
+
+// A che punto è il preventivo. "Da finire" lo mette il CRM al primo
+// salvataggio, "Inviato" parte da solo quando lo mandi, "Accettato" quando lo
+// chiudi vinto; gli altri li scegli tu nell'elenco.
+export type StatoPreventivo =
+  | "da_finire"
+  | "pronto"
+  | "inviato"
+  | "accettato"
+  | "non_accettato";
+
+export const STATI_PREVENTIVO: StatoPreventivo[] = [
+  "da_finire",
+  "pronto",
+  "inviato",
+  "accettato",
+  "non_accettato",
+];
+
+export const STATO_PREV_LABELS: Record<StatoPreventivo, string> = {
+  da_finire: "Da finire",
+  pronto: "Pronto",
+  inviato: "Inviato",
+  accettato: "Accettato SÌ",
+  non_accettato: "Accettato NO",
+};
+
+export const STATO_PREV_BADGE: Record<StatoPreventivo, string> = {
+  da_finire: "bg-slate-100 text-slate-600",
+  pronto: "bg-amber-100 text-amber-700",
+  inviato: "bg-blue-100 text-blue-700",
+  accettato: "bg-emerald-100 text-emerald-700",
+  non_accettato: "bg-red-100 text-red-700",
+};
+
+export type PreventivoInviato = {
+  id: string;
+  cliente: string;
+  contattoId?: string; // aggancio preciso al Contatto (se noto)
+  destinazione?: Destinazione; // solo quando è stato davvero inviato
+  righe: RigaPreventivo[];
+  scontoPct: number; // sconto FINALE su tutto (le righe hanno il loro)
+  scontoId?: string; // quale sconto dell'anagrafica era stato scelto
+  scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
+  /** Durata del contratto in MESI concordata col cliente: va nella zona
+   *  verde del contratto compilato. */
+  durataMesi?: number;
+  assegnatiA?: string[]; // persone/gruppi del CRM da tenere informati
+  data: string; // ISO
+  /** QUANDO È STATO MANDATO al cliente: lo timbra da sé il passaggio di stato
+   *  a "Inviato" ed è la data che finisce nella zona rossa del contratto
+   *  ("OFFERTA del …"). Diverso da `data`, che è la creazione. */
+  inviatoAt?: string;
+  modificatoAt?: string; // ISO: ultima modifica dopo l'invio
+  bozza?: boolean; // vecchio campo: sostituito da `stato`
+  stato?: StatoPreventivo;
+  // CHI HA FATTO IL PREVENTIVO: firmato dallo store al primo salvataggio.
+  // È il dato su cui gireranno le statistiche commerciali.
+  creatoDaId?: string;
+  creatoDaNome?: string;
+};
+
+/** Lo stato del preventivo (i record vecchi non ce l'hanno: si ricava). */
+export function statoPreventivo(p: PreventivoInviato): StatoPreventivo {
+  return p.stato ?? (p.bozza ? "da_finire" : "inviato");
+}
+
+const KEY = "crm-archivio-preventivi";
+const EMPTY: PreventivoInviato[] = [];
+let cache: PreventivoInviato[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): PreventivoInviato[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(
+      leggiLocale(KEY) || "[]",
+    ) as PreventivoInviato[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: PreventivoInviato[]) {
+  cache = next;
+  if (typeof window !== "undefined")
+    salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+export function archiviaPreventivo(
+  p: Omit<PreventivoInviato, "id" | "data">,
+): PreventivoInviato {
+  const item: PreventivoInviato = {
+    ...firma(),
+    ...p,
+    id: crypto.randomUUID(),
+    data: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+/**
+ * CAMBIO DI STATO — è l'unico interruttore del preventivo.
+ * Mettendo "Accettato SÌ" (dall'elenco o da dentro il preventivo) partono i
+ * PROGETTI per gli operativi, uno per pezzo venduto, e il cliente diventa
+ * cliente a tutti gli effetti. Su ogni altro stato non succede altro.
+ * Torna quanti progetti sono stati generati (0 se c'erano già).
+ */
+export function cambiaStatoPreventivo(
+  id: string,
+  stato: StatoPreventivo,
+): number {
+  const p = read().find((x) => x.id === id);
+  if (!p) return 0;
+  const prima = statoPreventivo(p);
+  // DATA DI INVIO: la timbra il passaggio a "Inviato" (i pulsanti "Invia" non
+  // ci sono più). Si scrive una volta sola: se il preventivo torna indietro e
+  // poi di nuovo a "Inviato", la data del primo invio resta quella buona.
+  updateInviato(id, {
+    stato,
+    ...(stato === "inviato" && !p.inviatoAt
+      ? { inviatoAt: new Date().toISOString() }
+      : {}),
+  });
+
+  // Chi segue il preventivo ("Assegnato a") lo trova nella campana: vale
+  // per OGNI cambio di stato, anche fatto dalla tendina dell'elenco.
+  const chiCambia = chiSeiAdesso();
+  if (prima !== stato) {
+    const destinatari = personeDa(p.assegnatiA ?? [], elencoGruppi()).filter(
+      (x) => x && x !== chiCambia?.id,
+    );
+    if (destinatari.length > 0) {
+      addNotifica({
+        tipo: "preventivo",
+        testo: `Il preventivo per ${p.cliente} è passato a "${STATO_PREV_LABELS[stato]}"`,
+        daNome: chiCambia?.nome,
+        perIds: destinatari,
+        href: `/preventivi?apri=${p.id}`,
+      });
+    }
+  }
+
+  if (stato !== "accettato") return 0;
+  if (esistonoProgettiDiPreventivo(id)) return 0;
+
+  // Il lead diventa cliente e la trattativa risulta vinta.
+  if (p.contattoId) {
+    spostaInZona(p.contattoId, "cliente");
+    updateContatto(p.contattoId, { stage: "vinto" });
+  }
+
+  const chi = chiSeiAdesso();
+  const creati = generaTaskDaPreventivo({
+    preventivoId: p.id,
+    clienteNome: p.cliente,
+    clienteId: p.contattoId,
+    // senza una consegna concordata vale la data di oggi
+    scadenza: p.scadenza ?? new Date().toISOString(),
+    // quanti mesi dura il contratto: per i servizi ricorrenti è il numero
+    // di giri mensili da creare
+    durataMesi: p.durataMesi,
+    // tappe dei piani su misura per questo cliente, se le ha (vincono su
+    // quelle del prodotto/servizio)
+    giorniPreparazioneCliente: getContatto(p.contattoId)?.giorniPreparazione,
+    giorniOkClienteCliente: getContatto(p.contattoId)?.giorniOkCliente,
+    righe: p.righe.map((r) => ({
+      codice: r.codice,
+      nome: r.nome,
+      quantita: r.quantita,
+      scadenza: r.scadenza,
+    })),
+    team: elencoTeam().map((x) => ({
+      id: x.id,
+      nome: x.nome,
+      ruolo: x.ruolo as string,
+      capabilities: x.capabilities as string[] | undefined,
+    })),
+    creatoDaId: chi?.id,
+    creatoDaNome: chi?.nome,
+  });
+  return creati.length;
+}
+
+/** Modifica di un preventivo già in archivio (si riapre e si aggiorna). */
+export function updateInviato(
+  id: string,
+  patch: Partial<Omit<PreventivoInviato, "id" | "data">>,
+) {
+  write(
+    read().map((p) =>
+      p.id === id
+        ? { ...p, ...patch, modificatoAt: new Date().toISOString() }
+        : p,
+    ),
+  );
+}
+
+export function removeInviato(id: string) {
+  write(read().filter((x) => x.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+export function useArchivioPreventivi(): PreventivoInviato[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

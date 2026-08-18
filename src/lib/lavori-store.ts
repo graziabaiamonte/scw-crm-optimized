@@ -1,0 +1,875 @@
+"use client";
+
+// Store LOCALE dei lavori assegnati (direttore → operativi). Nessun database:
+// serve a mostrare il flusso incrociato tra profili in anteprima.
+// Qui vive anche il MOTORE preventivo→task: ogni riga (servizio) del
+// preventivo accettato diventa UNA TASK contenitore — è poi l'operativo che,
+// prendendola in carico, la spezza in compiti sul proprio calendario.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import type { Capability } from "@/lib/roles";
+import { addNotifica } from "@/lib/notifiche-store";
+import {
+  getServizioByCodice,
+  oreStimate,
+  sezioniDi,
+  ricorrenteMensileDi,
+  giorniPreparazioneDi,
+  giorniOkClienteDi,
+  GIORNI_PREPARAZIONE_DEFAULT,
+  GIORNI_OK_CLIENTE_DEFAULT,
+} from "@/lib/servizi-store";
+import { areaDiServizio } from "@/lib/roles";
+// per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
+// (senso unico: piani-store non importa questo file, nessun giro)
+import { pianoDiLavoro, updateRigaPiano } from "@/lib/piani-store";
+
+// Destinatario di un lavoro: un operativo (per specializzazione/area) oppure il
+// direttore (il capo può assegnare anche al direttore). "esterni" resta solo
+// come voce legacy per i task salvati prima della suddivisione in aree.
+export type Destinatario = Capability | "direttore" | "venditore";
+
+export const DEST_LABELS: Record<Destinatario | "esterni", string> = {
+  grafica: "Grafica",
+  marketing: "Marketing",
+  sviluppo: "Sviluppo",
+  esterni: "Progetti esterni",
+  interni: "Progetti interni",
+  preventivista: "Preventivista",
+  direttore: "Referente operativo",
+  venditore: "Venditore",
+};
+
+export type StatoLavoro = "da_fare" | "in_corso" | "bloccato" | "completato";
+
+export const STATO_LAVORO_LABELS: Record<StatoLavoro, string> = {
+  da_fare: "Da fare",
+  in_corso: "In corso",
+  bloccato: "⛔ Bloccato",
+  completato: "Completato",
+};
+
+export type Priorita = "alta" | "media" | "bassa";
+export const PRIORITA: Priorita[] = ["alta", "media", "bassa"];
+export const PRIORITA_LABELS: Record<Priorita, string> = {
+  alta: "🔴 Alta",
+  media: "🟡 Media",
+  bassa: "🟢 Bassa",
+};
+/** Solo la parola, per quando il colore ce l'ha già la pastiglia. */
+export const PRIORITA_TESTO: Record<Priorita, string> = {
+  alta: "Alta",
+  media: "Media",
+  bassa: "Bassa",
+};
+export const PRIORITA_BADGE: Record<Priorita, string> = {
+  alta: "bg-red-100 text-red-700",
+  media: "bg-amber-100 text-amber-800",
+  bassa: "bg-emerald-100 text-emerald-700",
+};
+
+// ── PROGETTO: gli step di lavoro, copiati dall'anagrafica del servizio ──
+// Si copiano (non si leggono a vivo) perché il progetto è un impegno preso
+// col cliente: se domani il capo cambia il servizio, i lavori già venduti
+// non devono cambiare sotto i piedi di chi li sta facendo.
+export type StepProgetto = {
+  id: string;
+  testo: string;
+  fatto: boolean;
+  fattoAt?: string;
+  /** Se lo step nasce da una RIGA DEL PIANO approvata dal cliente, qui c'è
+   *  la riga: spuntandolo, la riga si timbra da sola "pubblicato". */
+  rigaPianoId?: string;
+  minuti?: number; // tempo davvero impiegato (ore e minuti insieme)
+  quando?: string; // ISO data+ora: quando è programmato in calendario
+  assegnatoA?: string; // chi se l'è preso (chi l'ha messo in agenda)
+  assegnatoNome?: string;
+  /** Chi l'ha davvero concluso: può non essere chi se l'era preso, e i
+   *  report ("chi ha fatto cosa e in quanto tempo") leggono questo. */
+  fattoDaId?: string;
+  fattoDaNome?: string;
+};
+
+export type SezioneProgetto = {
+  id: string;
+  nome: string;
+  bloccante?: boolean; // la prima: finché non è finita, le altre sono chiuse
+  step: StepProgetto[];
+};
+
+export type Lavoro = {
+  id: string;
+  titolo: string;
+  cliente?: string; // nome leggibile (snapshot)
+  clienteId?: string; // aggancio all'anagrafica (Contatto.id)
+  capability: Destinatario; // destinatario per ruolo/specializzazione
+  assegnatiA?: string[]; // persone specifiche (id da team-store) — anche più di una
+  assegnatiNomi?: string[]; // snapshot leggibile dei nomi
+  priorita?: Priorita;
+  scadenza?: string; // ISO date/ora facoltativa
+  link?: string; // brief, cartella Drive, file esterno…
+  note?: string; // istruzioni su come svolgere il lavoro
+  stato?: StatoLavoro;
+  gruppoId?: string; // assegnata a un GRUPPO di lavoro (la vedono solo i membri)
+  gruppoNome?: string;
+  creatoDaId?: string; // chi ha creato la task (per il permesso di eliminazione)
+  creatoDaNome?: string;
+  // ── Task generate dal MOTORE preventivo→task ──
+  preventivoId?: string; // preventivo di origine
+  servizioCodice?: string; // servizio venduto (per proporre i compiti)
+  quantita?: number;
+  /** Se il servizio era venduto in più pezzi: "Logo 2 di 3" */
+  numeroPezzo?: number;
+  pezziTotali?: number;
+  /** Gli step del progetto, divisi in sezioni (la prima è bloccante) */
+  sezioni?: SezioneProgetto[];
+  /** Specializzazione richiesta: con `gruppoId` decide chi vede il progetto
+   *  (copiata dal prodotto/servizio al momento dell'accettazione). */
+  specializzazioni?: Capability[];
+  oreBudget?: number; // budget ore della task (formula, ritoccabile dall'Admin)
+  completatoAt?: string; // quando è stata conclusa (per lo storico cliente)
+  // ── GIRO MENSILE (servizi ricorrenti: social, ADS, mail, GBP…) ──
+  /** Il mese che questo giro copre, in formato "2026-09". */
+  mese?: string;
+  numeroGiro?: number; // 3 di 24
+  giriTotali?: number;
+  /**
+   * MESE DI AVVIO: il primo mese pieno dopo l'accettazione serve a preparare
+   * il materiale e a far partire gli step iniziali (linee guida, tono di
+   * voce, accessi, template). Non ha un piano da far approvare al cliente:
+   * il primo piano ufficiale è quello del mese dopo, e si prepara proprio
+   * dentro questo mese.
+   */
+  giroDiAvvio?: boolean;
+  /** Da quando compare nella sveglia: apertura della finestra di
+   *  preparazione del piano: il 1° del mese precedente. Prima di questa data
+   *  il giro esiste ma non disturba nessuno. */
+  apreIl?: string;
+  /** Entro quando il piano va PREPARATO E MANDATO al cliente (di fabbrica il
+   *  15 del mese precedente). */
+  scadenzaInvio?: string;
+  /** Entro quando ci si aspetta l'OK del cliente (5 giorni dopo l'invio): se
+   *  non risponde, l'ok si dà per dato. */
+  scadenzaOk?: string;
+  /** Entro quando il piano è DEFINITIVO, modifiche comprese: il giorno prima
+   *  che il mese cominci. Diversa da `scadenza`, che è la fine del mese in
+   *  cui il lavoro va eseguito. */
+  scadenzaPiano?: string;
+  fatto: boolean;
+  createdAt: string;
+};
+
+// Stato effettivo (retro-compatibile con i lavori vecchi che hanno solo `fatto`).
+export function statoDi(l: Lavoro): StatoLavoro {
+  return l.stato ?? (l.fatto ? "completato" : "da_fare");
+}
+
+// ── PROGETTI: lettura degli step ────────────────────────────────────────
+
+/** Tutti gli step del progetto, nell'ordine delle sezioni. */
+export function stepDi(l: Lavoro): StepProgetto[] {
+  return (l.sezioni ?? []).flatMap((s) => s.step);
+}
+
+/**
+ * Le sezioni bloccanti sono finite? Finché non lo sono, il resto è chiuso.
+ * Nei giri mensili ce ne sono DUE (il piano da far approvare al cliente e la
+ * check-list di avvio del servizio): vanno finite tutte, non solo la prima.
+ */
+export function avvioFatto(l: Lavoro): boolean {
+  return (l.sezioni ?? [])
+    .filter((s) => s.bloccante)
+    .every((s) => s.step.every((x) => x.fatto));
+}
+
+/**
+ * Il piano del mese è pronto e approvato? È la prima sezione dei giri
+ * mensili. Serve alla sveglia per sapere quale scadenza mostrare: prima
+ * quella del piano, poi quella dei lavori del mese.
+ */
+/**
+ * La tappa del piano che l'operativo ha davanti ADESSO: mandarlo al cliente,
+ * oppure aspettare il suo ok. Torna null se il piano è chiuso, se è il mese
+ * di avvio o se il progetto non è un giro mensile: in quel caso la data che
+ * conta è la consegna dei lavori.
+ */
+export function tappaCorrente(
+  l: Lavoro,
+): { nome: "invio" | "ok"; quando?: string } | null {
+  if (!l.mese || l.giroDiAvvio) return null;
+  const sez = (l.sezioni ?? [])[0];
+  if (!sez) return null;
+  const [prep, ok] = sez.step;
+  if (prep && !prep.fatto) return { nome: "invio", quando: l.scadenzaInvio };
+  if (ok && !ok.fatto) return { nome: "ok", quando: l.scadenzaOk };
+  return null;
+}
+
+export function pianoApprovato(l: Lavoro): boolean {
+  // il mese di avvio non ha un piano da far approvare
+  if (!l.mese || l.giroDiAvvio) return true;
+  const sez = (l.sezioni ?? [])[0];
+  return !sez || sez.step.every((s) => s.fatto);
+}
+
+/** Il progetto è concluso quando TUTTI gli step di TUTTE le sezioni sono fatti. */
+export function progettoConcluso(l: Lavoro): boolean {
+  const step = stepDi(l);
+  return step.length > 0 && step.every((s) => s.fatto);
+}
+
+/**
+ * Chi può vedere e lavorare questo progetto:
+ * - chi ci è stato messo in "Assegnato a";
+ * - se il servizio ha un GRUPPO, tutti i suoi membri;
+ * - se ha anche una SPECIALIZZAZIONE, solo chi ce l'ha.
+ * Senza gruppo indicato resta la vecchia regola dell'area di competenza.
+ */
+export function puoVedereProgetto(
+  l: Lavoro,
+  persona: { id: string; capabilities?: Capability[] } | null,
+  membriDelGruppo: (gruppoId: string) => string[],
+): boolean {
+  if (!persona) return false;
+  if (l.assegnatiA?.includes(persona.id)) return true;
+  if (l.gruppoId) {
+    if (!membriDelGruppo(l.gruppoId).includes(persona.id)) return false;
+    const spec = l.specializzazioni ?? [];
+    if (spec.length === 0) return true;
+    return spec.some((s) => persona.capabilities?.includes(s));
+  }
+  return false;
+}
+
+/** Come si vede uno step: rosso da fare, arancione programmato, verde fatto. */
+export type StatoStep = "da_fare" | "programmato" | "fatto";
+export function statoStep(s: StepProgetto): StatoStep {
+  if (s.fatto) return "fatto";
+  return s.quando ? "programmato" : "da_fare";
+}
+
+export const COLORE_STEP: Record<StatoStep, string> = {
+  da_fare: "bg-red-100 text-red-700 border-red-200",
+  programmato: "bg-amber-100 text-amber-800 border-amber-200",
+  fatto: "bg-emerald-100 text-emerald-700 border-emerald-200",
+};
+export const PALLINO_STEP: Record<StatoStep, string> = {
+  da_fare: "bg-red-500",
+  programmato: "bg-amber-500",
+  fatto: "bg-emerald-500",
+};
+export const STATO_STEP_LABELS: Record<StatoStep, string> = {
+  da_fare: "Da programmare",
+  programmato: "Programmato",
+  fatto: "Fatto",
+};
+
+/** Minuti dichiarati sul progetto (somma degli step conclusi). */
+export function minutiProgetto(l: Lavoro): number {
+  return stepDi(l).reduce((n, s) => n + (s.minuti ?? 0), 0);
+}
+
+// ── TEMPO DI REALIZZO DELLO STEP ────────────────────────────────────────
+// È un dato solo: quanto ci vuole (o ci è voluto) a farlo. È anche la
+// fascia che lo step occupa in calendario. Si conta a mezz'ore.
+export const DURATA_STEP_DEFAULT = 60; // un'ora
+export const PASSO_MINUTI = 30;
+
+/** La durata dello step in minuti: senza indicazione vale un'ora. */
+export function durataStep(s: StepProgetto): number {
+  return s.minuti && s.minuti > 0 ? s.minuti : DURATA_STEP_DEFAULT;
+}
+
+/** Arrotonda alla mezz'ora (in giù): niente 11 o 28 minuti. */
+export function aMezzOre(minuti: number): number {
+  return Math.max(PASSO_MINUTI, Math.round(minuti / PASSO_MINUTI) * PASSO_MINUTI);
+}
+
+/**
+ * Uno step non si può programmare dopo la consegna del progetto.
+ * Restituisce il messaggio da mostrare, oppure null se la data va bene.
+ */
+export function fuoriScadenza(l: Lavoro, quando: string | Date): string | null {
+  if (!l.scadenza) return null;
+  const limite = new Date(l.scadenza);
+  limite.setHours(23, 59, 59, 999);
+  const d = new Date(quando);
+  if (d <= limite) return null;
+  return `Non puoi programmarlo dopo la consegna del ${limite.toLocaleDateString("it-IT")}.`;
+}
+
+/**
+ * Toglie uno step dal calendario: torna nella lista come DA FARE.
+ * Si azzera tutto — giorno, tempo di realizzo, "fatto" e chi l'ha fatto —
+ * perché rimetterlo da fare tenendo le ore dichiarate falserebbe i report.
+ */
+export function togliDalCalendario(lavoroId: string, stepId: string) {
+  aggiornaStep(lavoroId, stepId, {
+    quando: undefined,
+    minuti: undefined,
+    fatto: false,
+    fattoAt: undefined,
+    fattoDaId: undefined,
+    fattoDaNome: undefined,
+  });
+}
+
+/** Gli step già messi in calendario, con il progetto a cui appartengono. */
+export function stepProgrammati(
+  lavori: Lavoro[],
+): { lavoro: Lavoro; sezione: SezioneProgetto; step: StepProgetto }[] {
+  const out: { lavoro: Lavoro; sezione: SezioneProgetto; step: StepProgetto }[] =
+    [];
+  lavori.forEach((l) =>
+    (l.sezioni ?? []).forEach((sez) =>
+      sez.step.forEach((s) => {
+        if (s.quando) out.push({ lavoro: l, sezione: sez, step: s });
+      }),
+    ),
+  );
+  return out;
+}
+
+/** "2 h 30 min" da un totale di minuti. */
+export function oreMinuti(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h > 0 ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+}
+
+// ── MESI E FINESTRA DEL PIANO ───────────────────────────────────────────
+// Il mese si scrive "2026-09": ordinabile come testo e leggibile a occhio.
+
+/** Il mese di una data, in formato "2026-09". */
+export function chiaveMese(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Sposta un mese avanti di n mesi ("2026-11" + 3 = "2027-02"). */
+export function piuMesi(mese: string, n: number): string {
+  const [a, m] = mese.split("-").map(Number);
+  return chiaveMese(new Date(a, m - 1 + n, 1));
+}
+
+/** "2026-09" → "settembre 2026". */
+export function etichettaMese(mese: string): string {
+  const [a, m] = mese.split("-").map(Number);
+  return new Date(a, m - 1, 1).toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** Il primo giorno del mese, a mezzanotte. */
+export function primoDelMese(mese: string): Date {
+  const [a, m] = mese.split("-").map(Number);
+  return new Date(a, m - 1, 1, 0, 0, 0, 0);
+}
+
+/** L'ultimo istante del mese: è la consegna dei lavori di quel mese. */
+export function fineDelMese(mese: string): Date {
+  const [a, m] = mese.split("-").map(Number);
+  return new Date(a, m, 0, 23, 59, 0, 0);
+}
+
+/**
+ * LE TAPPE DEL PIANO di un mese, che si svolgono tutte dentro il mese
+ * PRECEDENTE (regola dell'azienda):
+ * - `apre`: il 1° del mese precedente, quando gli operativi possono partire;
+ * - `invio`: entro il giorno 15 il piano va preparato e mandato al cliente;
+ * - `ok`: il cliente ha 5 giorni per rispondere (quindi entro il 20); se non
+ *    risponde, l'ok si dà per dato;
+ * - `definitivo`: i giorni che restano fino a fine mese servono alle
+ *    modifiche, e all'ultimo istante il piano è definitivo e va in calendario.
+ * Esempio per il piano di novembre: apre il 1° ottobre, invio entro il 15
+ * ottobre, ok entro il 20, definitivo il 31 — e novembre parte.
+ */
+export function tappePiano(
+  mese: string,
+  giorniPreparazione: number,
+  giorniOkCliente: number,
+): { apre: Date; invio: Date; ok: Date; definitivo: Date } {
+  const primo = primoDelMese(mese);
+  const precedente = piuMesi(mese, -1);
+  const apre = primoDelMese(precedente);
+  const fine = fineDelMese(precedente);
+  // fine giornata del giorno indicato, senza sbordare dal mese
+  const aFineGiorno = (giorno: number) => {
+    const d = new Date(apre);
+    d.setDate(Math.min(Math.max(1, Math.round(giorno)), fine.getDate()));
+    d.setHours(23, 59, 0, 0);
+    return d;
+  };
+  const invio = aFineGiorno(giorniPreparazione);
+  const ok = aFineGiorno(giorniPreparazione + giorniOkCliente);
+  // il definitivo è l'ultimo istante del mese precedente: il giorno prima
+  // che il mese di lavoro cominci
+  const definitivo = new Date(primo);
+  definitivo.setMinutes(definitivo.getMinutes() - 1);
+  return { apre, invio, ok, definitivo };
+}
+
+/** La sveglia lo mostra? I giri dei mesi lontani restano fuori dai piedi
+ *  finché non si apre la loro finestra di preparazione. */
+export function finestraAperta(l: Lavoro, adesso: Date = new Date()): boolean {
+  return !l.apreIl || new Date(l.apreIl) <= adesso;
+}
+
+/** Titolo del progetto come lo vede l'operativo: Cliente + servizio + n. */
+export function titoloProgetto(l: Lavoro): string {
+  // il numero del pezzo si scrive per esteso: molti servizi finiscono già
+  // con un numero ("Stage 3") e "S1 3" si leggeva male
+  const pezzo =
+    l.pezziTotali && l.pezziTotali > 1
+      ? ` (${l.numeroPezzo} di ${l.pezziTotali})`
+      : "";
+  // per i giri mensili il mese conta più del numero: "· settembre 2026"
+  const mese = l.mese
+    ? ` · ${etichettaMese(l.mese)}${l.giroDiAvvio ? " (avvio)" : ""}`
+    : "";
+  return `${l.cliente ? `${l.cliente} · ` : ""}${l.titolo}${pezzo}${mese}`;
+}
+
+/** Modifica uno step del progetto (programmazione, conclusione, tempo). */
+export function aggiornaStep(
+  lavoroId: string,
+  stepId: string,
+  patch: Partial<StepProgetto>,
+) {
+  // se lo step viene da una riga del piano, l'esito va timbrato anche lì
+  let rigaDaTimbrare: {
+    rigaId: string;
+    fatto: boolean;
+    daId?: string;
+    daNome?: string;
+  } | null = null;
+  write(
+    read().map((l) => {
+      if (l.id !== lavoroId || !l.sezioni) return l;
+      const sezioni = l.sezioni.map((sez) => ({
+        ...sez,
+        step: sez.step.map((s) => {
+          if (s.id !== stepId) return s;
+          const nuovo = { ...s, ...patch };
+          if (nuovo.rigaPianoId && patch.fatto !== undefined) {
+            rigaDaTimbrare = {
+              rigaId: nuovo.rigaPianoId,
+              fatto: nuovo.fatto,
+              daId: nuovo.fattoDaId,
+              daNome: nuovo.fattoDaNome,
+            };
+          }
+          return nuovo;
+        }),
+      }));
+      const next: Lavoro = { ...l, sezioni };
+      // Tutti gli step fatti → il progetto è concluso (e sparisce dai da fare)
+      const tutti = sezioni.flatMap((x) => x.step);
+      const finito = tutti.length > 0 && tutti.every((s) => s.fatto);
+      next.stato = finito ? "completato" : "in_corso";
+      next.fatto = finito;
+      next.completatoAt = finito
+        ? (l.completatoAt ?? new Date().toISOString())
+        : undefined;
+      return next;
+    }),
+  );
+  // Fuori dal giro di scrittura: la riga del piano diventa "pubblicato"
+  // quando lo step si spunta (e torna "programmato" se si toglie la spunta).
+  if (rigaDaTimbrare) {
+    const { rigaId, fatto, daId, daNome } = rigaDaTimbrare as {
+      rigaId: string;
+      fatto: boolean;
+      daId?: string;
+      daNome?: string;
+    };
+    const piano = pianoDiLavoro(lavoroId);
+    if (piano)
+      updateRigaPiano(piano.id, rigaId, {
+        stato: fatto ? "pubblicato" : "programmato",
+        pubblicatoAt: fatto ? new Date().toISOString() : undefined,
+        fattoDaId: fatto ? daId : undefined,
+        fattoDaNome: fatto ? daNome : undefined,
+      });
+  }
+}
+
+/** Un progetto per id, letto fresco (per i moduli, non per i componenti). */
+export function getLavoro(id: string): Lavoro | undefined {
+  return read().find((l) => l.id === id);
+}
+
+const KEY = "crm-lavori";
+const EMPTY: Lavoro[] = [];
+let cache: Lavoro[] | null = null;
+const listeners = new Set<() => void>();
+
+/**
+ * AUTO-RIPARAZIONE: un progetto nato da un servizio non può stare senza
+ * step (0/0). Se li ha persi — successo con una sincronizzazione fallita a
+ * metà — si ricostruiscono dal modello del suo servizio, come alla nascita
+ * (piano del mese compreso, per i giri). Torna true se ha riparato.
+ */
+function riparaSezioni(elenco: Lavoro[]): boolean {
+  let riparato = false;
+  for (const l of elenco) {
+    if (l.fatto) continue;
+    // monco = nemmeno UNO step in tutto il progetto (le sezioni possono
+    // esserci, vuote: è la cicatrice della spinta fallita a metà)
+    const stepTotali = (l.sezioni ?? []).reduce(
+      (n, s) => n + (s.step?.length ?? 0),
+      0,
+    );
+    if (stepTotali > 0) continue;
+    if (!l.servizioCodice) continue; // task a mano: niente da ricostruire
+    const servizio = getServizioByCodice(l.servizioCodice);
+    if (!servizio) continue;
+    const base: SezioneProgetto[] = sezioniDi(servizio).map((sez) => ({
+      id: crypto.randomUUID(),
+      nome: sez.nome,
+      bloccante: sez.bloccante,
+      step: sez.step.map((t) => ({
+        id: crypto.randomUUID(),
+        testo: t,
+        fatto: false,
+      })),
+    }));
+    l.sezioni =
+      l.mese && !l.giroDiAvvio
+        ? [sezionePiano(l.mese), ...base]
+        : base;
+    riparato = true;
+  }
+  return riparato;
+}
+
+function read(): Lavoro[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Lavoro[];
+    // senza avvisare nessuno: siamo dentro una lettura (il salvataggio
+    // parte comunque verso il database, tramite l'orecchio della sync)
+    if (riparaSezioni(cache)) salvaLocale(KEY, JSON.stringify(cache));
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Lavoro[]) {
+  cache = next;
+  if (typeof window !== "undefined") {
+    salvaLocale(KEY, JSON.stringify(next));
+  }
+  listeners.forEach((l) => l());
+}
+
+export type NuovoLavoro = Omit<Lavoro, "id" | "createdAt" | "fatto">;
+
+export function addLavoro(l: NuovoLavoro): Lavoro {
+  const item: Lavoro = {
+    ...l,
+    id: crypto.randomUUID(),
+    fatto: false,
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+// ── MOTORE preventivo→TASK ──────────────────────────────────────────────
+// Ogni riga (servizio venduto) diventa UNA TASK contenitore con budget ore
+// (formula, ritoccabile dall'Admin al passaggio) e scadenza concordata col
+// cliente. Auto-assegnata all'operativo dell'area, con NOTIFICA anche al
+// referente operativo. I compiti li creerà l'operativo prendendola in carico.
+/**
+ * La sezione BLOCCANTE che apre ogni giro mensile: finché il piano del mese
+ * non è pronto e il cliente non ha detto sì, il resto del giro resta chiuso
+ * — è la regola dell'utente («solo con l'ok del cliente si va in calendario»).
+ * Quando ci sarà la tabella del piano, questi due step si spunteranno da soli.
+ */
+function sezionePiano(mese: string): SezioneProgetto {
+  return {
+    id: crypto.randomUUID(),
+    nome: `Piano di ${etichettaMese(mese)}`,
+    bloccante: true,
+    step: [
+      {
+        id: crypto.randomUUID(),
+        testo: `Preparare il piano di ${etichettaMese(mese)} e mandarlo al cliente`,
+        fatto: false,
+      },
+      {
+        id: crypto.randomUUID(),
+        testo:
+          "OK del cliente (se non risponde entro la scadenza vale come dato)",
+        fatto: false,
+      },
+    ],
+  };
+}
+
+export function generaTaskDaPreventivo(params: {
+  preventivoId: string;
+  clienteNome: string;
+  clienteId?: string;
+  scadenza: string; // ISO — scadenza del preventivo (vale se la riga non ne ha)
+  /** Durata del contratto in mesi: quanti giri mensili generare per i
+   *  servizi ricorrenti. Senza questo numero se ne genera uno solo. */
+  durataMesi?: number;
+  /** Tappe dei piani su misura per QUESTO cliente: se ci sono vincono su
+   *  quelle del prodotto/servizio. */
+  giorniPreparazioneCliente?: number;
+  giorniOkClienteCliente?: number;
+  righe: {
+    codice: string;
+    nome: string;
+    quantita: number;
+    ore?: number;
+    scadenza?: string; // scadenza pattuita per QUESTA riga
+  }[];
+  team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
+  creatoDaId?: string;
+  creatoDaNome?: string;
+}): Lavoro[] {
+  const referenti = params.team.filter((p) => p.ruolo === "responsabile");
+  const creati: Lavoro[] = [];
+  params.righe.forEach((riga) => {
+    const servizio = getServizioByCodice(riga.codice);
+    const area = areaDiServizio(riga.nome);
+    // LE FIGURE CHE SERVONO: quelle scritte sulla scheda del servizio
+    // («Chi lo lavora» — possono essere più d'una: il social vuole grafica
+    // E marketing). Se la scheda non dice niente, si ripiega sull'area
+    // dedotta dal nome, come prima.
+    const figure =
+      servizio?.specializzazioni && servizio.specializzazioni.length > 0
+        ? servizio.specializzazioni
+        : [area];
+    // Auto-assegnazione: UN operativo per ogni figura richiesta (il
+    // referente, notificato, può poi riassegnare dal calendario).
+    const operatori: { id: string; nome: string }[] = [];
+    for (const figura of figure) {
+      const p = params.team.find(
+        (x) => x.ruolo === "operativo" && x.capabilities?.includes(figura),
+      );
+      if (p && !operatori.some((o) => o.id === p.id)) operatori.push(p);
+    }
+    const oreUnitarie =
+      riga.ore ?? (servizio ? (oreStimate(servizio) ?? undefined) : undefined);
+    const pezzi = Math.max(1, Math.round(riga.quantita || 1));
+    const scadenzaRiga = riga.scadenza || params.scadenza;
+
+    // SERVIZIO RICORRENTE (social, ADS, mail marketing, GBP…): non nasce un
+    // progetto solo, ma un GIRO per ogni mese di durata del contratto, e
+    // ogni giro rifà tutte le sezioni da capo.
+    const ricorrente = servizio ? ricorrenteMensileDi(servizio) : false;
+    const mesi = ricorrente
+      ? Math.max(1, Math.round(params.durataMesi ?? 1))
+      : 1;
+    // A CASCATA: prima quello che è scritto sul cliente, poi quello del
+    // prodotto/servizio, e solo alla fine il valore di fabbrica.
+    const giorniPrep =
+      params.giorniPreparazioneCliente ??
+      (servizio ? giorniPreparazioneDi(servizio) : GIORNI_PREPARAZIONE_DEFAULT);
+    const giorniOk =
+      params.giorniOkClienteCliente ??
+      (servizio ? giorniOkClienteDi(servizio) : GIORNI_OK_CLIENTE_DEFAULT);
+    // Il primo giro è il mese SUCCESSIVO all'accettazione, e qualunque sia il
+    // giorno in cui il preventivo è stato accettato quel mese è INTERO: è il
+    // MESE DI AVVIO, dedicato a preparare il materiale e a far partire gli
+    // step iniziali. Il primo mese ufficiale, quello col piano da far
+    // approvare, è quello dopo — e il suo piano si prepara proprio durante
+    // l'avvio. Dei mesi venduti, quindi, il primo è di avvio e gli altri
+    // hanno il piano.
+    const primoMese = piuMesi(chiaveMese(new Date()), 1);
+    // con un mese solo venduto non ha senso bruciarlo in avvio: si pianifica
+    const conAvvio = ricorrente && mesi >= 2;
+
+    // Le sezioni del servizio, copiate NUOVE ogni volta: due giri non devono
+    // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.
+    const sezioniServizio = (): SezioneProgetto[] | undefined =>
+      servizio
+        ? sezioniDi(servizio).map((sez) => ({
+            id: crypto.randomUUID(),
+            nome: sez.nome,
+            bloccante: sez.bloccante,
+            step: sez.step.map((t) => ({
+              id: crypto.randomUUID(),
+              testo: t,
+              fatto: false,
+            })),
+          }))
+        : undefined;
+
+    // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
+    // se ricorrente, per ogni mese venduto.
+    for (let n = 1; n <= pezzi; n++) {
+      for (let g = 1; g <= mesi; g++) {
+        const mese = ricorrente ? piuMesi(primoMese, g - 1) : undefined;
+        // il primo giro dei ricorrenti è l'avvio: nessun piano da approvare,
+        // e si vede subito nella sveglia perché il lavoro parte adesso
+        const avvio = conAvvio && g === 1;
+        const tappe =
+          mese && !avvio ? tappePiano(mese, giorniPrep, giorniOk) : null;
+        const sezioniGiro = sezioniServizio();
+        const item = addLavoro({
+          titolo: riga.nome,
+          cliente: params.clienteNome,
+          clienteId: params.clienteId,
+          capability: area,
+          assegnatiA: operatori.length ? operatori.map((o) => o.id) : undefined,
+          assegnatiNomi: operatori.length
+            ? operatori.map((o) => o.nome)
+            : undefined,
+          // il giro si lavora DENTRO il suo mese; la scadenza del piano è
+          // un'altra cosa e sta in `scadenzaPiano`
+          scadenza: mese ? fineDelMese(mese).toISOString() : scadenzaRiga,
+          stato: "da_fare",
+          preventivoId: params.preventivoId,
+          servizioCodice: riga.codice,
+          quantita: pezzi,
+          numeroPezzo: n,
+          pezziTotali: pezzi,
+          mese,
+          numeroGiro: mese ? g : undefined,
+          giriTotali: mese ? mesi : undefined,
+          giroDiAvvio: avvio || undefined,
+          apreIl: tappe?.apre.toISOString(),
+          scadenzaInvio: tappe?.invio.toISOString(),
+          scadenzaOk: tappe?.ok.toISOString(),
+          scadenzaPiano: tappe?.definitivo.toISOString(),
+          // chi potrà vederlo e lavorarlo (dall'anagrafica del servizio)
+          gruppoId: servizio?.gruppoId,
+          specializzazioni: servizio?.specializzazioni,
+          // gli step del servizio, congelati su questo progetto; nei giri
+          // mensili davanti a tutto c'è il piano da far approvare
+          sezioni:
+            mese && !avvio
+              ? [sezionePiano(mese), ...(sezioniGiro ?? [])]
+              : sezioniGiro,
+          // il budget ore è per pezzo (ogni pezzo è un progetto a sé)
+          oreBudget:
+            riga.ore != null
+              ? Math.round((riga.ore / pezzi) * 10) / 10
+              : (oreUnitarie ?? undefined),
+          creatoDaId: params.creatoDaId,
+          creatoDaNome: params.creatoDaNome,
+        });
+        creati.push(item);
+      }
+    }
+  });
+
+  // Una notifica sola per persona, non una per pezzo — e ora un progetto
+  // può avere PIÙ assegnatari (una persona per figura richiesta).
+  const perOperatore = new Map<string, Lavoro[]>();
+  creati.forEach((l) => {
+    for (const id of l.assegnatiA ?? []) {
+      perOperatore.set(id, [...(perOperatore.get(id) ?? []), l]);
+    }
+  });
+  // Nel testo si distinguono i progetti "una volta sola" dai giri mensili:
+  // 24 giri annunciati come "24 progetti" facevano paura per niente.
+  const conta = (lavori: Lavoro[]) => {
+    const giri = lavori.filter((l) => l.mese).length;
+    const singoli = lavori.length - giri;
+    const pezzi = [
+      singoli > 0 ? `${singoli} progett${singoli === 1 ? "o" : "i"}` : "",
+      giri > 0
+        ? `${giri} pian${giri === 1 ? "o" : "i"} mensil${giri === 1 ? "e" : "i"}`
+        : "",
+    ].filter(Boolean);
+    return {
+      testo: pezzi.join(" e "),
+      coda:
+        giri > 0
+          ? " — i piani mensili compaiono uno per mese, quando si apre la finestra di preparazione"
+          : "",
+    };
+  };
+  perOperatore.forEach((lavori, id) => {
+    if (id === params.creatoDaId) return;
+    const c = conta(lavori);
+    addNotifica({
+      tipo: "task",
+      testo: `${params.creatoDaNome ?? "Il CRM"} ti ha assegnato ${c.testo} di ${params.clienteNome}: aprili dalla sveglia per programmarne gli step${c.coda}`,
+      daNome: params.creatoDaNome,
+      perIds: [id],
+      href: "/calendario",
+    });
+  });
+  const referentiDaAvvisare = referenti.filter(
+    (r) => r.id !== params.creatoDaId,
+  );
+  if (referentiDaAvvisare.length > 0 && creati.length > 0) {
+    addNotifica({
+      tipo: "task",
+      testo: `Dal preventivo di ${params.clienteNome}: ${conta(creati).testo} generati`,
+      daNome: params.creatoDaNome,
+      perIds: referentiDaAvvisare.map((r) => r.id),
+      href: "/calendario",
+    });
+  }
+  return creati;
+}
+
+export function toggleLavoro(id: string) {
+  write(
+    read().map((l) =>
+      l.id === id
+        ? {
+            ...l,
+            fatto: !l.fatto,
+            stato: !l.fatto ? "completato" : "da_fare",
+            completatoAt: !l.fatto ? new Date().toISOString() : undefined,
+          }
+        : l,
+    ),
+  );
+}
+
+export function updateLavoro(id: string, patch: Partial<Lavoro>) {
+  write(read().map((l) => (l.id === id ? { ...l, ...patch } : l)));
+}
+
+export function setStatoLavoro(id: string, stato: StatoLavoro) {
+  write(
+    read().map((l) =>
+      l.id === id
+        ? {
+            ...l,
+            stato,
+            fatto: stato === "completato",
+            completatoAt:
+              stato === "completato"
+                ? (l.completatoAt ?? new Date().toISOString())
+                : undefined,
+          }
+        : l,
+    ),
+  );
+}
+
+export function removeLavoro(id: string) {
+  write(read().filter((l) => l.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/** Ci sono già i progetti di questo preventivo? (evita di generarli due
+ *  volte se lo stato torna su "Accettato SÌ" una seconda volta). */
+export function esistonoProgettiDiPreventivo(preventivoId: string): boolean {
+  return read().some((l) => l.preventivoId === preventivoId);
+}
+
+export function useLavori(): Lavoro[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

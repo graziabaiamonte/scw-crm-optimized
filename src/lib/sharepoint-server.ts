@@ -1,0 +1,233 @@
+// COLLEGAMENTO A SHAREPOINT — gira SOLO sul server.
+// Il CRM si presenta a Microsoft come applicazione (non come persona) usando
+// i tre dati del file .env.local. Il segreto non esce mai da qui: il browser
+// riceve solo l'elenco dei file.
+//
+// Perché il CRM veda qualcosa servono due cose, fatte una volta sola:
+//  1. il permesso Sites.Selected sulla registrazione app (Entra ID);
+//  2. la concessione su QUEL sito (chiamata a Graph /sites/{id}/permissions).
+// Senza la seconda, Microsoft risponde "accesso negato" anche se il resto è
+// a posto: è il caso più frequente quando qualcosa non funziona.
+
+const GRAPH = "https://graph.microsoft.com/v1.0";
+
+/** Il sito dedicato ai contratti. Si può cambiare da .env.local. */
+export const SITO_CONTRATTI =
+  process.env.SHAREPOINT_SITE_URL ??
+  "https://scalaweborg.sharepoint.com/sites/SITOCRM";
+
+/**
+ * L'IDENTIFICATIVO del sito, quello coi tre pezzi separati da virgola.
+ * Con `Sites.Selected` Microsoft NON lascia cercare il sito per indirizzo
+ * (risponde "generalException"): bisogna chiederlo per id. Questo è l'id
+ * del sito dei contratti, lo stesso usato per dargli il permesso.
+ */
+export const ID_SITO_CONTRATTI =
+  process.env.SHAREPOINT_SITE_ID ??
+  "scalaweborg.sharepoint.com,585d54df-e80d-47be-a97e-09020f752fd4,85d0d05b-c213-486a-a1eb-c96e77dbe484";
+
+export type EsitoSharePoint<T> =
+  | { ok: true; dati: T }
+  | { ok: false; errore: string; dettaglio?: string };
+
+function mancanti(): string[] {
+  return [
+    ["MICROSOFT_TENANT_ID", process.env.MICROSOFT_TENANT_ID],
+    ["MICROSOFT_CLIENT_ID", process.env.MICROSOFT_CLIENT_ID],
+    ["MICROSOFT_CLIENT_SECRET", process.env.MICROSOFT_CLIENT_SECRET],
+  ]
+    .filter(([, v]) => !v)
+    .map(([k]) => k as string);
+}
+
+/** Il gettone di accesso: vale un'ora, lo richiediamo a ogni chiamata. */
+async function gettone(): Promise<EsitoSharePoint<string>> {
+  const buchi = mancanti();
+  if (buchi.length > 0) {
+    return {
+      ok: false,
+      errore:
+        "Mancano le credenziali Microsoft nel file .env.local del progetto.",
+      dettaglio: `Da compilare: ${buchi.join(", ")}`,
+    };
+  }
+
+  const risposta = await fetch(
+    `https://login.microsoftonline.com/${process.env.MICROSOFT_TENANT_ID}/oauth2/v2.0/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: process.env.MICROSOFT_CLIENT_ID!,
+        client_secret: process.env.MICROSOFT_CLIENT_SECRET!,
+        scope: "https://graph.microsoft.com/.default",
+        grant_type: "client_credentials",
+      }),
+      cache: "no-store",
+    },
+  );
+
+  const dati = (await risposta.json()) as {
+    access_token?: string;
+    error?: string;
+    error_description?: string;
+  };
+  if (!risposta.ok || !dati.access_token) {
+    return {
+      ok: false,
+      errore: "Microsoft non ha accettato le credenziali del CRM.",
+      // il messaggio di Microsoft è lungo: si tiene solo la prima riga
+      dettaglio: (dati.error_description ?? dati.error ?? "").split("\r\n")[0],
+    };
+  }
+  return { ok: true, dati: dati.access_token };
+}
+
+async function chiedi<T>(
+  token: string,
+  percorso: string,
+): Promise<EsitoSharePoint<T>> {
+  const risposta = await fetch(`${GRAPH}${percorso}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const dati = await risposta.json();
+  if (!risposta.ok) {
+    const codice = dati?.error?.code ?? String(risposta.status);
+    return {
+      ok: false,
+      errore:
+        codice === "accessDenied"
+          ? "Il CRM è riconosciuto, ma non ha accesso a questo sito: manca la concessione su /sites/{id}/permissions."
+          : `Microsoft ha risposto: ${codice}`,
+      dettaglio: dati?.error?.message,
+    };
+  }
+  return { ok: true, dati: dati as T };
+}
+
+export type FileSharePoint = {
+  nome: string;
+  /** dove sta dentro la raccolta, es. "- Contratti Matrici" */
+  cartella?: string;
+  dimensione?: number;
+  modificato?: string;
+  link?: string;
+  /** l'identificativo del file, serve per scaricarlo */
+  id?: string;
+};
+
+type VoceGraph = {
+  id: string;
+  name: string;
+  size?: number;
+  lastModifiedDateTime?: string;
+  webUrl?: string;
+  folder?: unknown;
+};
+
+/** Scarica un file per identificativo (i byte del .docx). */
+export async function scaricaFile(
+  idFile: string,
+  idSito = ID_SITO_CONTRATTI,
+): Promise<EsitoSharePoint<Uint8Array>> {
+  const t = await gettone();
+  if (!t.ok) return t;
+  const r = await fetch(
+    `${GRAPH}/sites/${idSito}/drive/items/${idFile}/content`,
+    { headers: { Authorization: `Bearer ${t.dati}` }, cache: "no-store" },
+  );
+  if (!r.ok)
+    return {
+      ok: false,
+      errore: `Non riesco a scaricare il modello (${r.status}).`,
+    };
+  return { ok: true, dati: new Uint8Array(await r.arrayBuffer()) };
+}
+
+/**
+ * Il modello giusto per il tipo di contratto. Si riconosce dal nome del
+ * file: "…Rateale…" oppure "…Unatantum…". Così se un domani il file viene
+ * rinominato o spostato in un'altra sottocartella lo si trova lo stesso.
+ */
+export async function modelloPerTipo(
+  tipo: "rateale" | "una_tantum",
+): Promise<EsitoSharePoint<{ nome: string; file: Uint8Array }>> {
+  const elenco = await elencoModelli();
+  if (!elenco.ok) return elenco;
+  const cerca = tipo === "rateale" ? /rateale/i : /una\s*tantum/i;
+  const trovato = elenco.dati.file.find(
+    (f) => f.nome.toLowerCase().endsWith(".docx") && cerca.test(f.nome),
+  );
+  if (!trovato?.id)
+    return {
+      ok: false,
+      errore:
+        tipo === "rateale"
+          ? "Su SharePoint non trovo il modello del contratto Rateale/Mensile."
+          : "Su SharePoint non trovo il modello del contratto Una Tantum.",
+      dettaglio: `File presenti: ${elenco.dati.file.map((f) => f.nome).join(", ") || "nessuno"}`,
+    };
+  const byte = await scaricaFile(trovato.id);
+  if (!byte.ok) return byte;
+  return { ok: true, dati: { nome: trovato.nome, file: byte.dati } };
+}
+
+/** I file (e le cartelle) della raccolta Documenti del sito dei contratti. */
+export async function elencoModelli(
+  idSito = ID_SITO_CONTRATTI,
+): Promise<EsitoSharePoint<{ sito: string; file: FileSharePoint[] }>> {
+  const t = await gettone();
+  if (!t.ok) return t;
+
+  const info = await chiedi<{ id: string; displayName?: string }>(
+    t.dati,
+    `/sites/${idSito}`,
+  );
+  if (!info.ok) return info;
+
+  // I modelli possono stare in una sottocartella (da noi: "- Contratti
+  // Matrici"): si guarda la radice e si entra nelle cartelle che si trovano.
+  const trovati: FileSharePoint[] = [];
+  const leggi = async (
+    percorso: string,
+    dentro: string | undefined,
+  ): Promise<string | null> => {
+    const r = await chiedi<{ value: VoceGraph[] }>(t.dati, percorso);
+    if (!r.ok) return r.errore;
+    for (const v of r.dati.value) {
+      if (v.folder) {
+        // una sola discesa: basta per com'è organizzata la cartella
+        if (!dentro)
+          await leggi(
+            `/sites/${info.dati.id}/drive/items/${v.id}/children`,
+            v.name,
+          );
+        continue;
+      }
+      trovati.push({
+        nome: v.name,
+        cartella: dentro,
+        dimensione: v.size,
+        modificato: v.lastModifiedDateTime,
+        link: v.webUrl,
+        id: v.id,
+      });
+    }
+    return null;
+  };
+
+  const errore = await leggi(
+    `/sites/${info.dati.id}/drive/root/children`,
+    undefined,
+  );
+  if (errore) return { ok: false, errore };
+
+  return {
+    ok: true,
+    dati: {
+      sito: info.dati.displayName ?? SITO_CONTRATTI,
+      file: trovati,
+    },
+  };
+}

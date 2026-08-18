@@ -1,0 +1,385 @@
+"use client";
+
+// Store LOCALE dei contatti — salva nel browser (localStorage), nessun database.
+// Quando collegheremo Supabase, questo verrà sostituito dalle query reali.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { firma } from "@/lib/team-store";
+
+export type TipoContatto = "lead" | "chiamare" | "incontrare" | "da_fare";
+
+// Pipeline commerciale del lead.
+export type PipelineStage =
+  | "nuovo"
+  | "contattato"
+  | "appuntamento"
+  | "proposta"
+  | "vinto"
+  | "perso";
+
+export const STAGES: PipelineStage[] = [
+  "nuovo",
+  "contattato",
+  "appuntamento",
+  "proposta",
+  "vinto",
+  "perso",
+];
+
+export const STAGE_LABELS: Record<PipelineStage, string> = {
+  nuovo: "Nuovo",
+  contattato: "Contattato",
+  appuntamento: "Appuntamento",
+  proposta: "Proposta",
+  vinto: "Vinto",
+  perso: "Perso",
+};
+
+// ── Zone dell'anagrafica ────────────────────────────────────────────────
+// Una sola tabella con un classificatore: così un contatto che diventa
+// cliente conserva tutto il suo storico (non si perde nulla nel passaggio).
+export type Relazione = "contatto" | "cliente" | "partner" | "fornitore";
+
+export const RELAZIONI: Relazione[] = [
+  "contatto",
+  "cliente",
+  "partner",
+  "fornitore",
+];
+
+// Etichette al plurale (per le tab zona) e al singolare (per le azioni).
+export const RELAZIONE_LABELS: Record<Relazione, string> = {
+  contatto: "Contatti",
+  cliente: "Clienti",
+  partner: "Partner",
+  fornitore: "Fornitori",
+};
+export const RELAZIONE_SINGOLARE: Record<Relazione, string> = {
+  contatto: "Contatto",
+  cliente: "Cliente",
+  partner: "Partner",
+  fornitore: "Fornitore",
+};
+
+// La zona Fornitori è riservata a direttore operativo e capo.
+export function zoneVisibili(role: string): Relazione[] {
+  const puoVedereFornitori = role === "responsabile" || role === "admin";
+  return RELAZIONI.filter((r) => r !== "fornitore" || puoVedereFornitori);
+}
+
+// ── Classificazione lead ───────────────────────────────────────────────
+export type Fonte =
+  | "passaparola"
+  | "sito"
+  | "fiera"
+  | "chiamata"
+  | "social"
+  | "campagna"
+  | "import"
+  | "altro";
+export const FONTI: Fonte[] = [
+  "passaparola",
+  "sito",
+  "fiera",
+  "chiamata",
+  "social",
+  "campagna",
+  "import",
+  "altro",
+];
+export const FONTE_LABELS: Record<Fonte, string> = {
+  passaparola: "Passaparola",
+  sito: "Sito web",
+  fiera: "Fiera / evento",
+  chiamata: "Chiamata a freddo",
+  social: "Social",
+  campagna: "Campagna",
+  import: "Import",
+  altro: "Altro",
+};
+
+export type Temperatura = "caldo" | "tiepido" | "freddo";
+export const TEMPERATURE: Temperatura[] = ["caldo", "tiepido", "freddo"];
+export const TEMP_LABELS: Record<Temperatura, string> = {
+  caldo: "🔥 Caldo",
+  tiepido: "🌤 Tiepido",
+  freddo: "❄️ Freddo",
+};
+
+// Motivi di perdita (mostrati quando lo stadio è "perso").
+export const MOTIVI_PERSO = [
+  "Prezzo",
+  "Tempi",
+  "Concorrente",
+  "Non interessato",
+  "No budget",
+  "Nessuna risposta",
+  "Altro",
+] as const;
+
+export type Contatto = {
+  id: string;
+  nome: string; // referente
+  azienda?: string;
+  telefono?: string;
+  email?: string;
+  settore?: string; // (storico) settore scritto a mano
+  settori?: string[]; // uno o più settori scelti dall'elenco
+  indirizzo?: string; // stringa leggibile (composta da via/città/prov/cap o GPS)
+  via?: string; // località compilabile a mano
+  citta?: string;
+  provincia?: string;
+  cap?: string;
+  lat?: number; // posizione per la mappa
+  lng?: number;
+  tipo: TipoContatto;
+  relazione?: Relazione; // zona anagrafica (default: "contatto")
+  stage?: PipelineStage; // solo per i lead
+  venditore?: string; // owner nella rete vendita (simulato in locale)
+  quando?: string; // ISO date/ora (appuntamento, chiamata, scadenza)
+  note?: string; // info importanti
+  // Classificazione lead (tutti opzionali)
+  fonte?: Fonte;
+  temperatura?: Temperatura;
+  valorePotenziale?: number; // stima € della trattativa
+  motivoPerdita?: string; // solo se stage === "perso"
+  tags?: string[]; // etichette libere
+  clienteDal?: string; // ISO: quando è stato promosso a cliente
+  /**
+   * TAPPE DEI PIANI MENSILI SU MISURA PER QUESTO CLIENTE. Se compilate
+   * vincono su quelle del prodotto/servizio: c'è chi risponde in due giorni
+   * e chi ha bisogno di due settimane. Vuote = valgono quelle del servizio.
+   */
+  giorniPreparazione?: number;
+  giorniOkCliente?: number;
+  // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
+  // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
+  membroDiId?: string;
+  // Persone del CRM da tenere informate su questa scheda (Alert)
+  assegnatiA?: string[];
+  // Chi ha inserito la scheda: firmata dallo store, serve ai report
+  creatoDaId?: string;
+  creatoDaNome?: string;
+  fatto: boolean;
+  createdAt: string;
+};
+
+// ── Settori delle aziende ───────────────────────────────────────────────
+// Elenco di partenza: si può ampliare scrivendo un settore nuovo nel campo.
+export const SETTORI_BASE = [
+  "Agricoltura",
+  "Alimentari e ristorazione",
+  "Abbigliamento e moda",
+  "Arredamento",
+  "Artigianato",
+  "Assicurazioni",
+  "Automotive",
+  "Bellezza e benessere",
+  "Commercio al dettaglio",
+  "Commercio all'ingrosso",
+  "Costruzioni ed edilizia",
+  "Elettronica",
+  "Energia e rinnovabili",
+  "Eventi e spettacolo",
+  "Formazione e scuole",
+  "Immobiliare",
+  "Impiantistica",
+  "Industria e manifattura",
+  "Informatica e software",
+  "Logistica e trasporti",
+  "Marketing e comunicazione",
+  "Meccanica",
+  "Medicale e sanità",
+  "No profit e associazioni",
+  "Pubblica amministrazione",
+  "Servizi alle imprese",
+  "Servizi legali e consulenza",
+  "Sport e tempo libero",
+  "Studi professionali",
+  "Turismo e ospitalità",
+];
+
+/** Tutti i settori: quelli di base più quelli già usati dalle aziende. */
+export function settoriDisponibili(tutti: Contatto[]): string[] {
+  const set = new Set(SETTORI_BASE);
+  tutti.forEach((c) => {
+    (c.settori ?? []).forEach((s) => set.add(s));
+    if (c.settore?.trim()) set.add(c.settore.trim());
+  });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+/** I settori di un'azienda (comprende il vecchio campo testuale). */
+export function settoriDi(c: Contatto): string[] {
+  if (c.settori?.length) return c.settori;
+  return c.settore?.trim() ? [c.settore.trim()] : [];
+}
+
+// ── Gruppo aziendale (Membro di) ────────────────────────────────────────
+// Nome dell'azienda madre (risolto al volo: se la madre cambia nome, si
+// aggiorna ovunque).
+export function madreDi(
+  tutti: Contatto[],
+  c: Contatto,
+): Contatto | undefined {
+  return c.membroDiId ? tutti.find((x) => x.id === c.membroDiId) : undefined;
+}
+
+/** Aziende che dipendono direttamente da questa. */
+export function figlieDi(tutti: Contatto[], id: string): Contatto[] {
+  return tutti.filter((x) => x.membroDiId === id);
+}
+
+/** Tutti i discendenti (figlie, nipoti…), per evitare legami circolari. */
+export function discendentiDi(tutti: Contatto[], id: string): string[] {
+  const out: string[] = [];
+  const coda = [id];
+  while (coda.length) {
+    const corrente = coda.shift()!;
+    for (const f of tutti.filter((x) => x.membroDiId === corrente)) {
+      if (!out.includes(f.id)) {
+        out.push(f.id);
+        coda.push(f.id);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Aziende selezionabili come "Membro di" per l'azienda `id`:
+ * tutte tranne sé stessa e le proprie discendenti (niente cerchi).
+ */
+export function possibiliMadri(tutti: Contatto[], id?: string): Contatto[] {
+  if (!id) return tutti;
+  const vietate = new Set([id, ...discendentiDi(tutti, id)]);
+  return tutti.filter((x) => !vietate.has(x.id));
+}
+
+/** Catena dalla radice fino all'azienda (per mostrare "A → B → C"). */
+export function catenaMadri(tutti: Contatto[], c: Contatto): Contatto[] {
+  const catena: Contatto[] = [];
+  let corrente = c;
+  const visti = new Set([c.id]);
+  while (corrente.membroDiId) {
+    const madre = tutti.find((x) => x.id === corrente.membroDiId);
+    if (!madre || visti.has(madre.id)) break;
+    catena.unshift(madre);
+    visti.add(madre.id);
+    corrente = madre;
+  }
+  return catena;
+}
+
+// I contatti "storici" (senza campo relazione) sono contatti/lead.
+export function relazioneDi(c: Contatto): Relazione {
+  return c.relazione ?? "contatto";
+}
+
+// Compone un indirizzo leggibile dai campi strutturati.
+// Es. "Via Roma 10, 20100 Milano (MI)".
+export function componiIndirizzo(p: {
+  via?: string;
+  citta?: string;
+  provincia?: string;
+  cap?: string;
+}): string {
+  const via = p.via?.trim();
+  const citta = p.citta?.trim();
+  const cap = p.cap?.trim();
+  const prov = p.provincia?.trim();
+  const cittaCompleta = [cap, citta].filter(Boolean).join(" ");
+  const cittaProv = [cittaCompleta, prov ? `(${prov})` : ""]
+    .filter(Boolean)
+    .join(" ");
+  return [via, cittaProv].filter(Boolean).join(", ");
+}
+
+const KEY = "crm-contatti";
+const EMPTY: Contatto[] = []; // riferimento stabile per il render lato server
+let cache: Contatto[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Contatto[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Contatto[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Contatto[]) {
+  cache = next;
+  if (typeof window !== "undefined") {
+    salvaLocale(KEY, JSON.stringify(next));
+  }
+  listeners.forEach((l) => l());
+}
+
+export type NuovoContatto = Omit<Contatto, "id" | "createdAt" | "fatto">;
+
+export function addContatto(c: NuovoContatto): Contatto {
+  const item: Contatto = {
+    // la firma di chi sta usando il CRM, se la maschera non l'ha già messa
+    ...firma(),
+    ...c,
+    id: crypto.randomUUID(),
+    fatto: false,
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function toggleFatto(id: string) {
+  write(read().map((c) => (c.id === id ? { ...c, fatto: !c.fatto } : c)));
+}
+
+/** Una scheda sola, per chi ha bisogno di leggerla fuori da un componente. */
+export function getContatto(id?: string): Contatto | undefined {
+  return id ? read().find((c) => c.id === id) : undefined;
+}
+
+export function updateContatto(id: string, patch: Partial<Contatto>) {
+  write(read().map((c) => (c.id === id ? { ...c, ...patch } : c)));
+}
+
+export function removeContatto(id: string) {
+  write(read().filter((c) => c.id !== id));
+}
+
+// Sposta un'anagrafica in un'altra zona. Passando a "cliente" registra la
+// data di promozione (clienteDal) la prima volta.
+export function spostaInZona(id: string, relazione: Relazione) {
+  write(
+    read().map((c) =>
+      c.id === id
+        ? {
+            ...c,
+            relazione,
+            clienteDal:
+              relazione === "cliente"
+                ? c.clienteDal ?? new Date().toISOString()
+                : c.clienteDal,
+          }
+        : c,
+    ),
+  );
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+// Hook React: la lista si aggiorna ovunque quando cambia.
+export function useContatti(): Contatto[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

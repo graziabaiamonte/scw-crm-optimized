@@ -1,0 +1,443 @@
+"use client";
+
+// OPPORTUNITÀ/ASSISTENZA — NOTIFICHE: informazioni che si scrivono e si
+// assegnano a qualcuno. (Il collegamento alle email arriverà in fase 2.)
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { LifeBuoy, Plus, X, ArrowLeft } from "lucide-react";
+import { ListaTabella, type Colonna } from "@/components/lista-tabella";
+import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
+import {
+  useTickets,
+  addTicket,
+  updateTicket,
+  removeTicket,
+  STATO_TICKET_LABELS,
+  type Ticket,
+  type StatoTicket,
+} from "@/lib/tickets-store";
+import { ScegliArgomento } from "@/components/scegli-argomento";
+import {
+  ARGOMENTO_LABELS,
+  type Argomento,
+  type ArgomentoTipo,
+} from "@/lib/argomenti";
+import {
+  AssegnatoA,
+  AssegnatiTesto,
+  testoAssegnati,
+  avvisaAssegnati,
+} from "@/components/assegnato-a";
+import { useTeam, useChiSei } from "@/lib/team-store";
+import { useGruppi } from "@/lib/gruppi-store";
+import { useContestoAttivo } from "@/lib/contesto-store";
+import { PRIORITA_LABELS, type Priorita } from "@/lib/lavori-store";
+import { cn } from "@/lib/utils";
+
+// "Assegnato a": le notifiche vecchie avevano una persona sola.
+const assegnatiDi = (t: Ticket) =>
+  t.assegnatiA ?? (t.assegnatoA ? [t.assegnatoA] : []);
+
+const STATO_BADGE: Record<StatoTicket, string> = {
+  aperto: "bg-red-100 text-red-700",
+  in_lavorazione: "bg-amber-100 text-amber-700",
+  chiuso: "bg-emerald-100 text-emerald-700",
+};
+
+// I parametri dell'indirizzo (?apri=…) richiedono il contorno Suspense.
+export default function AssistenzaPage() {
+  return (
+    <Suspense fallback={null}>
+      <PaginaAssistenza />
+    </Suspense>
+  );
+}
+
+function PaginaAssistenza() {
+  const tickets = useTickets();
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const params = useSearchParams();
+  const [formAperto, setFormAperto] = useState(false);
+  // Arrivando dalle RELAZIONI (?apri=<id>) la notifica si apre già aperta.
+  const [schedaId, setSchedaId] = useState<string | null>(
+    () => params.get("apri"),
+  );
+
+  // Le RELAZIONI di destra seguono la notifica aperta.
+  const ticketAperto = tickets.find((t) => t.id === schedaId) ?? null;
+  useContestoAttivo(
+    ticketAperto
+      ? {
+          tipo: "ticket",
+          id: ticketAperto.id,
+          titolo: ticketAperto.titolo,
+          aziendaId: ticketAperto.aziendaId,
+        }
+      : null,
+  );
+
+  // La riassegnazione vive nella scheda della notifica: in elenco
+  // i dati si leggono soltanto.
+  const colonne: Colonna<Ticket>[] = [
+    {
+      key: "titolo",
+      label: "Notifica",
+      filtro: (r) => r.titolo,
+      render: (r) => (
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => setSchedaId(r.id)}
+            className="text-left font-medium text-blue-700 hover:underline"
+          >
+            {r.titolo}
+            {(r.commenti?.length ?? 0) > 0 && (
+              <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 text-[10px] font-medium text-slate-500">
+                💬 {r.commenti!.length}
+              </span>
+            )}
+          </button>
+          {r.descrizione && (
+            <div className="max-w-xs truncate text-xs text-slate-400">
+              {r.descrizione}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "argomento",
+      label: "Argomento",
+      filtro: (r) => r.collegatoNome ?? r.aziendaNome ?? "",
+      render: (r) => {
+        const nome = r.collegatoNome ?? r.aziendaNome;
+        if (!nome) return <span className="text-slate-300">—</span>;
+        return (
+          <span className="min-w-0">
+            <span className="block truncate text-slate-700">{nome}</span>
+            <span className="block text-[10px] uppercase tracking-wide text-slate-400">
+              {ARGOMENTO_LABELS[r.collegatoTipo ?? "azienda"]}
+            </span>
+          </span>
+        );
+      },
+    },
+    // In elenco si legge soltanto: stato, priorità e assegnatario si
+    // cambiano aprendo la scheda (click sul titolo o matita).
+    {
+      key: "stato",
+      label: "Stato",
+      filtro: (r) => STATO_TICKET_LABELS[r.stato],
+      render: (r) => (
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 text-xs font-medium",
+            STATO_BADGE[r.stato],
+          )}
+        >
+          {STATO_TICKET_LABELS[r.stato]}
+        </span>
+      ),
+    },
+    {
+      key: "priorita",
+      label: "Priorità",
+      filtro: (r) => r.priorita,
+      render: (r) => <span className="text-xs">{PRIORITA_LABELS[r.priorita as Priorita]}</span>,
+    },
+    {
+      key: "assegnato",
+      label: "Assegnato a",
+      filtro: (r) => testoAssegnati(assegnatiDi(r), team, gruppi),
+      render: (r) => (
+        <span className="text-xs">
+          <AssegnatiTesto ids={assegnatiDi(r)} />
+        </span>
+      ),
+    },
+    {
+      key: "data",
+      label: "Aperto il",
+      render: (r) => (
+        <span className="text-xs text-slate-500">
+          {new Date(r.createdAt).toLocaleDateString("it-IT")}
+        </span>
+      ),
+    },
+  ];
+
+  const aperti = tickets.filter((t) => t.stato !== "chiuso").length;
+  // Maschera a video (creazione o notifica aperta) ⇒ niente elenco sotto.
+  const aperta = formAperto || ticketAperto != null;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <LifeBuoy className="h-6 w-6" /> Comunicazioni
+            {aperti > 0 && (
+              <span className="rounded-full bg-red-100 px-2 py-0.5 text-sm font-medium text-red-700">
+                {aperti} aperti
+              </span>
+            )}
+          </h1>
+          <p className="text-sm text-slate-500">
+            {aperta
+              ? "Scheda della notifica."
+              : "Le informazioni da far arrivare a qualcuno. (Il collegamento alle email arriverà in fase 2.)"}
+          </p>
+        </div>
+        {!aperta && (
+          <button
+            type="button"
+            onClick={() => {
+              setSchedaId(null);
+              setFormAperto((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            {formAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {formAperto ? "Chiudi" : "Crea"}
+          </button>
+        )}
+      </div>
+
+      {/* O l'elenco O la maschera: aperta una notifica (o la creazione), la
+          lista generale sparisce. Aperta = la STESSA maschera della creazione,
+          già compilata: si modifica e si risalva. */}
+      {aperta ? (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              setSchedaId(null);
+              setFormAperto(false);
+            }}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"
+          >
+            <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+          </button>
+          {ticketAperto ? (
+            <FormNotifica
+              key={ticketAperto.id}
+              notifica={ticketAperto}
+              onDone={() => setSchedaId(null)}
+            />
+          ) : (
+            <FormNotifica onDone={() => setFormAperto(false)} />
+          )}
+        </>
+      ) : (
+        <ListaTabella
+          righe={tickets}
+          colonne={colonne}
+          onApri={(r) => {
+            setFormAperto(false);
+            setSchedaId(r.id);
+          }}
+          onElimina={(r) => removeTicket(r.id)}
+          vuoto="Nessuna notifica. Tocca Crea per scriverne una."
+        />
+      )}
+    </div>
+  );
+}
+
+function FormNotifica({
+  notifica,
+  onDone,
+}: {
+  /** se c'è, si sta MODIFICANDO una notifica esistente */
+  notifica?: Ticket;
+  onDone: () => void;
+}) {
+  const gruppi = useGruppi();
+  const chiSei = useChiSei();
+  const inModifica = !!notifica;
+  const [titolo, setTitolo] = useState(notifica?.titolo ?? "");
+  // ARGOMENTO: di cosa parla la notifica (azienda, contatto, servizio,
+  // preventivo o una singola voce di preventivo).
+  const [argomento, setArgomento] = useState<Argomento & { tipo: ArgomentoTipo; id: string }>({
+    tipo: notifica?.collegatoTipo ?? "azienda",
+    id: notifica?.collegatoId ?? notifica?.aziendaId ?? "",
+    collegatoTipo: notifica?.collegatoTipo,
+    collegatoId: notifica?.collegatoId,
+    collegatoNome: notifica?.collegatoNome,
+    aziendaId: notifica?.aziendaId,
+    aziendaNome: notifica?.aziendaNome,
+  });
+  const [descrizione, setDescrizione] = useState(notifica?.descrizione ?? "");
+  const [priorita, setPriorita] = useState<"alta" | "media" | "bassa">(
+    notifica?.priorita ?? "media",
+  );
+  const [stato, setStato] = useState<StatoTicket>(notifica?.stato ?? "aperto");
+  const [assegnati, setAssegnati] = useState<string[]>(
+    notifica ? assegnatiDi(notifica) : [],
+  );
+  const [errore, setErrore] = useState("");
+
+  const salva = () => {
+    if (!titolo.trim()) {
+      setErrore("Scrivi il titolo della notifica per salvare.");
+      return;
+    }
+    setErrore("");
+    const dati = {
+      collegatoTipo: argomento.collegatoTipo,
+      collegatoId: argomento.collegatoId,
+      collegatoNome: argomento.collegatoNome,
+      aziendaId: argomento.aziendaId,
+      aziendaNome: argomento.aziendaNome,
+      titolo: titolo.trim(),
+      descrizione: descrizione.trim() || undefined,
+      priorita,
+      assegnatiA: assegnati,
+    };
+    // Chi era già dentro non va riavvisato: si avvisa solo chi entra ora.
+    const prima = notifica ? assegnatiDi(notifica) : [];
+    let id = notifica?.id;
+    if (notifica) {
+      updateTicket(notifica.id, {
+        ...dati,
+        stato,
+        assegnatoA: undefined,
+        assegnatoNome: undefined,
+      });
+    } else {
+      id = addTicket({
+        ...dati,
+        stato: "aperto",
+        creatoDaId: chiSei?.id,
+        creatoDaNome: chiSei?.nome,
+      }).id;
+    }
+    avvisaAssegnati({
+      ids: assegnati.filter((x) => !prima.includes(x)),
+      gruppi,
+      tipo: "ticket",
+      cosa: `la notifica "${titolo.trim()}"`,
+      azione: "assegnato",
+      // "Dettagli" deve aprire PROPRIO questa notifica, non l'elenco
+      href: `/assistenza?apri=${id}`,
+      daId: chiSei?.id,
+      daNome: chiSei?.nome,
+    });
+    onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        salva();
+      }}
+      className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      {/* Intestazione: dice se stai creando o modificando */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2 sm:col-span-2 lg:col-span-4">
+        <span className="text-sm font-semibold text-slate-800">
+          {inModifica ? "Modifica notifica" : "Nuova notifica"}
+        </span>
+        {notifica && (
+          <span className="text-xs text-slate-400">
+            aperta il {new Date(notifica.createdAt).toLocaleDateString("it-IT")}
+            {notifica.creatoDaNome && ` da ${notifica.creatoDaNome}`}
+            {notifica.chiusoAt &&
+              ` · chiusa il ${new Date(notifica.chiusoAt).toLocaleDateString("it-IT")}`}
+          </span>
+        )}
+      </div>
+
+      <label className="relative block lg:col-span-2">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Notifica *
+        </span>
+        <input
+          value={titolo}
+          onChange={(e) => {
+            setTitolo(e.target.value);
+            if (errore) setErrore("");
+          }}
+          autoFocus
+          placeholder="Es. Richiamare il cliente per il rinnovo"
+          className={cn("input", errore && "border-red-400")}
+        />
+        <AvvisoCampo testo={errore} />
+      </label>
+      {/* A cosa si riferisce la notifica */}
+      <div className="sm:col-span-2 lg:col-span-2">
+        <ScegliArgomento
+          tipo={argomento.tipo}
+          id={argomento.id}
+          onChange={setArgomento}
+        />
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Priorità
+        </span>
+        <select
+          value={priorita}
+          onChange={(e) =>
+            setPriorita(e.target.value as "alta" | "media" | "bassa")
+          }
+          className="input"
+        >
+          <option value="alta">🔴 Alta</option>
+          <option value="media">🟡 Media</option>
+          <option value="bassa">🟢 Bassa</option>
+        </select>
+      </label>
+      <label className="block lg:col-span-3">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Descrizione
+        </span>
+        <input
+          value={descrizione}
+          onChange={(e) => setDescrizione(e.target.value)}
+          placeholder="Dettagli utili per chi la riceve…"
+          className="input"
+        />
+      </label>
+      {/* Lo stato si cambia solo su una notifica che esiste già */}
+      {inModifica && (
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Stato
+          </span>
+          <select
+            value={stato}
+            onChange={(e) => setStato(e.target.value as StatoTicket)}
+            className="input"
+          >
+            {(Object.keys(STATO_TICKET_LABELS) as StatoTicket[]).map((s) => (
+              <option key={s} value={s}>
+                {STATO_TICKET_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="sm:col-span-2 lg:col-span-4">
+        <AssegnatoA
+          value={assegnati}
+          onChange={setAssegnati}
+          autoIo={!inModifica}
+          hint="Chi è qui riceve la notifica e se la ritrova fra le sue cose da gestire. Vale anche un gruppo di lavoro."
+        />
+      </div>
+      <div className="flex items-end justify-end gap-2 sm:col-span-2 lg:col-span-4">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <BottoneSalva onSalva={salva}>Salva</BottoneSalva>
+      </div>
+    </form>
+  );
+}

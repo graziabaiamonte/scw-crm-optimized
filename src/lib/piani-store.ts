@@ -1,0 +1,383 @@
+"use client";
+
+// PIANI MENSILI — la tabella che gli operativi preparano ogni mese e fanno
+// approvare al cliente (piano editoriale social, campagne ADS, mail
+// marketing, Google Business Profile…).
+//
+// UNO SCHEMA SOLO per tutti i servizi ricorrenti, come deciso: un nucleo di
+// colonne fisso che si riempie in base al servizio, "colonna più colonna
+// meno". Ricalca il file Excel che gli operativi usano oggi, TOLTI i doppioni:
+// - un solo CONTENUTO per riga (nell'Excel erano 4 colonne di copy, di cui 2
+//   nascoste, spesso con lo stesso testo); se un canale vuole un testo suo si
+//   aggiunge una variante solo per lui;
+// - il giorno della settimana NON si scrive: si ricava dalla data;
+// - MEDIA e LINK IMG diventano una cosa sola: il LINK a SharePoint (dentro al
+//   CRM non entra nessun file, il localStorage non lo sopporterebbe);
+// - la colonna dove si scriveva "ok" sparisce: l'approvazione è lo stato;
+// - solo le righe vere, non tutti i giorni del mese anche vuoti.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+
+// ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
+// Sono elenchi di partenza: si possono ampliare scrivendo un valore nuovo.
+export const ARGOMENTI = [
+  "Tecnico",
+  "Educativo",
+  "Trend di settore",
+  "Prodotti/Servizi",
+  "Valori",
+];
+export const TIPOLOGIE_POST = [
+  "Immagine",
+  "Reels",
+  "Stories",
+  "Articolo",
+  "Blog",
+  "Infografica",
+  "Video",
+  "Carosello",
+  "Pdf",
+];
+export const CANALI = [
+  "Facebook",
+  "Instagram",
+  "LinkedIn",
+  "YouTube",
+  "TikTok",
+  "X",
+];
+
+// ── STATO DELLA SINGOLA RIGA ────────────────────────────────────────────
+// Sono gli stessi cinque della colonna STATO nell'Excel: è già il ciclo di
+// approvazione, e sta sulla riga — per questo il cliente può approvare riga
+// per riga.
+export type StatoRiga =
+  | "non_approvato"
+  | "da_approvare"
+  | "da_programmare"
+  | "programmato"
+  | "pubblicato";
+
+export const STATI_RIGA: StatoRiga[] = [
+  "non_approvato",
+  "da_approvare",
+  "da_programmare",
+  "programmato",
+  "pubblicato",
+];
+
+export const STATO_RIGA_LABELS: Record<StatoRiga, string> = {
+  non_approvato: "Non approvato",
+  da_approvare: "Da approvare",
+  da_programmare: "Da programmare",
+  programmato: "Programmato",
+  pubblicato: "Pubblicato",
+};
+
+export const STATO_RIGA_BADGE: Record<StatoRiga, string> = {
+  non_approvato: "bg-red-100 text-red-700",
+  da_approvare: "bg-amber-100 text-amber-800",
+  da_programmare: "bg-slate-100 text-slate-600",
+  programmato: "bg-blue-100 text-blue-700",
+  pubblicato: "bg-emerald-100 text-emerald-700",
+};
+
+export type RigaPiano = {
+  id: string;
+  /** Il giorno del contenuto (ISO). Vuoto = riga che vale per tutto il mese,
+   *  come il foglio "Campagne Meta" dell'Excel, che non va per giorni. */
+  data?: string;
+  argomento?: string;
+  /** UN testo solo. Le varianti per canale si aggiungono solo se servono. */
+  contenuto?: string;
+  varianti?: Record<string, string>;
+  /** Link al file su SharePoint: il materiale sta nelle cartelle del cliente
+   *  e da qui si collega, senza copiare niente dentro al CRM. */
+  linkMedia?: string;
+  nomeMedia?: string;
+  hashtag?: string;
+  tipologia?: string;
+  canali?: string[];
+  /** Dove porta il contenuto (link di destinazione). */
+  url?: string;
+  /** Note NOSTRE, per gli operativi. */
+  note?: string;
+  stato: StatoRiga;
+  // ── il giro col cliente, riga per riga ──
+  /** La spunta del cliente su QUESTA riga. */
+  approvataDalCliente?: boolean;
+  /** Le sue osservazioni o modifiche su questa riga. */
+  noteCliente?: string;
+  // ── timbri per le statistiche (li mette il CRM, non si scrivono) ──
+  programmatoAt?: string;
+  pubblicatoAt?: string;
+  fattoDaId?: string;
+  fattoDaNome?: string;
+};
+
+// ── STATO DEL PIANO INTERO ──────────────────────────────────────────────
+export type StatoPiano =
+  | "bozza" // si sta preparando
+  | "inviato" // mandato al cliente, si attende l'ok
+  | "da_rivedere" // il cliente ha chiesto modifiche
+  | "approvato" // ok del cliente, esplicito
+  | "approvato_scaduto"; // nessuna risposta entro la scadenza: vale come ok
+
+export const STATO_PIANO_LABELS: Record<StatoPiano, string> = {
+  bozza: "In preparazione",
+  inviato: "Mandato al cliente",
+  da_rivedere: "Modifiche chieste dal cliente",
+  approvato: "Approvato dal cliente",
+  approvato_scaduto: "Approvato per scadenza",
+};
+
+export const STATO_PIANO_BADGE: Record<StatoPiano, string> = {
+  bozza: "bg-slate-100 text-slate-600",
+  inviato: "bg-blue-100 text-blue-700",
+  da_rivedere: "bg-amber-100 text-amber-800",
+  approvato: "bg-emerald-100 text-emerald-700",
+  approvato_scaduto: "bg-emerald-50 text-emerald-700",
+};
+
+/** Il piano è approvato, in un modo o nell'altro? */
+export function pianoOk(p: Piano): boolean {
+  return p.stato === "approvato" || p.stato === "approvato_scaduto";
+}
+
+export type Piano = {
+  id: string;
+  /** Il giro mensile (Lavoro) di cui questo piano è il piano. */
+  lavoroId: string;
+  clienteId?: string;
+  clienteNome: string;
+  servizioCodice?: string;
+  servizioNome: string;
+  /** Il mese di LAVORO che il piano copre, "2026-10". */
+  mese: string;
+  righe: RigaPiano[];
+  stato: StatoPiano;
+  /** Nota generale del cliente (oltre a quelle riga per riga). */
+  noteCliente?: string;
+  // Le tappe, copiate dal giro così restano anche se il servizio cambia
+  scadenzaInvio?: string;
+  scadenzaOk?: string;
+  scadenzaPiano?: string;
+  // ── TIMBRI: da questi escono le statistiche (puntualità di invio, tempo di
+  // risposta del cliente, quanti giri di modifiche, % approvata al primo
+  // invio). Li mette il CRM da sé, non si scrivono a mano.
+  creatoAt: string;
+  inviatoAt?: string;
+  rispostaAt?: string;
+  approvatoAt?: string;
+  giriDiModifiche: number;
+  creatoDaId?: string;
+  creatoDaNome?: string;
+};
+
+const KEY = "crm-piani";
+const EMPTY: Piano[] = [];
+let cache: Piano[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Piano[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Piano[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Piano[]) {
+  cache = next;
+  if (typeof window !== "undefined") salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+/** Riga nuova e vuota, pronta da compilare. */
+export function rigaVuota(data?: string): RigaPiano {
+  return { id: crypto.randomUUID(), data, stato: "da_approvare" };
+}
+
+/**
+ * IL PIANO DI UN GIRO, creandolo solo se non c'è ancora. Il controllo si fa
+ * qui sul dato FRESCO, non sull'elenco già letto da React: aprendo la pagina,
+ * l'effetto poteva partire due volte e nascevano due piani per lo stesso mese.
+ */
+export function trovaOCreaPiano(p: Parametri): Piano {
+  const esistente = read().find((x) => x.lavoroId === p.lavoroId);
+  return esistente ?? creaPiano(p);
+}
+
+type Parametri = {
+  lavoroId: string;
+  clienteId?: string;
+  clienteNome: string;
+  servizioCodice?: string;
+  servizioNome: string;
+  mese: string;
+  scadenzaInvio?: string;
+  scadenzaOk?: string;
+  scadenzaPiano?: string;
+  creatoDaId?: string;
+  creatoDaNome?: string;
+};
+
+export function creaPiano(p: Parametri): Piano {
+  const item: Piano = {
+    ...p,
+    id: crypto.randomUUID(),
+    righe: [],
+    stato: "bozza",
+    creatoAt: new Date().toISOString(),
+    giriDiModifiche: 0,
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function updatePiano(id: string, patch: Partial<Piano>) {
+  write(read().map((p) => (p.id === id ? { ...p, ...patch } : p)));
+}
+
+export function removePiano(id: string) {
+  write(read().filter((p) => p.id !== id));
+}
+
+// ── LE RIGHE ────────────────────────────────────────────────────────────
+
+export function addRigaPiano(pianoId: string, data?: string): RigaPiano {
+  const riga = rigaVuota(data);
+  write(
+    read().map((p) =>
+      p.id === pianoId ? { ...p, righe: [...p.righe, riga] } : p,
+    ),
+  );
+  return riga;
+}
+
+export function updateRigaPiano(
+  pianoId: string,
+  rigaId: string,
+  patch: Partial<RigaPiano>,
+) {
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? {
+            ...p,
+            righe: p.righe.map((r) =>
+              r.id === rigaId ? { ...r, ...patch } : r,
+            ),
+          }
+        : p,
+    ),
+  );
+}
+
+export function removeRigaPiano(pianoId: string, rigaId: string) {
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? { ...p, righe: p.righe.filter((r) => r.id !== rigaId) }
+        : p,
+    ),
+  );
+}
+
+// ── IL GIRO COL CLIENTE ─────────────────────────────────────────────────
+
+/** Mandato al cliente: si timbra la data e le righe passano "da approvare". */
+export function segnaInviato(pianoId: string) {
+  const ora = new Date().toISOString();
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? {
+            ...p,
+            stato: "inviato",
+            inviatoAt: p.inviatoAt ?? ora, // il PRIMO invio non si perde
+            righe: p.righe.map((r) =>
+              r.stato === "non_approvato" || r.stato === "da_approvare"
+                ? { ...r, stato: "da_approvare" }
+                : r,
+            ),
+          }
+        : p,
+    ),
+  );
+}
+
+/**
+ * L'OK del cliente. `perScadenza` distingue l'approvazione tacita — il
+ * cliente non ha risposto in tempo e operativamente si dà per dato — da
+ * quella vera: si vede solo nelle statistiche, ma il giorno che qualcuno
+ * contesta un contenuto fa la differenza.
+ * Le righe che il cliente NON ha spuntato restano indietro.
+ */
+export function segnaApprovato(pianoId: string, perScadenza = false) {
+  const ora = new Date().toISOString();
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? {
+            ...p,
+            stato: perScadenza ? "approvato_scaduto" : "approvato",
+            rispostaAt: perScadenza ? p.rispostaAt : (p.rispostaAt ?? ora),
+            approvatoAt: p.approvatoAt ?? ora,
+            righe: p.righe.map((r) =>
+              // con l'ok tacito valgono tutte; con l'ok vero solo le spuntate
+              perScadenza || r.approvataDalCliente !== false
+                ? { ...r, stato: "da_programmare", approvataDalCliente: true }
+                : r,
+            ),
+          }
+        : p,
+    ),
+  );
+}
+
+/** Il cliente ha chiesto modifiche: si conta il giro e si torna a lavorarci. */
+export function segnaDaRivedere(pianoId: string, note?: string) {
+  const ora = new Date().toISOString();
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? {
+            ...p,
+            stato: "da_rivedere",
+            rispostaAt: ora,
+            giriDiModifiche: p.giriDiModifiche + 1,
+            noteCliente: note ?? p.noteCliente,
+          }
+        : p,
+    ),
+  );
+}
+
+// ── LETTURA ─────────────────────────────────────────────────────────────
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function usePiani(): Piano[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}
+
+/** Il piano di un giro mensile (ce n'è uno solo per giro). */
+export function pianoDiLavoro(lavoroId: string): Piano | undefined {
+  return read().find((p) => p.lavoroId === lavoroId);
+}
+
+/** Quante righe aspettano ancora l'ok del cliente. */
+export function righeDaApprovare(p: Piano): number {
+  return p.righe.filter((r) => r.stato === "da_approvare").length;
+}

@@ -1,0 +1,96 @@
+"use client";
+
+// DOCUMENTI collegati alle schede del CRM. I file NON entrano nel CRM: si
+// salva il COLLEGAMENTO a dove il file già vive (SharePoint dell'azienda),
+// così resta una copia sola e sempre aggiornata.
+// Col database diventerà la tabella `documents`.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import type { TipoContesto } from "@/lib/contesto-store";
+
+export type Documento = {
+  id: string;
+  link: string; // indirizzo del file su SharePoint
+  nome: string; // nome del file
+  descrizione?: string; // a cosa serve, scritto da noi
+  tipo: TipoContesto; // a quale tipo di scheda è collegato
+  contestoId: string; // e a quale scheda in particolare
+  aggiuntoDaId?: string;
+  aggiuntoDaNome?: string;
+  createdAt: string;
+};
+
+const KEY = "crm-documenti";
+const EMPTY: Documento[] = [];
+let cache: Documento[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Documento[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Documento[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Documento[]) {
+  cache = next;
+  if (typeof window !== "undefined") salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+/** Il nome del file ricavato dall'indirizzo, se non lo si scrive a mano. */
+export function nomeDaLink(link: string): string {
+  try {
+    const url = new URL(link);
+    // SharePoint mette spesso il file in ?file=... oppure in fondo al percorso
+    const daQuery = url.searchParams.get("file") || url.searchParams.get("id");
+    const grezzo = daQuery || url.pathname;
+    const ultimo = decodeURIComponent(grezzo.split("/").filter(Boolean).pop() ?? "");
+    return ultimo || link;
+  } catch {
+    return link.trim();
+  }
+}
+
+export function addDocumento(d: Omit<Documento, "id" | "createdAt">): Documento {
+  const item: Documento = {
+    ...d,
+    nome: d.nome.trim() || nomeDaLink(d.link),
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function updateDocumento(id: string, patch: Partial<Documento>) {
+  write(read().map((d) => (d.id === id ? { ...d, ...patch } : d)));
+}
+
+export function removeDocumento(id: string) {
+  write(read().filter((d) => d.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/** Tutti i documenti, oppure solo quelli collegati a una scheda. */
+export function useDocumenti(tipo?: TipoContesto, contestoId?: string): Documento[] {
+  const tutti = useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+  if (!tipo || !contestoId) return tutti;
+  return tutti.filter((d) => d.tipo === tipo && d.contestoId === contestoId);
+}
+
+export function documentiDi(tipo: TipoContesto, contestoId: string): Documento[] {
+  return read().filter((d) => d.tipo === tipo && d.contestoId === contestoId);
+}

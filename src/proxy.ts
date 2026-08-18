@@ -1,0 +1,67 @@
+// LA PORTA D'INGRESSO. Gira sul server prima di ogni pagina: rinnova la
+// sessione di chi è entrato e, quando gli accessi sono ACCESI, manda al
+// login chi non lo ha fatto.
+//
+// L'INTERRUTTORE è `NEXT_PUBLIC_AUTH_ATTIVA` in .env.local: finché non è
+// "true" il CRM resta aperto com'è oggi (selettore finto, dati nel browser)
+// e il login si può provare comunque andando a /login. Così si costruisce
+// e collauda tutto senza chiudersi fuori, e si accende quando i quattro
+// account esistono davvero.
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+
+// Le porte che restano aperte anche con gli accessi accesi.
+const APERTE = ["/login", "/registrati", "/in-attesa", "/esci"];
+
+export async function proxy(request: NextRequest) {
+  let risposta = NextResponse.next({ request });
+
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(daImpostare) {
+          daImpostare.forEach(({ name, value }) =>
+            request.cookies.set(name, value),
+          );
+          risposta = NextResponse.next({ request });
+          daImpostare.forEach(({ name, value, options }) =>
+            risposta.cookies.set(name, value, options),
+          );
+        },
+      },
+    },
+  );
+
+  // Rinnova la sessione se serve (va chiamata comunque, anche solo per
+  // tenere vivi i cookie di chi è entrato).
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const accesa = process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true";
+  const percorso = request.nextUrl.pathname;
+  const aperta = APERTE.some((p) => percorso.startsWith(p));
+
+  if (accesa && !user && !aperta) {
+    const login = request.nextUrl.clone();
+    login.pathname = "/login";
+    login.search = "";
+    return NextResponse.redirect(login);
+  }
+
+  // NB: niente redirect da /login o /registrati per chi risulta già dentro:
+  // se una sessione vecchia resta appesa, quelle pagine devono rimanere
+  // raggiungibili per rifare l'accesso (e /esci per uscirne).
+
+  return risposta;
+}
+
+export const config = {
+  // tutto tranne i file statici e le immagini
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp)$).*)"],
+};

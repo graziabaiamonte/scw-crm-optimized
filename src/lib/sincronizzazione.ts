@@ -1,0 +1,1089 @@
+"use client";
+
+// IL MOTORE DI SINCRONIZZAZIONE — il browser diventa una CACHE del database.
+//
+// Come funziona:
+//   · ALL'AVVIO (solo se sei entrato col login e sei attivo): scarica le
+//     tabelle dal database e le FONDE coi dati locali — unione, non
+//     sovrascrittura: sullo stesso id vince il database, ma quello che
+//     esiste solo qui non si perde e viene SPINTO su. Se la fusione ha
+//     cambiato qualcosa, la pagina si ricarica una volta per rileggere.
+//   · DA LÌ IN POI: ogni salvataggio locale (orecchio in storage-sicuro)
+//     viene spinto al database in automatico, riga per riga: si scrivono
+//     solo le righe cambiate, si cancellano quelle tolte.
+//
+// GLI ARCHIVI ANNIDATI (progetti con sezioni e step, piani con righe,
+// preventivi, contratti, eventi, compiti, comunicazioni): nel browser sono
+// un blocco unico, nel database due o tre tabelle. Il motore SMONTA il
+// blocco quando spinge (padre + figli, nell'ordine giusto) e lo RIMONTA
+// quando scarica. Per i figli la strategia è semplice e robusta: se il
+// blocco è cambiato si cancellano i figli del padre e si riscrivono —
+// niente confronti fini, e le cancellazioni locali arrivano da sole.
+//
+// Gli store non sanno niente di tutto questo: continuano a leggere e
+// scrivere il localStorage come sempre. Senza login il motore resta spento
+// e il CRM va come prima. La strada del ritorno è sempre aperta.
+import { useSyncExternalStore } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { onSalvaLocale, leggiLocale, salvaLocale } from "@/lib/storage-sicuro";
+import { getProfiloVero } from "@/lib/accesso-store";
+
+// ── COME SI TRADUCE UNO STORE IN UNA TABELLA ────────────────────────────
+// [campo dello store, colonna della tabella, riserva?]. La traduzione vale
+// nei due sensi; i campi non elencati restano SOLO locali (per ora).
+// La RISERVA serve alle colonne che non accettano il nulla (es. gli elenchi
+// vuoti): se il browser non ha il campo, si manda quella.
+type Colonne = [string, string, unknown?][];
+
+type Record_ = Record<string, unknown>;
+
+/** Un pezzo FIGLIO di un archivio annidato (le sezioni di un progetto…). */
+type Figlio = {
+  tabella: string;
+  colonne: Colonne;
+  /** le righe locali del figlio, col padre già scritto dentro */
+  estrai: (padre: Record_) => Record_[];
+  /** la colonna con cui cancellare i figli dei padri cambiati; assente =
+   *  ci pensa la cascata del database (es. gli step cadono con le sezioni) */
+  cancellaPer?: string;
+};
+
+type Tabella = {
+  chiave: string; // la chiave localStorage
+  tabella: string; // la tabella su Supabase
+  colonne: Colonne;
+  /** ritocchi al record locale PRIMA della traduzione (date da accorciare,
+   *  campi vecchi da interpretare…) */
+  prima?: (locale: Record_) => Record_;
+  figli?: Figlio[];
+  /** al download: rimonta il blocco locale dai figli scaricati (righe già
+   *  tradotte in forma locale, TUTTE: va filtrato il proprio padre) */
+  monta?: (locale: Record_, figli: Record<string, Record_[]>) => Record_;
+  /** archivio di GOVERNO: lo scaricano tutti, lo spinge solo la Proprietà
+   *  (le regole del database rifiuterebbero comunque: qui si evita il
+   *  tentativo e la spia rossa inutile) */
+  soloAdmin?: boolean;
+};
+
+const BASE: Colonne = [["id", "id"]];
+const FIRMA: Colonne = [
+  ["creatoDaId", "creato_da_id"],
+  ["creatoDaNome", "creato_da_nome"],
+  ["createdAt", "creato_at"],
+];
+
+const soloData = (v: unknown): unknown =>
+  typeof v === "string" && v.length >= 10 ? v.slice(0, 10) : v;
+
+// ── GLI ARCHIVI ─────────────────────────────────────────────────────────
+// L'ORDINE CONTA: le aziende prima delle persone che le citano, i
+// preventivi prima dei progetti che ne nascono, i progetti prima dei piani
+// (e le cancellazioni si fanno al contrario).
+const TABELLE: Tabella[] = [
+  {
+    chiave: "crm-contatti",
+    tabella: "aziende",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["azienda", "azienda"],
+      ["telefono", "telefono"],
+      ["email", "email"],
+      ["settori", "settori", []],
+      ["settore", "settore"],
+      ["indirizzo", "indirizzo"],
+      ["via", "via"],
+      ["citta", "citta"],
+      ["provincia", "provincia"],
+      ["cap", "cap"],
+      ["lat", "lat"],
+      ["lng", "lng"],
+      ["tipo", "tipo"],
+      ["relazione", "relazione"],
+      ["stage", "stage"],
+      ["quando", "quando"],
+      ["note", "note"],
+      ["fonte", "fonte"],
+      ["temperatura", "temperatura"],
+      ["valorePotenziale", "valore_potenziale"],
+      ["motivoPerdita", "motivo_perdita"],
+      ["tags", "tags", []],
+      ["clienteDal", "cliente_dal"],
+      ["giorniPreparazione", "giorni_preparazione"],
+      ["giorniOkCliente", "giorni_ok_cliente"],
+      ["membroDiId", "membro_di_id"],
+      ["fatto", "fatto", false],
+      ...FIRMA,
+    ],
+  },
+  {
+    chiave: "crm-persone",
+    tabella: "contatti",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["ruolo", "ruolo"],
+      ["telefono", "telefono"],
+      ["email", "email"],
+      ["note", "note"],
+      ["assegnatoA", "assegnato_a"],
+      ...FIRMA,
+    ],
+  },
+  {
+    chiave: "crm-interazioni",
+    tabella: "interazioni",
+    colonne: [
+      ...BASE,
+      ["contattoId", "azienda_id"],
+      ["tipo", "tipo"],
+      ["testo", "testo"],
+      ["data", "data"],
+    ],
+  },
+  {
+    chiave: "crm-note",
+    tabella: "note",
+    colonne: [
+      ...BASE,
+      ["testo", "testo"],
+      ["daId", "da_id"],
+      ["daNome", "da_nome"],
+      ["aId", "a_id"],
+      ["aNome", "a_nome"],
+      ["quando", "quando"],
+      ["cliente", "cliente"],
+      ["letta", "letta", false],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
+    chiave: "crm-sconti",
+    tabella: "sconti",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["percentuale", "percentuale"],
+      ["note", "note"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
+    chiave: "crm-documenti",
+    tabella: "documenti",
+    colonne: [
+      ...BASE,
+      ["link", "link"],
+      ["nome", "nome"],
+      ["descrizione", "descrizione"],
+      ["tipo", "contesto_tipo"],
+      ["contestoId", "contesto_id"],
+      ["aggiuntoDaId", "aggiunto_da_id"],
+      ["aggiuntoDaNome", "aggiunto_da_nome"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
+    chiave: "crm-notifiche",
+    tabella: "notifiche",
+    colonne: [
+      ...BASE,
+      ["tipo", "tipo"],
+      ["testo", "testo"],
+      ["daNome", "da_nome"],
+      ["perIds", "per_ids", []],
+      ["lettoDa", "letto_da", []],
+      ["gruppoNome", "gruppo_nome"],
+      ["href", "href"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
+    chiave: "crm-cassaforte",
+    tabella: "cassaforte",
+    colonne: [
+      ...BASE,
+      ["piattaforma", "piattaforma"],
+      ["link", "link"],
+      ["utente", "utente"],
+      ["email", "email"],
+      ["password", "password"],
+      ["telefono", "telefono"],
+      ["note", "note"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["personaId", "contatto_id"],
+      ["personaNome", "contatto_nome"],
+      ["createdAt", "creato_at"],
+      ["aggiornatoAt", "aggiornato_at"],
+    ],
+  },
+
+  // ── PREVENTIVI (prima dei progetti, che li citano) ────────────────────
+  {
+    chiave: "crm-archivio-preventivi",
+    tabella: "preventivi",
+    prima: (p) => ({
+      ...p,
+      // i vecchissimi non avevano lo stato, solo la spunta "bozza"
+      stato: p.stato ?? (p.bozza ? "da_finire" : "pronto"),
+    }),
+    colonne: [
+      ...BASE,
+      ["cliente", "cliente"],
+      ["contattoId", "azienda_id"],
+      ["destinazione", "destinazione"],
+      ["stato", "stato", "da_finire"],
+      ["scontoPct", "sconto_pct", 0],
+      ["scontoId", "sconto_id"],
+      ["scadenza", "scadenza"],
+      ["durataMesi", "durata_mesi"],
+      ["data", "data"],
+      ["inviatoAt", "inviato_at"],
+      ["modificatoAt", "modificato_at"],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        tabella: "preventivo_righe",
+        cancellaPer: "preventivo_id",
+        estrai: (p) =>
+          ((p.righe as Record_[]) ?? []).map((r, i) => ({
+            ...r,
+            preventivoId: p.id,
+            ordine: i,
+          })),
+        colonne: [
+          ["preventivoId", "preventivo_id"],
+          ["codice", "codice"],
+          ["ordine", "ordine", 0],
+          ["nome", "nome"],
+          ["ricorrenza", "ricorrenza", "una_tantum"],
+          ["prezzoNetto", "prezzo_netto"],
+          ["quantita", "quantita", 1],
+          ["descrizione", "descrizione"],
+          ["iva", "iva"],
+          ["scadenza", "scadenza"],
+          ["scontoId", "sconto_id"],
+          ["scontoPct", "sconto_pct"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => ({
+      ...locale,
+      righe: (figli.preventivo_righe ?? [])
+        .filter((r) => r.preventivoId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+        .map(({ preventivoId: _p, ordine: _o, ...resto }) => resto),
+    }),
+  },
+
+  // ── PROGETTI (il cuore: sezioni e step della sveglia) ─────────────────
+  {
+    chiave: "crm-lavori",
+    tabella: "progetti",
+    prima: (l) => ({ ...l, clienteNome: l.cliente }),
+    colonne: [
+      ...BASE,
+      ["titolo", "titolo"],
+      ["clienteId", "azienda_id"],
+      ["clienteNome", "cliente_nome"],
+      ["capability", "capability", "marketing"],
+      ["priorita", "priorita"],
+      ["scadenza", "scadenza"],
+      ["link", "link"],
+      ["note", "note"],
+      ["stato", "stato", "da_fare"],
+      ["gruppoId", "gruppo_id"],
+      ["gruppoNome", "gruppo_nome"],
+      ["specializzazioni", "specializzazioni", []],
+      ["preventivoId", "preventivo_id"],
+      ["servizioCodice", "servizio_codice"],
+      ["quantita", "quantita"],
+      ["numeroPezzo", "numero_pezzo"],
+      ["pezziTotali", "pezzi_totali"],
+      ["oreBudget", "ore_budget"],
+      ["completatoAt", "completato_at"],
+      ["mese", "mese"],
+      ["numeroGiro", "numero_giro"],
+      ["giriTotali", "giri_totali"],
+      ["giroDiAvvio", "giro_di_avvio", false],
+      ["apreIl", "apre_il"],
+      ["scadenzaInvio", "scadenza_invio"],
+      ["scadenzaOk", "scadenza_ok"],
+      ["scadenzaPiano", "scadenza_piano"],
+      ["fatto", "fatto", false],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        // cancellando le sezioni, gli step cadono per cascata
+        tabella: "progetto_sezioni",
+        cancellaPer: "progetto_id",
+        estrai: (l) =>
+          ((l.sezioni as Record_[]) ?? []).map((s, i) => ({
+            id: s.id,
+            progettoId: l.id,
+            nome: s.nome,
+            bloccante: s.bloccante ?? false,
+            ordine: i,
+          })),
+        colonne: [
+          ["id", "id"],
+          ["progettoId", "progetto_id"],
+          ["nome", "nome"],
+          ["bloccante", "bloccante", false],
+          ["ordine", "ordine", 0],
+        ],
+      },
+      {
+        tabella: "progetto_step",
+        estrai: (l) =>
+          ((l.sezioni as Record_[]) ?? []).flatMap((s) =>
+            ((s.step as Record_[]) ?? []).map((x, i) => ({
+              ...x,
+              sezioneId: s.id,
+              ordine: i,
+            })),
+          ),
+        colonne: [
+          ["id", "id"],
+          ["sezioneId", "sezione_id"],
+          ["testo", "testo"],
+          ["ordine", "ordine", 0],
+          ["fatto", "fatto", false],
+          ["fattoAt", "fatto_at"],
+          ["minuti", "minuti"],
+          ["quando", "quando"],
+          ["assegnatoA", "assegnato_a"],
+          ["assegnatoNome", "assegnato_nome"],
+          ["fattoDaId", "fatto_da_id"],
+          ["fattoDaNome", "fatto_da_nome"],
+          ["rigaPianoId", "riga_piano_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const { clienteNome: _c, ...resto } = locale;
+      return {
+        ...resto,
+        cliente: locale.clienteNome,
+        sezioni: (figli.progetto_sezioni ?? [])
+          .filter((s) => s.progettoId === locale.id)
+          .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+          .map((s) => ({
+            id: s.id,
+            nome: s.nome,
+            ...(s.bloccante ? { bloccante: true } : {}),
+            step: (figli.progetto_step ?? [])
+              .filter((x) => x.sezioneId === s.id)
+              .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+              .map(({ sezioneId: _s, ordine: _o, ...st }) => st),
+          })),
+      };
+    },
+  },
+
+  // ── PIANI MENSILI (dopo i progetti: ogni piano appartiene a un giro) ──
+  {
+    chiave: "crm-piani",
+    tabella: "piani",
+    colonne: [
+      ...BASE,
+      ["lavoroId", "progetto_id"],
+      ["clienteId", "azienda_id"],
+      ["clienteNome", "cliente_nome"],
+      ["servizioCodice", "servizio_codice"],
+      ["servizioNome", "servizio_nome"],
+      ["mese", "mese"],
+      ["stato", "stato", "bozza"],
+      ["noteCliente", "note_cliente"],
+      ["scadenzaInvio", "scadenza_invio"],
+      ["scadenzaOk", "scadenza_ok"],
+      ["scadenzaPiano", "scadenza_piano"],
+      ["inviatoAt", "inviato_at"],
+      ["rispostaAt", "risposta_at"],
+      ["approvatoAt", "approvato_at"],
+      ["giriDiModifiche", "giri_di_modifiche", 0],
+      ["creatoAt", "creato_at"],
+      ["creatoDaId", "creato_da_id"],
+      ["creatoDaNome", "creato_da_nome"],
+    ],
+    figli: [
+      {
+        tabella: "piano_righe",
+        cancellaPer: "piano_id",
+        estrai: (p) =>
+          ((p.righe as Record_[]) ?? []).map((r, i) => ({
+            ...r,
+            pianoId: p.id,
+            ordine: i,
+          })),
+        colonne: [
+          ["id", "id"],
+          ["pianoId", "piano_id"],
+          ["ordine", "ordine", 0],
+          ["data", "data"],
+          ["argomento", "argomento"],
+          ["contenuto", "contenuto"],
+          ["varianti", "varianti"],
+          ["linkMedia", "link_media"],
+          ["nomeMedia", "nome_media"],
+          ["hashtag", "hashtag"],
+          ["tipologia", "tipologia"],
+          ["canali", "canali", []],
+          ["url", "url"],
+          ["note", "note"],
+          ["stato", "stato", "da_approvare"],
+          ["approvataDalCliente", "approvata_dal_cliente"],
+          ["noteCliente", "note_cliente"],
+          ["programmatoAt", "programmato_at"],
+          ["pubblicatoAt", "pubblicato_at"],
+          ["fattoDaId", "fatto_da_id"],
+          ["fattoDaNome", "fatto_da_nome"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => ({
+      ...locale,
+      righe: (figli.piano_righe ?? [])
+        .filter((r) => r.pianoId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+        .map(({ pianoId: _p, ordine: _o, ...resto }) => resto),
+    }),
+  },
+
+  // ── CONTRATTI (dopo i preventivi, che citano) ─────────────────────────
+  {
+    chiave: "crm-contratti",
+    tabella: "contratti",
+    prima: (c) => ({
+      ...c,
+      dataInizio: soloData(c.dataInizio),
+      dataScadenza: soloData(c.dataScadenza),
+    }),
+    colonne: [
+      ...BASE,
+      ["contattoId", "azienda_id"],
+      ["clienteNome", "cliente_nome"],
+      ["preventivoId", "preventivo_id"],
+      ["oggetto", "oggetto"],
+      ["scontoPct", "sconto_pct", 0],
+      ["dataInizio", "data_inizio"],
+      ["durataMesi", "durata_mesi"],
+      ["dataScadenza", "data_scadenza"],
+      ["rinnovoAutomatico", "rinnovo_automatico", false],
+      ["stato", "stato", "attivo"],
+      ["note", "note"],
+      ["createdAt", "creato_at"],
+    ],
+    figli: [
+      {
+        tabella: "contratto_righe",
+        cancellaPer: "contratto_id",
+        estrai: (c) =>
+          ((c.righe as Record_[]) ?? []).map((r, i) => ({
+            ...r,
+            contrattoId: c.id,
+            ordine: i,
+          })),
+        colonne: [
+          ["contrattoId", "contratto_id"],
+          ["codice", "codice"],
+          ["ordine", "ordine", 0],
+          ["nome", "nome"],
+          ["ricorrenza", "ricorrenza", "una_tantum"],
+          ["prezzoNetto", "prezzo_netto"],
+          ["quantita", "quantita", 1],
+          ["descrizione", "descrizione"],
+          ["iva", "iva"],
+          ["scadenza", "scadenza"],
+          ["scontoId", "sconto_id"],
+          ["scontoPct", "sconto_pct"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => ({
+      ...locale,
+      righe: (figli.contratto_righe ?? [])
+        .filter((r) => r.contrattoId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+        .map(({ contrattoId: _c, ordine: _o, ...resto }) => resto),
+    }),
+  },
+
+  // ── EVENTI DEL CALENDARIO ─────────────────────────────────────────────
+  {
+    chiave: "crm-eventi",
+    tabella: "eventi",
+    prima: (e) => ({
+      ...e,
+      aziendaId: e.aziendaId ?? e.contattoId,
+      aziendaNome: e.aziendaNome ?? e.contattoNome,
+    }),
+    colonne: [
+      ...BASE,
+      ["titolo", "titolo"],
+      ["quando", "quando"],
+      ["collegatoTipo", "collegato_tipo"],
+      ["collegatoId", "collegato_id"],
+      ["collegatoNome", "collegato_nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["note", "note"],
+      ["fatto", "fatto", false],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        tabella: "evento_partecipanti",
+        cancellaPer: "evento_id",
+        estrai: (e) =>
+          ((e.personaIds as string[]) ?? []).map((id) => ({
+            eventoId: e.id,
+            utenteId: id,
+          })),
+        colonne: [
+          ["eventoId", "evento_id"],
+          ["utenteId", "utente_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const ids = (figli.evento_partecipanti ?? [])
+        .filter((r) => r.eventoId === locale.id)
+        .map((r) => r.utenteId);
+      return ids.length > 0 ? { ...locale, personaIds: ids } : locale;
+    },
+  },
+
+  // ── COMPITI (con le check-list doppie) ────────────────────────────────
+  {
+    chiave: "crm-compiti",
+    tabella: "compiti",
+    prima: (c) => ({ ...c, entroData: soloData(c.entroData) }),
+    colonne: [
+      ...BASE,
+      ["titolo", "titolo"],
+      ["entroData", "entro_data"],
+      ["assegnatoA", "assegnato_a"],
+      ["assegnatoNome", "assegnato_nome"],
+      ["collegatoTipo", "collegato_tipo"],
+      ["collegatoId", "collegato_id"],
+      ["collegatoNome", "collegato_nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["taskId", "progetto_id"],
+      ["preventivoId", "preventivo_id"],
+      ["servizioCodice", "servizio_codice"],
+      ["area", "area"],
+      ["oreStimate", "ore_stimate"],
+      ["oreEffettive", "ore_effettive"],
+      ["conclusoAt", "concluso_at"],
+      ["note", "note"],
+      ["fatto", "fatto", false],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        tabella: "compito_checklist",
+        cancellaPer: "compito_id",
+        estrai: (c) => {
+          const avvio = (c.checklistAvvio as Record_[]) ?? [];
+          // la vecchia lista unica vale come chiusura
+          const chiusura =
+            (c.checklistChiusura as Record_[]) ??
+            ((c.checklist as Record_[]) || []);
+          return [
+            ...avvio.map((v, i) => ({
+              compitoId: c.id,
+              tipo: "avvio",
+              ordine: i,
+              testo: v.testo,
+              fatto: v.fatto ?? false,
+            })),
+            ...chiusura.map((v, i) => ({
+              compitoId: c.id,
+              tipo: "chiusura",
+              ordine: i,
+              testo: v.testo,
+              fatto: v.fatto ?? false,
+            })),
+          ];
+        },
+        colonne: [
+          ["compitoId", "compito_id"],
+          ["tipo", "tipo"],
+          ["ordine", "ordine", 0],
+          ["testo", "testo"],
+          ["fatto", "fatto", false],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const mie = (figli.compito_checklist ?? [])
+        .filter((r) => r.compitoId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0));
+      const voce = (r: Record_) => ({ testo: r.testo, fatto: r.fatto });
+      const avvio = mie.filter((r) => r.tipo === "avvio").map(voce);
+      const chiusura = mie.filter((r) => r.tipo === "chiusura").map(voce);
+      return {
+        ...locale,
+        ...(avvio.length > 0 ? { checklistAvvio: avvio } : {}),
+        ...(chiusura.length > 0 ? { checklistChiusura: chiusura } : {}),
+      };
+    },
+  },
+
+  // ── COMUNICAZIONI (ticket con la cronologia) ──────────────────────────
+  {
+    chiave: "crm-tickets",
+    tabella: "ticket",
+    colonne: [
+      ...BASE,
+      ["titolo", "titolo"],
+      ["collegatoTipo", "collegato_tipo"],
+      ["collegatoId", "collegato_id"],
+      ["collegatoNome", "collegato_nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["descrizione", "descrizione"],
+      ["stato", "stato", "aperto"],
+      ["priorita", "priorita", "media"],
+      ["chiusoAt", "chiuso_at"],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        tabella: "ticket_commenti",
+        cancellaPer: "ticket_id",
+        estrai: (t) =>
+          ((t.commenti as Record_[]) ?? []).map((c) => ({
+            ...c,
+            ticketId: t.id,
+          })),
+        colonne: [
+          ["id", "id"],
+          ["ticketId", "ticket_id"],
+          ["testo", "testo"],
+          ["daId", "da_id"],
+          ["daNome", "da_nome"],
+          ["createdAt", "creato_at"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const commenti = (figli.ticket_commenti ?? [])
+        .filter((r) => r.ticketId === locale.id)
+        .map(({ ticketId: _t, ...resto }) => resto)
+        .sort((a, b) =>
+          String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")),
+        );
+      return commenti.length > 0 ? { ...locale, commenti } : locale;
+    },
+  },
+
+  // ── CATALOGO SERVIZI (governo: lo spinge solo la Proprietà) ──────────
+  // Le sezioni/step del servizio in locale hanno id corti ("avvio") uguali
+  // per tutti i servizi: nel database diventano unici col prefisso del
+  // codice (SWGSMS1§avvio), e al ritorno il prefisso si toglie.
+  {
+    chiave: "crm-servizi",
+    tabella: "servizi",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["codice", "codice"],
+      ["nome", "nome"],
+      ["categoria", "categoria"],
+      ["ricorrenza", "ricorrenza", "una_tantum"],
+      ["descrizione", "descrizione"],
+      ["prezzoNetto", "prezzo_netto"],
+      ["prezzoAcquisto", "prezzo_acquisto"],
+      ["tempoOverride", "tempo_override"],
+      ["custom", "custom", false],
+      ["gruppoId", "gruppo_id"],
+      ["ricorrenteMensile", "ricorrente_mensile", false],
+      ["giorniPreparazione", "giorni_preparazione"],
+      ["giorniOkCliente", "giorni_ok_cliente"],
+      ["sottoTask", "sotto_task", []],
+      ["checklistAvvio", "checklist_avvio", []],
+      ["checklistChiusura", "checklist_chiusura", []],
+      ["creatoDaId", "creato_da_id"],
+      ["creatoDaNome", "creato_da_nome"],
+    ],
+    figli: [
+      {
+        tabella: "servizio_sezioni",
+        cancellaPer: "servizio_id",
+        estrai: (s) =>
+          ((s.sezioni as Record_[]) ?? []).map((sez, i) => ({
+            id: `${s.id}§${sez.id}`,
+            servizioId: s.id,
+            nome: sez.nome,
+            bloccante: sez.bloccante ?? false,
+            ordine: i,
+          })),
+        colonne: [
+          ["id", "id"],
+          ["servizioId", "servizio_id"],
+          ["nome", "nome"],
+          ["bloccante", "bloccante", false],
+          ["ordine", "ordine", 0],
+        ],
+      },
+      {
+        // cadono per cascata insieme alle sezioni
+        tabella: "servizio_step",
+        estrai: (s) =>
+          ((s.sezioni as Record_[]) ?? []).flatMap((sez) =>
+            ((sez.step as string[]) ?? []).map((testo, i) => ({
+              id: `${s.id}§${sez.id}§${i}`,
+              sezioneId: `${s.id}§${sez.id}`,
+              testo,
+              ordine: i,
+            })),
+          ),
+        colonne: [
+          ["id", "id"],
+          ["sezioneId", "sezione_id"],
+          ["testo", "testo"],
+          ["ordine", "ordine", 0],
+        ],
+      },
+      {
+        tabella: "servizio_specializzazioni",
+        cancellaPer: "servizio_id",
+        estrai: (s) =>
+          ((s.specializzazioni as string[]) ?? []).map((c) => ({
+            servizioId: s.id,
+            specializzazioneId: c,
+          })),
+        colonne: [
+          ["servizioId", "servizio_id"],
+          ["specializzazioneId", "specializzazione_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      // via il prefisso: "SWGSMS1§avvio" → "avvio" (e i vecchi id del
+      // travaso, "SWGSMS1:avvio", perdono il codice allo stesso modo)
+      const nudo = (dbId: string) =>
+        dbId.includes("§")
+          ? dbId.split("§").slice(1).join("§")
+          : dbId.includes(":")
+            ? dbId.split(":").slice(1).join(":")
+            : dbId;
+      const sezioni = (figli.servizio_sezioni ?? [])
+        .filter((s) => s.servizioId === locale.id)
+        .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+        .map((s) => ({
+          id: nudo(String(s.id)),
+          nome: s.nome,
+          ...(s.bloccante ? { bloccante: true } : {}),
+          step: (figli.servizio_step ?? [])
+            .filter((x) => x.sezioneId === s.id)
+            .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
+            .map((x) => String(x.testo)),
+        }));
+      const spec = (figli.servizio_specializzazioni ?? [])
+        .filter((r) => r.servizioId === locale.id)
+        .map((r) => String(r.specializzazioneId));
+      return {
+        ...locale,
+        ...(sezioni.length > 0 ? { sezioni } : {}),
+        ...(spec.length > 0 ? { specializzazioni: spec } : {}),
+        sottoTask: locale.sottoTask ?? [],
+      };
+    },
+  },
+];
+
+const versoTabella = (colonne: Colonne, locale: Record_): Record_ => {
+  const riga: Record_ = {};
+  for (const [campo, colonna, riserva] of colonne) {
+    const v = locale[campo];
+    // il campo assente diventa la RISERVA (se la colonna non accetta il
+    // nulla) o nullo; il testo VUOTO resta vuoto — le colonne obbligatorie
+    // col nulla esplodono (successo con nome e tags delle aziende)
+    riga[colonna] = v === undefined ? (riserva ?? null) : v;
+  }
+  return riga;
+};
+
+const versoStore = (colonne: Colonne, riga: Record_): Record_ => {
+  const locale: Record_ = {};
+  for (const [campo, colonna] of colonne) {
+    const v = riga[colonna];
+    if (v !== null && v !== undefined) locale[campo] = v;
+  }
+  return locale;
+};
+
+// ── LO STATO, per farlo vedere a video ──────────────────────────────────
+export type StatoSync = {
+  fase: "spenta" | "scarico" | "attiva" | "errore";
+  dettaglio?: string;
+  spinte: number; // righe spinte al database da inizio sessione
+  /** un collega ha cambiato qualcosa: alla prossima ricarica arriva */
+  novita: boolean;
+};
+let stato: StatoSync = { fase: "spenta", spinte: 0, novita: false };
+const ascoltatori = new Set<() => void>();
+function setStato(patch: Partial<StatoSync>) {
+  stato = { ...stato, ...patch };
+  ascoltatori.forEach((l) => l());
+}
+export function useSincronizzazione(): StatoSync {
+  return useSyncExternalStore(
+    (l) => {
+      ascoltatori.add(l);
+      return () => ascoltatori.delete(l);
+    },
+    () => stato,
+    () => stato,
+  );
+}
+
+// ── IL MOTORE ───────────────────────────────────────────────────────────
+// fotografia dell'ultimo stato spinto: serve a capire cosa è cambiato.
+// Per gli annidati la firma comprende ANCHE i figli: cambia uno step,
+// cambia la firma del progetto.
+const fotografie = new Map<string, Map<string, string>>();
+let accesa = false;
+// quando abbiamo spinto noi l'ultima volta: gli echi delle NOSTRE scritture
+// tornano indietro dal realtime e non devono suonare come "novità"
+let ultimaSpintaAt = 0;
+
+const leggiElenco = (chiave: string): Record_[] => {
+  try {
+    const v = JSON.parse(leggiLocale(chiave) || "[]");
+    return Array.isArray(v) ? (v as Record_[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+/** La firma di un blocco: padre tradotto + tutti i suoi figli tradotti. */
+function firmaDi(t: Tabella, locale: Record_): string {
+  const base = t.prima ? t.prima(locale) : locale;
+  const pezzi: unknown[] = [versoTabella(t.colonne, base)];
+  for (const f of t.figli ?? [])
+    pezzi.push(f.estrai(base).map((r) => versoTabella(f.colonne, r)));
+  return JSON.stringify(pezzi);
+}
+
+/** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
+async function spingi(t: Tabella, elenco: Record_[]) {
+  // gli archivi di governo li spinge solo la Proprietà: gli altri li
+  // leggono e basta (il database li rifiuterebbe comunque)
+  if (t.soloAdmin) {
+    const p = getProfiloVero();
+    if (!p || (p.ruolo !== "admin" && !p.accessoTotale)) return;
+  }
+  const supabase = createClient();
+  const foto = fotografie.get(t.chiave) ?? new Map<string, string>();
+  const adesso = new Map<string, string>();
+  const cambiati: Record_[] = [];
+  for (const locale of elenco) {
+    const id = String(locale.id ?? "");
+    if (!id) continue;
+    const firma = firmaDi(t, locale);
+    adesso.set(id, firma);
+    if (foto.get(id) !== firma) cambiati.push(locale);
+  }
+  const daCancellare = [...foto.keys()].filter((id) => !adesso.has(id));
+
+  let operazioni = 0;
+  const fallito = (dettaglio: string) => {
+    // in console per intero: la spia lo accorcia
+    console.error("[sincronizzazione]", dettaglio);
+    setStato({ fase: "errore", dettaglio });
+    return; // la fotografia resta vecchia: si riproverà al prossimo salvataggio
+  };
+
+  if (cambiati.length > 0) {
+    const basi = cambiati.map((l) => (t.prima ? t.prima(l) : l));
+    const padri = basi.map((l) => versoTabella(t.colonne, l));
+    const { error } = await supabase
+      .from(t.tabella)
+      .upsert(padri, { onConflict: "id" });
+    if (error) return fallito(`${t.tabella}: ${error.message}`);
+    operazioni += padri.length;
+
+    const idCambiati = basi.map((l) => String(l.id));
+    for (const f of t.figli ?? []) {
+      // via i figli vecchi dei padri cambiati (dove serve: certe cascate
+      // fanno da sole), poi dentro quelli attuali
+      if (f.cancellaPer) {
+        const { error: e1 } = await supabase
+          .from(f.tabella)
+          .delete()
+          .in(f.cancellaPer, idCambiati);
+        if (e1) return fallito(`${f.tabella}: ${e1.message}`);
+      }
+      const righe = basi.flatMap((l) =>
+        f.estrai(l).map((r) => versoTabella(f.colonne, r)),
+      );
+      if (righe.length > 0) {
+        const { error: e2 } = await supabase.from(f.tabella).insert(righe);
+        if (e2) return fallito(`${f.tabella}: ${e2.message}`);
+        operazioni += righe.length;
+      }
+    }
+  }
+
+  if (daCancellare.length > 0) {
+    // i figli cadono per cascata insieme al padre
+    const { error } = await supabase
+      .from(t.tabella)
+      .delete()
+      .in("id", daCancellare);
+    if (error) return fallito(`${t.tabella}: ${error.message}`);
+    operazioni += daCancellare.length;
+  }
+
+  fotografie.set(t.chiave, adesso);
+  if (operazioni > 0) ultimaSpintaAt = Date.now();
+  // La spia torna verde solo se questa spinta ha DAVVERO portato qualcosa:
+  // una passata a vuoto non deve coprire il rosso di un errore precedente
+  // (successo: l'errore sui progetti spariva dietro un "tutto ok" a vuoto).
+  if (operazioni > 0 || stato.fase !== "errore")
+    setStato({
+      fase: "attiva",
+      dettaglio: undefined,
+      spinte: stato.spinte + operazioni,
+    });
+}
+
+/**
+ * ACCENDE la sincronizzazione: fusione iniziale + orecchio sui salvataggi.
+ * Da chiamare SOLO con una sessione attiva. Torna true se la fusione ha
+ * cambiato i dati locali (⇒ conviene ricaricare la pagina).
+ */
+export async function avviaSincronizzazione(): Promise<boolean> {
+  if (accesa) return false;
+  accesa = true;
+  setStato({ fase: "scarico" });
+  const supabase = createClient();
+  let cambiatoLocale = false;
+
+  for (const t of TABELLE) {
+    const { data, error } = await supabase.from(t.tabella).select("*");
+    if (error) {
+      setStato({ fase: "errore", dettaglio: `${t.tabella}: ${error.message}` });
+      accesa = false;
+      return false;
+    }
+    // per gli annidati si scaricano anche le tabelle dei figli, e i blocchi
+    // si rimontano nella forma che il browser si aspetta
+    const figliLocali: Record<string, Record_[]> = {};
+    for (const f of t.figli ?? []) {
+      const { data: df, error: ef } = await supabase.from(f.tabella).select("*");
+      if (ef) {
+        setStato({ fase: "errore", dettaglio: `${f.tabella}: ${ef.message}` });
+        accesa = false;
+        return false;
+      }
+      figliLocali[f.tabella] = (df ?? []).map((r) =>
+        versoStore(f.colonne, r as Record_),
+      );
+    }
+    const dalDb = (data ?? []).map((r) => {
+      const locale = versoStore(t.colonne, r as Record_);
+      return t.monta ? t.monta(locale, figliLocali) : locale;
+    });
+
+    const idDb = new Set(dalDb.map((r) => String(r.id)));
+    const locali = leggiElenco(t.chiave);
+    const localePerId = new Map(locali.map((r) => [String(r.id), r]));
+    // Sullo stesso id vince il database, MA CON PRUDENZA: se la copia
+    // locale ha i figli (step, righe…) e quella del database è monca —
+    // succede quando una spinta precedente è fallita a metà — vince la
+    // locale, che poi viene rispinta su. Una copia incompleta non deve
+    // mai mangiarsi quella buona (successo con gli step dei progetti).
+    const megliolLocale = (loc: Record_, db: Record_): boolean => {
+      const baseLoc = t.prima ? t.prima(loc) : loc;
+      const baseDb = t.prima ? t.prima(db) : db;
+      return (t.figli ?? []).some(
+        (f) => f.estrai(baseLoc).length > 0 && f.estrai(baseDb).length === 0,
+      );
+    };
+    const soloLocali = locali.filter((r) => !idDb.has(String(r.id)));
+    const fusi = [
+      ...dalDb.map((db) => {
+        const loc = localePerId.get(String(db.id));
+        return loc && megliolLocale(loc, db) ? loc : db;
+      }),
+      ...soloLocali,
+    ];
+
+    // la fotografia parte dal database: così i soloLocali risultano "nuovi"
+    // e la prima spinta li porta su
+    const foto = new Map<string, string>();
+    for (const locale of dalDb) {
+      const id = String(locale.id ?? "");
+      if (id) foto.set(id, firmaDi(t, locale));
+    }
+    fotografie.set(t.chiave, foto);
+
+    // il confronto si fa a parità di ordine, per non ricaricare a vuoto
+    const stabile = (e: Record_[]) =>
+      JSON.stringify(
+        [...e].sort((a, b) => String(a.id).localeCompare(String(b.id))),
+      );
+    if (stabile(fusi) !== stabile(locali)) {
+      salvaLocale(t.chiave, JSON.stringify(fusi));
+      cambiatoLocale = true;
+    }
+    // quello che esiste solo qui (o che localmente è più completo) va su
+    // subito: la fotografia parte dal database, quindi ogni differenza
+    // locale risulta "da spingere"
+    await spingi(t, fusi);
+  }
+
+  // da qui in poi: ogni salvataggio locale viene spinto
+  onSalvaLocale((chiave) => {
+    const t = TABELLE.find((x) => x.chiave === chiave);
+    if (t) void spingi(t, leggiElenco(chiave));
+  });
+
+  // ── AGGIORNAMENTO LIVE ──────────────────────────────────────────────
+  // Il database ci avvisa dei cambi: se arrivano da un COLLEGA (non sono
+  // l'eco di una nostra spinta appena fatta), si accende «novità». Chi ha
+  // la scheda in secondo piano, al ritorno la trova già ricaricata; chi
+  // ci sta lavorando vede il pulsante e ricarica quando vuole — mai
+  // strappargli la pagina di mano mentre scrive.
+  const tabelle = new Set<string>();
+  for (const t of TABELLE) {
+    tabelle.add(t.tabella);
+    for (const f of t.figli ?? []) tabelle.add(f.tabella);
+  }
+  const canale = supabase.channel("crm-novita");
+  for (const nome of tabelle) {
+    canale.on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: nome },
+      () => {
+        // entro pochi secondi da una nostra spinta è quasi certamente
+        // l'eco che rimbalza: si ignora
+        if (Date.now() - ultimaSpintaAt < 8000) return;
+        if (!stato.novita) setStato({ novita: true });
+      },
+    );
+  }
+  canale.subscribe();
+
+  // tornando sulla scheda con novità in sospeso, si ricarica da soli
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && stato.novita) {
+      window.location.reload();
+    }
+  });
+
+  // se una spinta della fusione è fallita, il rosso resta a video
+  if (stato.fase !== "errore") setStato({ fase: "attiva" });
+  return cambiatoLocale;
+}

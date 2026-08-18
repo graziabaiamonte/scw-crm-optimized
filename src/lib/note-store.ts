@@ -1,0 +1,86 @@
+"use client";
+
+// Store LOCALE delle note tra persone ("lascia una nota a Mario").
+// Il destinatario la vede nella campanella e nel calendario finché non la
+// segna come letta. Diventerà una tabella `notes` + notifiche vere col DB.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { addNotifica } from "@/lib/notifiche-store";
+
+export type Nota = {
+  id: string;
+  testo: string;
+  daId?: string; // chi la scrive (persona)
+  daNome: string;
+  aId: string; // destinatario (persona)
+  aNome: string;
+  quando?: string; // ISO: data a cui si riferisce (comparirà quel giorno in calendario)
+  cliente?: string; // riferimento facoltativo a un cliente
+  letta: boolean;
+  createdAt: string;
+};
+
+const KEY = "crm-note";
+const EMPTY: Nota[] = [];
+let cache: Nota[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Nota[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Nota[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Nota[]) {
+  cache = next;
+  if (typeof window !== "undefined") {
+    salvaLocale(KEY, JSON.stringify(next));
+  }
+  listeners.forEach((l) => l());
+}
+
+export function addNota(n: Omit<Nota, "id" | "createdAt" | "letta">) {
+  const item: Nota = {
+    ...n,
+    id: crypto.randomUUID(),
+    letta: false,
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  // Notifica al destinatario (feed in alto a destra).
+  if (item.aId && item.aId !== item.daId) {
+    addNotifica({
+      tipo: "nota",
+      testo: `${item.daNome} ti ha inviato una nota: ${item.testo.slice(0, 80)}${item.testo.length > 80 ? "…" : ""}`,
+      daNome: item.daNome,
+      perIds: [item.aId],
+      href: "/calendario",
+    });
+  }
+}
+
+export function segnaLetta(id: string, letta = true) {
+  write(read().map((n) => (n.id === id ? { ...n, letta } : n)));
+}
+
+export function removeNota(id: string) {
+  write(read().filter((n) => n.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useNote(): Nota[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

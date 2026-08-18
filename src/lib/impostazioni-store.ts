@@ -1,0 +1,86 @@
+"use client";
+
+// Impostazioni generali del CRM, gestite dal capo in Super Admin.
+// Per ora una sola: l'indirizzo dello SharePoint aziendale, usato dalla
+// maschera di ricerca dei documenti.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+
+export type Impostazioni = {
+  /** es. https://azienda.sharepoint.com/sites/Documenti */
+  sharepointUrl?: string;
+  /** La cartella SharePoint dove stanno i MODELLI DI CONTRATTO (due:
+   *  Rateale/Mensile e Una Tantum), da abbinare al preventivo accettato. */
+  sharepointContrattiUrl?: string;
+  /** Come si chiamano i due modelli dentro quella cartella. */
+  contrattoRatealeNome?: string;
+  contrattoUnaTantumNome?: string;
+  // ── Collegamento a Microsoft (l'"utente" del CRM su SharePoint) ──
+  // Qui stanno SOLO i due identificativi, che non sono segreti: si vedono
+  // nel portale Microsoft e da soli non aprono niente. La password
+  // dell'applicazione NON sta qui: vive nel file .env.local del server.
+  /** ID dell'organizzazione (Directory / tenant ID). */
+  msTenantId?: string;
+  /** ID dell'applicazione registrata per il CRM (Application / client ID). */
+  msClientId?: string;
+};
+
+/** Cartella e nomi dei contratti indicati dall'utente: valgono finché non li
+ *  cambia (così sono già compilati su ogni browser, non solo dove li ha
+ *  scritti la prima volta). */
+export const CARTELLA_CONTRATTI_DEFAULT =
+  "https://scalaweborg.sharepoint.com/sites/SITOCRM/Documenti%20condivisi";
+/** Il sito dedicato ai contratti: è l'unico a cui il CRM ha accesso. */
+export const SITO_CONTRATTI = "https://scalaweborg.sharepoint.com/sites/SITOCRM";
+export const CONTRATTO_RATEALE_DEFAULT = "Scalaweb Contratto Rateale definitivo";
+export const CONTRATTO_UNA_TANTUM_DEFAULT =
+  "Scalaweb Contratto Unatantum Definitivo";
+
+const KEY = "crm-impostazioni";
+const VUOTE: Impostazioni = {};
+let cache: Impostazioni | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Impostazioni {
+  if (cache) return cache;
+  if (typeof window === "undefined") return VUOTE;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "{}") as Impostazioni;
+  } catch {
+    cache = {};
+  }
+  return cache ?? VUOTE;
+}
+
+export function setImpostazione<K extends keyof Impostazioni>(
+  chiave: K,
+  valore: Impostazioni[K],
+) {
+  const next = { ...read(), [chiave]: valore };
+  cache = next;
+  if (typeof window !== "undefined") salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useImpostazioni(): Impostazioni {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => VUOTE,
+  );
+}
+
+/**
+ * L'indirizzo con cui aprire la RICERCA di SharePoint già impostata sulle
+ * parole cercate. Se l'indirizzo del sito non è configurato torna null.
+ */
+export function ricercaSharepoint(base: string | undefined, testo: string) {
+  if (!base) return null;
+  const pulito = base.trim().replace(/\/+$/, "");
+  return `${pulito}/_layouts/15/search.aspx/?q=${encodeURIComponent(testo)}`;
+}

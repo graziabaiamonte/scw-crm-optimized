@@ -1,0 +1,412 @@
+"use client";
+
+// CONTATTI — persone/referenti collegati alle Aziende (stile vtenext).
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Contact, Plus, X, KeyRound } from "lucide-react";
+import { ListaTabella, type Colonna } from "@/components/lista-tabella";
+import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
+import { ComboRicerca } from "@/components/combo-ricerca";
+import {
+  AssegnatoA,
+  AssegnatiTesto,
+  testoAssegnati,
+  useAssegnatoIniziale,
+  avvisaAssegnati,
+  avvisaCambioAssegnati,
+} from "@/components/assegnato-a";
+import { colonnaNumero, BadgeNumero } from "@/components/numero-progressivo";
+import { useNumeri, numeroDi } from "@/lib/progressivi-store";
+import { useContestoAttivo } from "@/lib/contesto-store";
+import { useChiSei, useTeam } from "@/lib/team-store";
+import { useGruppi } from "@/lib/gruppi-store";
+import { cn } from "@/lib/utils";
+import {
+  usePersone,
+  addPersonaContatto,
+  updatePersonaContatto,
+  removePersonaContatto,
+  type PersonaContatto,
+} from "@/lib/persone-store";
+import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
+import { useRole } from "@/components/role-context";
+
+// I parametri dell'indirizzo (?apri=…) richiedono il contorno Suspense.
+export default function ContattiPage() {
+  return (
+    <Suspense fallback={null}>
+      <PaginaContatti />
+    </Suspense>
+  );
+}
+
+function PaginaContatti() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const { role } = useRole();
+  const persone = usePersone();
+  const aziende = useContatti();
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const zone = zoneVisibili(role);
+  const [formAperto, setFormAperto] = useState(false);
+  // Arrivando dalle RELAZIONI (?apri=<id>) la scheda si apre già aperta.
+  const [apertaId, setApertaId] = useState<string | null>(
+    () => params.get("apri"),
+  );
+  const inModifica = persone.find((p) => p.id === apertaId) ?? null;
+  const setInModifica = (p: PersonaContatto | null) => setApertaId(p?.id ?? null);
+  const numeri = useNumeri("contatti", persone);
+
+  // Le RELAZIONI di destra seguono la persona aperta.
+  useContestoAttivo(
+    inModifica
+      ? {
+          tipo: "contatto",
+          id: inModifica.id,
+          titolo: inModifica.nome,
+          aziendaId: inModifica.aziendaId,
+        }
+      : null,
+  );
+
+  // Aziende selezionabili (rispettando il gating fornitori).
+  const aziendeVisibili = aziende
+    .filter((a) => zone.includes(relazioneDi(a)))
+    .sort((a, b) => (a.azienda || a.nome).localeCompare(b.azienda || b.nome));
+
+  // Apre la scheda della persona (la STESSA della creazione, precompilata).
+  const apriScheda = (r: PersonaContatto) => {
+    setFormAperto(false);
+    setInModifica(r);
+    if (typeof window !== "undefined")
+      window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const colonne: Colonna<PersonaContatto>[] = [
+    colonnaNumero<PersonaContatto>("contatti", numeri),
+    {
+      key: "nome",
+      label: "Nome",
+      filtro: (r) => r.nome,
+      // Il nome è cliccabile: apre la scheda con tutti i campi modificabili.
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => apriScheda(r)}
+          title="Apri la scheda del contatto"
+          className="text-left font-medium text-blue-700 hover:underline"
+        >
+          {r.nome}
+        </button>
+      ),
+    },
+    {
+      key: "azienda",
+      label: "Azienda",
+      filtro: (r) => r.aziendaNome ?? "",
+      render: (r) =>
+        r.aziendaId ? (
+          <button
+            type="button"
+            onClick={() => router.push(`/vendita/${r.aziendaId}`)}
+            className="text-blue-700 hover:underline"
+          >
+            {r.aziendaNome}
+          </button>
+        ) : (
+          <span className="text-slate-300">—</span>
+        ),
+    },
+    {
+      key: "ruolo",
+      label: "Ruolo",
+      filtro: (r) => r.ruolo ?? "",
+      render: (r) => r.ruolo ?? <span className="text-slate-300">—</span>,
+    },
+    {
+      key: "telefono",
+      label: "Telefono",
+      filtro: (r) => r.telefono ?? "",
+      render: (r) =>
+        r.telefono ? (
+          <a href={`tel:${r.telefono}`} className="text-blue-600 hover:underline">
+            {r.telefono}
+          </a>
+        ) : (
+          <span className="text-slate-300">—</span>
+        ),
+    },
+    {
+      key: "email",
+      label: "Email",
+      filtro: (r) => r.email ?? "",
+      render: (r) =>
+        r.email ? (
+          <a href={`mailto:${r.email}`} className="text-blue-600 hover:underline">
+            {r.email}
+          </a>
+        ) : (
+          <span className="text-slate-300">—</span>
+        ),
+    },
+    {
+      key: "assegnati",
+      label: "Assegnato a",
+      filtro: (r) => testoAssegnati(r.assegnatiA, team, gruppi),
+      render: (r) => <AssegnatiTesto ids={r.assegnatiA} />,
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <Contact className="h-6 w-6" /> Contatti
+          </h1>
+          <p className="text-sm text-slate-500">
+            Le persone: referenti e interlocutori collegati alle aziende.
+          </p>
+        </div>
+        {/* Il pulsante Password sta DENTRO la scheda del singolo contatto */}
+        <button
+          type="button"
+          onClick={() => {
+            setInModifica(null);
+            setFormAperto((v) => !v);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+        >
+          {formAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {formAperto ? "Chiudi" : "Crea"}
+        </button>
+      </div>
+
+      {(formAperto || inModifica) && (
+        <FormPersona
+          persona={inModifica}
+          aziende={aziendeVisibili.map((a) => ({
+            id: a.id,
+            nome: a.azienda || a.nome,
+          }))}
+          onDone={() => {
+            setFormAperto(false);
+            setInModifica(null);
+          }}
+        />
+      )}
+
+      <ListaTabella
+        righe={persone}
+        colonne={colonne}
+        onApri={apriScheda}
+        onElimina={(r) => removePersonaContatto(r.id)}
+        vuoto="Nessun contatto ancora. Tocca Crea per aggiungere una persona."
+      />
+    </div>
+  );
+}
+
+function FormPersona({
+  persona,
+  aziende,
+  onDone,
+}: {
+  persona: PersonaContatto | null;
+  aziende: { id: string; nome: string }[];
+  onDone: () => void;
+}) {
+  const [nome, setNome] = useState(persona?.nome ?? "");
+  const [aziendaId, setAziendaId] = useState(persona?.aziendaId ?? "");
+  const [ruolo, setRuolo] = useState(persona?.ruolo ?? "");
+  const [telefono, setTelefono] = useState(persona?.telefono ?? "");
+  const [email, setEmail] = useState(persona?.email ?? "");
+  const [note, setNote] = useState(persona?.note ?? "");
+  const [errore, setErrore] = useState("");
+  const chiSei = useChiSei();
+  const gruppi = useGruppi();
+  const inizialiAssegnati = useAssegnatoIniziale();
+  const [assegnati, setAssegnati] = useState<string[]>(
+    persona?.assegnatiA ?? inizialiAssegnati,
+  );
+
+  const salva = () => {
+    if (!nome.trim()) {
+      setErrore("Scrivi nome e cognome per salvare.");
+      return;
+    }
+    setErrore("");
+    const az = aziende.find((a) => a.id === aziendaId);
+    const dati = {
+      nome: nome.trim(),
+      aziendaId: az?.id,
+      aziendaNome: az?.nome,
+      ruolo: ruolo.trim() || undefined,
+      telefono: telefono.trim() || undefined,
+      email: email.trim() || undefined,
+      note: note.trim() || undefined,
+      assegnatiA: assegnati,
+    };
+    const prima = persona?.assegnatiA ?? [];
+    let id = persona?.id;
+    if (persona) updatePersonaContatto(persona.id, dati);
+    else id = addPersonaContatto(dati).id;
+    // "Dettagli" nella campana deve aprire PROPRIO questo contatto
+    const href = `/contatti?apri=${id}`;
+    // UNA notifica sola per persona: alla creazione "creato" a tutti gli
+    // assegnati; modificando, "ti ha assegnato" a chi entra ora e
+    // "ha modificato" solo a chi c'era già.
+    if (!persona) {
+      avvisaAssegnati({
+        ids: assegnati,
+        gruppi,
+        tipo: "contatto",
+        cosa: nome.trim(),
+        azione: "creato",
+        href,
+        daId: chiSei?.id,
+        daNome: chiSei?.nome,
+      });
+    } else {
+      avvisaCambioAssegnati({
+        prima,
+        dopo: assegnati,
+        gruppi,
+        tipo: "contatto",
+        cosa: nome.trim(),
+        href,
+        daId: chiSei?.id,
+        daNome: chiSei?.nome,
+      });
+      avvisaAssegnati({
+        ids: assegnati.filter((x) => prima.includes(x)),
+        gruppi,
+        tipo: "contatto",
+        cosa: nome.trim(),
+        azione: "modificato",
+        href,
+        daId: chiSei?.id,
+        daNome: chiSei?.nome,
+      });
+    }
+    onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        salva();
+      }}
+      className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3"
+    >
+      {/* Intestazione: dice se stai creando o modificando una persona */}
+      <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-3">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+          {persona ? `Scheda contatto — ${persona.nome}` : "Nuovo contatto"}
+          {persona && (
+            <BadgeNumero registro="contatti" n={numeroDi("contatti", persona.id)} />
+          )}
+        </span>
+        <div className="flex items-center gap-2">
+          {/* Credenziali di QUESTO contatto (pagina protetta da PIN) */}
+          {persona && (
+            <Link
+              href={`/password?persona=${persona.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <KeyRound className="h-4 w-4" /> Password
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={onDone}
+            aria-label="Chiudi scheda"
+            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+      <label className="relative block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Nome e cognome *
+        </span>
+        <input
+          value={nome}
+          onChange={(e) => {
+            setNome(e.target.value);
+            if (errore) setErrore("");
+          }}
+          autoFocus
+          placeholder="Es. Mario Rossi"
+          className={cn("input", errore && "border-red-400")}
+        />
+        <AvvisoCampo testo={errore} />
+      </label>
+      <div className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Azienda
+        </span>
+        {/* Si può scrivere per cercare, oltre a scorrere l'elenco */}
+        <ComboRicerca
+          ariaLabel="Azienda"
+          className="[&_button]:py-2 [&_input]:py-2"
+          valore={aziendaId}
+          opzioni={aziende.map((a) => ({ id: a.id, label: a.nome }))}
+          onChange={setAziendaId}
+          etichettaVuoto="— Nessuna —"
+          placeholder="Scrivi per cercare…"
+        />
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Ruolo in azienda
+        </span>
+        <input
+          value={ruolo}
+          onChange={(e) => setRuolo(e.target.value)}
+          placeholder="Es. Titolare, Resp. marketing"
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Telefono
+        </span>
+        <input value={telefono} onChange={(e) => setTelefono(e.target.value)} className="input" />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Email
+        </span>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} className="input" />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Note
+        </span>
+        <input value={note} onChange={(e) => setNote(e.target.value)} className="input" />
+      </label>
+      {/* Chi va informato di questo contatto */}
+      <div className="sm:col-span-2 lg:col-span-3">
+        <AssegnatoA value={assegnati} onChange={setAssegnati} />
+      </div>
+
+      <div className="flex items-end justify-end gap-2 lg:col-span-3">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <BottoneSalva onSalva={salva}>
+          {persona ? "Salva modifiche" : "Salva contatto"}
+        </BottoneSalva>
+      </div>
+    </form>
+  );
+}

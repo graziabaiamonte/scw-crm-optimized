@@ -1,0 +1,886 @@
+"use client";
+
+// ⏰ PROGETTI DA FARE — la sveglia in alto a destra.
+// Qui dentro ci sono SOLO i progetti nati dai preventivi accettati: ogni
+// prodotto/servizio venduto (moltiplicato per la quantità) con i suoi step.
+// La prima sezione è la check-list di avvio: finché non è tutta fatta, le
+// altre restano chiuse. Su ogni step si mettono DATA e TEMPO DI REALIZZO —
+// quel tempo è anche la fascia che lo step occupa in calendario — e si dice
+// se è fatto o no.
+// Colori: 🔴 da programmare · 🟠 programmato · 🟢 fatto.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  AlarmClock,
+  Lock,
+  CalendarPlus,
+  Check,
+  X,
+  ChevronRight,
+  ChevronDown,
+  Trash2,
+  CalendarRange,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
+import { useChiSei } from "@/lib/team-store";
+import { useGruppi, membriTotali } from "@/lib/gruppi-store";
+import {
+  useLavori,
+  aggiornaStep,
+  togliDalCalendario,
+  stepDi,
+  avvioFatto,
+  progettoConcluso,
+  statoStep,
+  puoVedereProgetto,
+  minutiProgetto,
+  oreMinuti,
+  durataStep,
+  fuoriScadenza,
+  finestraAperta,
+  tappaCorrente,
+  etichettaMese,
+  DURATA_STEP_DEFAULT,
+  PASSO_MINUTI,
+  PALLINO_STEP,
+  COLORE_STEP,
+  type Lavoro,
+  type StepProgetto,
+} from "@/lib/lavori-store";
+
+const fmtScadenza = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
+const fmtScadenzaBreve = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleDateString("it-IT", {
+        day: "2-digit",
+        month: "2-digit",
+      })
+    : "—";
+
+const fmtQuandoBreve = (iso: string) =>
+  new Date(iso).toLocaleString("it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const giorniAlla = (iso?: string) => {
+  if (!iso) return null;
+  const oggi = new Date();
+  oggi.setHours(0, 0, 0, 0);
+  const s = new Date(iso);
+  s.setHours(0, 0, 0, 0);
+  return Math.round((s.getTime() - oggi.getTime()) / 86400000);
+};
+
+// Adesso, arrotondato alla mezz'ora successiva: è la data proposta quando
+// si programma o si spunta uno step senza averlo mai messo a calendario.
+function adessoTondo(): Date {
+  const d = new Date();
+  d.setSeconds(0, 0);
+  d.setMinutes(d.getMinutes() > 30 ? 60 : 30);
+  return d;
+}
+// Data → valore per <input type="datetime-local">, in ora locale.
+function perInput(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// Le durate selezionabili: mezz'ore fino a 12 ore.
+const DURATE = Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI);
+
+// Il titolo senza il cliente (nell'elenco il cliente è già l'intestazione).
+function titoloSenzaCliente(l: Lavoro): string {
+  const pezzo =
+    l.pezziTotali && l.pezziTotali > 1
+      ? ` (${l.numeroPezzo} di ${l.pezziTotali})`
+      : "";
+  // nei giri mensili il mese è l'informazione che conta, col contatore del
+  // canone: si vede un mese alla volta, ma si sa a che punto si è
+  const mese = l.mese
+    ? ` · ${etichettaMese(l.mese)}${l.giroDiAvvio ? " (avvio)" : ""}` +
+      (l.giriTotali && l.giriTotali > 1
+        ? ` [${l.numeroGiro} di ${l.giriTotali}]`
+        : "")
+    : "";
+  return `${l.titolo}${pezzo}${mese}`;
+}
+
+export function ProgettiAlert() {
+  const lavori = useLavori();
+  const chiSei = useChiSei();
+  const gruppi = useGruppi();
+  const { role } = useRole();
+  const pathname = usePathname();
+  // Il pannello è aperto solo sulla pagina in cui l'hai aperto: cambiando
+  // pagina si chiude da solo (un velo rimasto aperto blocca i tocchi).
+  const [apertoSu, setApertoSu] = useState<string | null>(null);
+  const aperto = apertoSu === pathname;
+  const setAperto = (v: boolean) => setApertoSu(v ? pathname : null);
+  const [espanso, setEspanso] = useState<string | null>(null);
+  // quale canone è aperto sui suoi mesi
+  const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
+
+  const vedeTutto = role === "admin" || role === "responsabile";
+  const progetti = lavori
+    .filter((l) => (l.sezioni?.length ?? 0) > 0)
+    .filter((l) => !progettoConcluso(l))
+    // I giri mensili dei mesi lontani esistono già, ma restano fuori dalla
+    // lista finché non si apre la loro finestra di preparazione: altrimenti
+    // 24 mesi di canone seppellirebbero il lavoro di oggi.
+    .filter((l) => finestraAperta(l))
+    .filter(
+      (l) =>
+        vedeTutto ||
+        puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppi, id)),
+    )
+    // Prima la consegna più vicina; a parità, i pezzi dello stesso servizio
+    // in ordine naturale (1 di 3, 2 di 3, 3 di 3) e non come sono stati
+    // creati, che li metteva al contrario.
+    .sort(
+      (a, b) =>
+        (a.scadenza ?? "").localeCompare(b.scadenza ?? "") ||
+        (a.cliente ?? "").localeCompare(b.cliente ?? "") ||
+        a.titolo.localeCompare(b.titolo) ||
+        (a.numeroPezzo ?? 0) - (b.numeroPezzo ?? 0),
+    );
+
+  // Raggruppati per cliente: il nome si scrive una volta sola, così nella
+  // riga resta spazio per il servizio e i progetti a video sono il triplo.
+  const perCliente: { cliente: string; lavori: Lavoro[] }[] = [];
+  progetti.forEach((l) => {
+    const nome = l.cliente || "Senza cliente";
+    const ultimo = perCliente[perCliente.length - 1];
+    if (ultimo && ultimo.cliente === nome) ultimo.lavori.push(l);
+    else perCliente.push({ cliente: nome, lavori: [l] });
+  });
+
+  // ── UN CANONE = UNA RIGA SOLA ───────────────────────────────────────
+  // Un canone da 24 mesi, andando avanti, lascerebbe in lista tutti i mesi
+  // ancora aperti: con più clienti diventa una lista infinita. Qui i mesi
+  // dello stesso canone stanno sotto UNA riga (il progetto venduto) e si
+  // aprono solo quando ci si vuole lavorare.
+  type Voce =
+    | { tipo: "singolo"; lavoro: Lavoro }
+    | { tipo: "canone"; chiave: string; titolo: string; mesi: Lavoro[] };
+  const vociDi = (lavori: Lavoro[]): Voce[] => {
+    const voci: Voce[] = [];
+    const canoni = new Map<string, Lavoro[]>();
+    lavori.forEach((l) => {
+      if (!l.mese) {
+        voci.push({ tipo: "singolo", lavoro: l });
+        return;
+      }
+      const chiave = [l.preventivoId, l.servizioCodice, l.numeroPezzo ?? 1].join(
+        "|",
+      );
+      canoni.set(chiave, [...(canoni.get(chiave) ?? []), l]);
+    });
+    canoni.forEach((mesi, chiave) => {
+      // un mese solo aperto: inutile fargli fare da cappello a se stesso
+      if (mesi.length === 1) voci.push({ tipo: "singolo", lavoro: mesi[0] });
+      else voci.push({ tipo: "canone", chiave, titolo: mesi[0].titolo, mesi });
+    });
+    return voci;
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label="Progetti da fare"
+        title="Progetti da fare"
+        onClick={() => setAperto(!aperto)}
+        className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+      >
+        <AlarmClock className="h-5 w-5" />
+        {progetti.length > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
+            {progetti.length > 9 ? "9+" : progetti.length}
+          </span>
+        )}
+      </button>
+
+      {aperto && (
+        <>
+          <button
+            type="button"
+            aria-label="Chiudi"
+            onClick={() => setAperto(false)}
+            className="fixed inset-0 z-30 cursor-default"
+          />
+          <div className="absolute right-0 z-40 mt-2 max-h-[80vh] w-[min(34rem,94vw)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2">
+              <span className="text-sm font-semibold text-slate-800">
+                Progetti da fare
+                <span className="ml-2 rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
+                  {progetti.length}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAperto(false)}
+                aria-label="Chiudi"
+                className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {progetti.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-slate-400">
+                Nessun progetto da fare. Arrivano qui quando un preventivo
+                viene accettato.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {perCliente.map((g) => (
+                  <div key={g.cliente}>
+                    <div className="bg-slate-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      {g.cliente}
+                    </div>
+                    <ul>
+                      {vociDi(g.lavori).map((v) =>
+                        v.tipo === "singolo" ? (
+                          <RigaProgetto
+                            key={v.lavoro.id}
+                            l={v.lavoro}
+                            espanso={espanso === v.lavoro.id}
+                            onToggle={() =>
+                              setEspanso(
+                                espanso === v.lavoro.id ? null : v.lavoro.id,
+                              )
+                            }
+                            isAdmin={role === "admin"}
+                          />
+                        ) : (
+                          <RigaCanone
+                            key={v.chiave}
+                            titolo={v.titolo}
+                            mesi={v.mesi}
+                            aperto={canoneAperto === v.chiave}
+                            onToggle={() =>
+                              setCanoneAperto(
+                                canoneAperto === v.chiave ? null : v.chiave,
+                              )
+                            }
+                            espanso={espanso}
+                            setEspanso={setEspanso}
+                            isAdmin={role === "admin"}
+                          />
+                        ),
+                      )}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-3 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
+              <Legenda colore="bg-red-500" testo="da programmare" />
+              <Legenda colore="bg-amber-500" testo="programmato" />
+              <Legenda colore="bg-emerald-500" testo="fatto" />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * IL CAPPELLO DI UN CANONE: una riga sola per il progetto venduto, con quanti
+ * mesi sono ancora aperti e la scadenza più vicina. Aprendola ci sono i mesi,
+ * ognuno col suo piano e i suoi step. Chiusa occupa una riga: è così che la
+ * lista resta leggibile anche con 24 mesi e tanti clienti.
+ */
+function RigaCanone({
+  titolo,
+  mesi,
+  aperto,
+  onToggle,
+  espanso,
+  setEspanso,
+  isAdmin,
+}: {
+  titolo: string;
+  mesi: Lavoro[];
+  aperto: boolean;
+  onToggle: () => void;
+  espanso: string | null;
+  setEspanso: (id: string | null) => void;
+  isAdmin: boolean;
+}) {
+  const ordinati = [...mesi].sort((a, b) =>
+    (a.mese ?? "").localeCompare(b.mese ?? ""),
+  );
+  const prossimo = ordinati[0];
+  const totali = prossimo?.giriTotali;
+  const step = ordinati.flatMap((l) => stepDi(l));
+  const fatti = step.filter((s) => s.fatto).length;
+  const tappa = prossimo ? tappaCorrente(prossimo) : null;
+  const gg = giorniAlla(tappa?.quando ?? prossimo?.scadenza);
+  const inRitardo = gg != null && gg < 0;
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onToggle}
+        className={cn(
+          "flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50",
+          aperto && "bg-slate-50",
+        )}
+      >
+        {aperto ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        )}
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
+          {titolo}
+          <span className="ml-1.5 font-normal text-slate-400">
+            canone{totali ? ` di ${totali} mesi` : ""}
+          </span>
+        </span>
+        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+          {mesi.length} mes{mesi.length === 1 ? "e" : "i"} da fare
+        </span>
+        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+          {fatti}/{step.length}
+        </span>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+            inRitardo
+              ? "bg-red-100 text-red-700"
+              : "bg-slate-100 text-slate-500",
+          )}
+          title={
+            prossimo?.mese
+              ? `Il più urgente: ${etichettaMese(prossimo.mese)}`
+              : undefined
+          }
+        >
+          {tappa ? `${tappa.nome} ` : ""}
+          {fmtScadenzaBreve(tappa?.quando ?? prossimo?.scadenza)}
+        </span>
+      </button>
+
+      {aperto && (
+        <ul className="border-l-2 border-slate-200 bg-slate-50/40 pl-1">
+          {ordinati.map((l) => (
+            <RigaProgetto
+              key={l.id}
+              l={l}
+              espanso={espanso === l.id}
+              onToggle={() => setEspanso(espanso === l.id ? null : l.id)}
+              isAdmin={isAdmin}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function Legenda({ colore, testo }: { colore: string; testo: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span className={cn("h-2 w-2 rounded-full", colore)} /> {testo}
+    </span>
+  );
+}
+
+function RigaProgetto({
+  l,
+  espanso,
+  onToggle,
+  isAdmin,
+}: {
+  l: Lavoro;
+  espanso: boolean;
+  onToggle: () => void;
+  isAdmin: boolean;
+}) {
+  const step = stepDi(l);
+  const fatti = step.filter((s) => s.fatto).length;
+  const avvio = avvioFatto(l);
+  // Nei giri mensili la data che conta non è la consegna dei lavori ma la
+  // tappa del piano che si ha davanti: prima mandarlo al cliente, poi
+  // aspettare il suo ok. Solo dopo subentra la consegna del mese.
+  const tappa = tappaCorrente(l);
+  const gg = giorniAlla(tappa?.quando ?? l.scadenza);
+  const inRitardo = gg != null && gg < 0;
+  const oggiDomani = gg != null && gg >= 0 && gg <= 1;
+  const riga = useRef<HTMLLIElement>(null);
+
+  // Aprendo un progetto lo si porta a vista: su schermi bassi gli step
+  // finivano sotto il bordo del pannello e sembrava non succedesse nulla.
+  useEffect(() => {
+    if (espanso) riga.current?.scrollIntoView({ block: "nearest" });
+  }, [espanso]);
+
+  return (
+    <li ref={riga}>
+      {/* UNA riga sola per progetto: nome a sinistra, consegna e conteggio a
+          destra in piccolo. Il cliente sta nell'intestazione del gruppo. */}
+      <button
+        type="button"
+        onClick={onToggle}
+        className={cn(
+          "flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50",
+          espanso && "bg-slate-50",
+        )}
+      >
+        {/* freccia: si capisce che il progetto si apre sugli step */}
+        {espanso ? (
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+        ) : (
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        )}
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
+          {titoloSenzaCliente(l)}
+          {/* A CHI È ASSEGNATO: il capo vede TUTTI i progetti, e senza il
+              nome sembrava che fossero tutti suoi. */}
+          {(l.assegnatiNomi?.length ?? 0) > 0 && (
+            <span className="ml-1.5 font-normal text-slate-400">
+              · {l.assegnatiNomi!.join(", ")}
+            </span>
+          )}
+        </span>
+        {!avvio && (
+          <Lock
+            className="h-3.5 w-3.5 shrink-0 text-amber-600"
+            aria-label="Prima la check-list di avvio"
+          />
+        )}
+        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+          {fatti}/{step.length}
+        </span>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+            inRitardo
+              ? "bg-red-100 text-red-700"
+              : oggiDomani
+                ? "bg-amber-100 text-amber-800"
+                : "bg-slate-100 text-slate-500",
+          )}
+          title={
+            tappa
+              ? `${tappa.nome === "invio" ? "Piano da mandare al cliente entro" : "OK del cliente atteso entro"} ${fmtScadenza(tappa.quando)} (i lavori del mese entro ${fmtScadenza(l.scadenza)})${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`
+              : `Consegna ${fmtScadenza(l.scadenza)}${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`
+          }
+        >
+          {tappa ? `${tappa.nome} ` : ""}
+          {fmtScadenzaBreve(tappa?.quando ?? l.scadenza)}
+        </span>
+      </button>
+
+      {espanso && (
+        <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5">
+          <p className="text-[11px] text-slate-500">
+            {/* le tre tappe del piano, tutte dentro il mese precedente */}
+            {l.scadenzaInvio && (
+              <span className="font-medium text-amber-700">
+                Piano: invio entro {fmtScadenzaBreve(l.scadenzaInvio)} · ok del
+                cliente entro {fmtScadenzaBreve(l.scadenzaOk)} · definitivo{" "}
+                {fmtScadenzaBreve(l.scadenzaPiano)} ·{" "}
+              </span>
+            )}
+            {l.mese ? "Lavori entro " : "Consegna "}
+            {fmtScadenza(l.scadenza)}
+            {inRitardo ? ` · in ritardo di ${Math.abs(gg!)} gg` : ""}
+            {minutiProgetto(l) > 0 && (
+              <>
+                {" · "}
+                {oreMinuti(minutiProgetto(l))}
+                {l.oreBudget
+                  ? ` su ${l.oreBudget.toLocaleString("it-IT")} h previste`
+                  : ""}
+              </>
+            )}
+          </p>
+          {/* A CHE PUNTO È IL CANONE: i mesi esistono già tutti, ma se ne
+              vede uno per volta; qui si legge quanti ne restano. */}
+          {l.giriTotali && l.giriTotali > 1 && (
+            <p className="text-[11px] text-slate-500">
+              Canone di{" "}
+              <span className="font-medium">{l.giriTotali} mesi</span>: questo è
+              il {l.numeroGiro}
+              {l.giroDiAvvio ? "° (avvio)" : "°"}
+              {l.giriTotali - (l.numeroGiro ?? 0) > 0
+                ? ` · ne restano ${l.giriTotali - (l.numeroGiro ?? 0)} dopo questo`
+                : " · è l'ultimo"}
+            </p>
+          )}
+          {/* IL PIANO DEL MESE: la tabella sta in una pagina sua, qui c'è la
+              porta. Nel mese di avvio non c'è piano da far approvare. */}
+          {l.mese && !l.giroDiAvvio && (
+            <Link
+              href={`/piani?lavoro=${l.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              Apri il piano di {etichettaMese(l.mese)}
+            </Link>
+          )}
+          {(l.sezioni ?? []).map((sez) => {
+            const chiusa = !sez.bloccante && !avvio;
+            return (
+              <div key={sez.id}>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={cn(
+                      "text-[11px] font-semibold uppercase tracking-wide",
+                      sez.bloccante ? "text-amber-700" : "text-slate-500",
+                    )}
+                  >
+                    {sez.nome}
+                  </span>
+                  {sez.bloccante && (
+                    <span className="rounded-full bg-amber-200 px-1.5 text-[10px] font-semibold text-amber-900">
+                      obbligatoria
+                    </span>
+                  )}
+                  {chiusa && <Lock className="h-3 w-3 text-slate-400" />}
+                </div>
+                <ul className="mt-0.5 space-y-0.5">
+                  {sez.step.map((s) => (
+                    <RigaStep
+                      key={s.id}
+                      lavoro={l}
+                      s={s}
+                      bloccato={chiusa}
+                      isAdmin={isAdmin}
+                    />
+                  ))}
+                  {sez.step.length === 0 && (
+                    <li className="px-2 py-1 text-[11px] text-slate-400">
+                      Nessuno step in questa sezione.
+                    </li>
+                  )}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function RigaStep({
+  lavoro,
+  s,
+  bloccato,
+  isAdmin,
+}: {
+  lavoro: Lavoro;
+  s: StepProgetto;
+  bloccato: boolean;
+  isAdmin: boolean;
+}) {
+  const chiSei = useChiSei();
+  const stato = statoStep(s);
+  const [apri, setApri] = useState(false);
+  const [quando, setQuando] = useState("");
+  const [durata, setDurata] = useState(DURATA_STEP_DEFAULT);
+  const [errore, setErrore] = useState("");
+
+  // Il progetto concluso si tocca solo da Admin.
+  const soloLettura = progettoConcluso(lavoro) && !isAdmin;
+  const lavorabile = !bloccato && !soloLettura;
+
+  // ── TRASCINAMENTO SUL CALENDARIO ─────────────────────────────────────
+  // Si prende lo step da qui e lo si lascia cadere su un orario del
+  // calendario sotto: le colonne dei giorni si riconoscono dal loro
+  // `data-giorno`, e l'altezza di un'ora dal `data-ora-h`.
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+  const trascino = useRef<{ x: number; y: number; mosso: boolean } | null>(null);
+
+  const giuIlDito = (ev: React.PointerEvent) => {
+    if (!lavorabile) return;
+    // sui pulsanti della riga il trascinamento non parte
+    if ((ev.target as HTMLElement).closest("button,select,input")) return;
+    trascino.current = { x: ev.clientX, y: ev.clientY, mosso: false };
+    try {
+      (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    } catch {
+      // niente: si trascina lo stesso
+    }
+  };
+
+  const muovoIlDito = (ev: React.PointerEvent) => {
+    const t = trascino.current;
+    if (!t) return;
+    if (!t.mosso && (Math.abs(ev.clientX - t.x) > 5 || Math.abs(ev.clientY - t.y) > 5))
+      t.mosso = true;
+    if (t.mosso) setGhost({ x: ev.clientX, y: ev.clientY });
+  };
+
+  const alzoIlDito = (ev: React.PointerEvent) => {
+    const t = trascino.current;
+    trascino.current = null;
+    setGhost(null);
+    if (!t?.mosso) return;
+    // sotto al dito: cerco la colonna di un giorno del calendario
+    const sotto = document.elementsFromPoint(ev.clientX, ev.clientY);
+    const colonna = sotto.find(
+      (el) => (el as HTMLElement).dataset?.giorno,
+    ) as HTMLElement | undefined;
+    if (!colonna) {
+      setErrore("Lascialo su un orario del calendario.");
+      return;
+    }
+    const rect = colonna.getBoundingClientRect();
+    const oraH = Number(colonna.dataset.oraH) || 48;
+    // mezz'ore, dentro la giornata
+    const minuti = Math.max(
+      0,
+      Math.min(23 * 60 + 30, Math.round(((ev.clientY - rect.top) / oraH) * 2) * 30),
+    );
+    const giorno = new Date(colonna.dataset.giorno!);
+    giorno.setHours(0, 0, 0, 0);
+    const nuova = new Date(giorno.getTime() + minuti * 60000);
+    const messaggio = fuoriScadenza(lavoro, nuova);
+    if (messaggio) {
+      setErrore(messaggio);
+      return;
+    }
+    setErrore("");
+    aggiornaStep(lavoro.id, s.id, {
+      quando: nuova.toISOString(),
+      minuti: durataStep(s),
+      assegnatoA: s.assegnatoA ?? chiSei?.id,
+      assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+    });
+  };
+
+  // Apre il riquadro con i valori già pronti: se lo step non è mai stato
+  // messo a calendario, propone ADESSO e un'ora di lavoro.
+  const apriRiquadro = () => {
+    setQuando(s.quando ? perInput(new Date(s.quando)) : perInput(adessoTondo()));
+    setDurata(durataStep(s));
+    setErrore("");
+    setApri(true);
+  };
+
+  // Salva data e tempo. `concludi` = lo step diventa anche Fatto.
+  const salva = (concludi: boolean) => {
+    if (!quando) {
+      setErrore("Scegli il giorno.");
+      return;
+    }
+    const messaggio = fuoriScadenza(lavoro, quando);
+    if (messaggio) {
+      setErrore(messaggio);
+      return;
+    }
+    setErrore("");
+    aggiornaStep(lavoro.id, s.id, {
+      quando: new Date(quando).toISOString(),
+      minuti: durata,
+      ...(concludi
+        ? {
+            fatto: true,
+            fattoAt: new Date().toISOString(),
+            // chi lo conclude davvero: è il dato che leggeranno i report
+            fattoDaId: chiSei?.id,
+            fattoDaNome: chiSei?.nome,
+          }
+        : { fatto: false, fattoAt: undefined, fattoDaId: undefined, fattoDaNome: undefined }),
+      assegnatoA: s.assegnatoA ?? chiSei?.id,
+      assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+    });
+    setApri(false);
+  };
+
+  return (
+    <li
+      onPointerDown={giuIlDito}
+      onPointerMove={muovoIlDito}
+      onPointerUp={alzoIlDito}
+      onPointerCancel={() => {
+        trascino.current = null;
+        setGhost(null);
+      }}
+      style={lavorabile ? { touchAction: "none" } : undefined}
+      className={cn(
+        "rounded-md border px-1.5 py-0.5",
+        COLORE_STEP[stato],
+        // sezione ancora chiusa: si vede, ma non si può lavorare
+        bloccato && "opacity-50",
+        lavorabile && "cursor-grab active:cursor-grabbing",
+        ghost && "opacity-60",
+      )}
+      title={
+        bloccato
+          ? "Bloccato: prima va completata la check-list di avvio"
+          : "Trascinalo sul calendario per metterlo in agenda"
+      }
+    >
+      {/* fantasma che segue il dito mentre trascini */}
+      {ghost && (
+        <span
+          className="pointer-events-none fixed z-[60] max-w-[14rem] truncate rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white shadow-lg"
+          style={{ left: ghost.x + 12, top: ghost.y + 12 }}
+        >
+          {s.testo} · {oreMinuti(durataStep(s))}
+        </span>
+      )}
+      <div className="flex items-center gap-1.5">
+        <span
+          className={cn("h-2 w-2 shrink-0 rounded-full", PALLINO_STEP[stato])}
+        />
+        {bloccato && <Lock className="h-3 w-3 shrink-0" />}
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-xs leading-tight",
+            s.fatto && "line-through opacity-70",
+          )}
+        >
+          {s.testo}
+        </span>
+
+        {/* Quando è e quanto dura: sempre visibile una volta programmato */}
+        {s.quando && (
+          <span className="shrink-0 whitespace-nowrap text-[11px] font-medium tabular-nums">
+            {fmtQuandoBreve(s.quando)} · {oreMinuti(durataStep(s))}
+          </span>
+        )}
+
+        {!bloccato && !soloLettura && (
+          <span className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => (apri ? setApri(false) : apriRiquadro())}
+              title={
+                s.quando
+                  ? "Cambia giorno o tempo di realizzo"
+                  : "Metti in calendario"
+              }
+              className="grid h-5 w-5 place-items-center rounded bg-white/70 hover:bg-white"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+            </button>
+            {stato === "fatto" && isAdmin ? (
+              <button
+                type="button"
+                onClick={() =>
+                  aggiornaStep(lavoro.id, s.id, {
+                    fatto: false,
+                    fattoAt: undefined,
+                    fattoDaId: undefined,
+                    fattoDaNome: undefined,
+                  })
+                }
+                title="Riapri lo step (solo Admin)"
+                className="rounded bg-white/70 px-1.5 py-0.5 text-[11px] font-medium hover:bg-white"
+              >
+                riapri
+              </button>
+            ) : stato !== "fatto" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  // Fatto al volo: se non c'è già una data, vale adesso con
+                  // un'ora di lavoro — poi si corregge dal riquadro.
+                  const quandoOra = s.quando ?? adessoTondo().toISOString();
+                  const messaggio = fuoriScadenza(lavoro, quandoOra);
+                  if (messaggio) {
+                    apriRiquadro();
+                    setErrore(messaggio);
+                    return;
+                  }
+                  aggiornaStep(lavoro.id, s.id, {
+                    fatto: true,
+                    fattoAt: new Date().toISOString(),
+                    fattoDaId: chiSei?.id,
+                    fattoDaNome: chiSei?.nome,
+                    quando: quandoOra,
+                    minuti: durataStep(s),
+                    assegnatoA: s.assegnatoA ?? chiSei?.id,
+                    assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+                  });
+                }}
+                title="Segna come fatto (data di oggi e 1 ora, poi correggibili)"
+                className="grid h-5 w-5 place-items-center rounded bg-white/70 hover:bg-white"
+              >
+                <Check className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </span>
+        )}
+      </div>
+
+      {/* Riquadro: giorno e ora + tempo di realizzo (mezz'ore) */}
+      {apri && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <input
+            type="datetime-local"
+            value={quando}
+            onChange={(e) => {
+              setQuando(e.target.value);
+              setErrore("");
+            }}
+            max={
+              lavoro.scadenza ? `${lavoro.scadenza.slice(0, 10)}T23:59` : undefined
+            }
+            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+          />
+          <select
+            value={durata}
+            onChange={(e) => setDurata(Number(e.target.value))}
+            aria-label="Tempo di realizzo"
+            className="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs"
+          >
+            {DURATE.map((m) => (
+              <option key={m} value={m}>
+                {oreMinuti(m)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => salva(false)}
+            className="rounded-md bg-slate-900 px-2 py-1 text-xs font-medium text-white hover:bg-slate-800"
+          >
+            In calendario
+          </button>
+          <button
+            type="button"
+            onClick={() => salva(true)}
+            className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+          >
+            Fatto
+          </button>
+          {/* Toglilo dal calendario: torna qui come da fare, rosso */}
+          {s.quando && (
+            <button
+              type="button"
+              onClick={() => {
+                togliDalCalendario(lavoro.id, s.id);
+                setApri(false);
+              }}
+              title="Torna da fare: via data, tempo e spunta"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
+            >
+              <Trash2 className="h-3 w-3" /> Togli dal calendario
+            </button>
+          )}
+        </div>
+      )}
+
+      {errore && (
+        <p className="mt-1 text-[11px] font-medium text-red-700">{errore}</p>
+      )}
+    </li>
+  );
+}

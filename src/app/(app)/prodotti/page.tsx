@@ -1,0 +1,937 @@
+"use client";
+
+// PRODOTTI/SERVIZI — anagrafica gestibile: prezzi (gated), sotto-task
+// template per gli operativi e Tempo di realizzo con la formula del capo.
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Package, Plus, X, Clock, ArrowLeft, Check } from "lucide-react";
+import { useRole } from "@/components/role-context";
+import { ListaTabella, type Colonna } from "@/components/lista-tabella";
+import {
+  useServizi,
+  updateServizio,
+  addServizio,
+  removeServizio,
+  oreStimate,
+  tipoContrattoDi,
+  TIPO_CONTRATTO_LABELS,
+  ricorrenteMensileDi,
+  giorniPreparazioneDi,
+  giorniOkClienteDi,
+  GIORNI_PREPARAZIONE_DEFAULT,
+  GIORNI_OK_CLIENTE_DEFAULT,
+  type SezioneServizio,
+  COSTO_ORARIO,
+  MARGINE,
+  type Servizio,
+} from "@/lib/servizi-store";
+import { cn } from "@/lib/utils";
+import {
+  AssegnatoA,
+  AssegnatiTesto,
+  useNotificaModifiche,
+  testoAssegnati,
+  useAssegnatoIniziale,
+  avvisaAssegnati,
+  avvisaCambioAssegnati,
+} from "@/components/assegnato-a";
+import { colonnaNumero, BadgeNumero } from "@/components/numero-progressivo";
+import { BottoneSalva } from "@/components/bottone-salva";
+import { EditorSezioni } from "@/components/sezioni-servizio";
+import {
+  chiaveMese,
+  piuMesi,
+  etichettaMese,
+  tappePiano,
+  fineDelMese,
+} from "@/lib/lavori-store";
+import { useNumeri, numeroDi } from "@/lib/progressivi-store";
+import { useContestoAttivo } from "@/lib/contesto-store";
+import { useChiSei, useTeam } from "@/lib/team-store";
+import { useGruppi, gruppiPrincipali } from "@/lib/gruppi-store";
+import { useSpecializzazioni } from "@/lib/specializzazioni-store";
+import { RICORRENZE, RIC_LABELS, type Ricorrenza } from "@/lib/preventivo-store";
+
+const euro = (n: number) =>
+  n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+
+// Il Pagamento del servizio, ripulito: nel catalogo arriva come testo
+// ("mensile", "una_tantum"), qui serve una delle voci della tendina.
+const pagamentoDi = (s: Servizio): Ricorrenza => {
+  const v = (s.ricorrenza ?? "").trim().toLowerCase().replace(/\s+/g, "_");
+  return (RICORRENZE as string[]).includes(v)
+    ? (v as Ricorrenza)
+    : "una_tantum";
+};
+
+// I parametri dell'indirizzo (?apri=…) richiedono il contorno Suspense.
+export default function ProdottiPage() {
+  return (
+    <Suspense fallback={null}>
+      <PaginaProdotti />
+    </Suspense>
+  );
+}
+
+function PaginaProdotti() {
+  const { role } = useRole();
+  const servizi = useServizi();
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const params = useSearchParams();
+  const vedePrezzi = role !== "operativo"; // regola prezzi nascosti
+  const isAdmin = role === "admin";
+  // Arrivando da una notifica (?apri=<codice>) la scheda si apre già aperta.
+  const [apertoId, setApertoId] = useState<string | null>(
+    () => params.get("apri"),
+  );
+  const aperto = servizi.find((s) => s.id === apertoId) ?? null;
+  const setAperto = (s: Servizio | null) => setApertoId(s?.id ?? null);
+  const [creaAperto, setCreaAperto] = useState(false);
+  const numeri = useNumeri("servizi", servizi);
+  // Le RELAZIONI di destra seguono il servizio aperto (per ora: documenti).
+  useContestoAttivo(
+    aperto ? { tipo: "servizio", id: aperto.id, titolo: aperto.nome } : null,
+  );
+
+  const colonne: Colonna<Servizio>[] = [
+    colonnaNumero<Servizio>("servizi", numeri, "Codice CRM"),
+    {
+      key: "codice",
+      label: "Codice listino",
+      filtro: (r) => r.codice,
+      render: (r) => (
+        <span className="font-mono text-xs text-slate-500">{r.codice}</span>
+      ),
+    },
+    {
+      key: "nome",
+      label: "Nome Servizio",
+      filtro: (r) => r.nome,
+      render: (r) => (
+        <button
+          type="button"
+          onClick={() => setAperto(r)}
+          className="text-left font-medium text-blue-700 hover:underline"
+        >
+          {r.nome}
+        </button>
+      ),
+    },
+    {
+      key: "categoria",
+      label: "Categoria",
+      filtro: (r) => r.categoria ?? "",
+      render: (r) => r.categoria ?? <span className="text-slate-300">—</span>,
+    },
+    // Prima quanto costa a noi, poi a quanto lo vendiamo.
+    ...(vedePrezzi
+      ? [
+          {
+            key: "acquisto",
+            label: "Prezzo Acquisto",
+            filtro: (r: Servizio) =>
+              r.prezzoAcquisto != null ? String(r.prezzoAcquisto) : "",
+            render: (r: Servizio) =>
+              r.prezzoAcquisto != null ? (
+                <span className="text-slate-600">{euro(r.prezzoAcquisto)}</span>
+              ) : (
+                <span className="text-slate-300">—</span>
+              ),
+          } satisfies Colonna<Servizio>,
+          {
+            key: "prezzo",
+            label: "Prezzo Vendita",
+            filtro: (r: Servizio) =>
+              r.prezzoNetto != null ? String(r.prezzoNetto) : "",
+            render: (r: Servizio) =>
+              r.prezzoNetto != null ? (
+                euro(r.prezzoNetto)
+              ) : (
+                <span className="text-amber-600">da definire</span>
+              ),
+          } satisfies Colonna<Servizio>,
+        ]
+      : []),
+    {
+      key: "ore",
+      label: "Tempo stimato",
+      render: (r) => {
+        const ore = oreStimate(r);
+        return ore != null ? (
+          <span className="inline-flex items-center gap-1 text-slate-700">
+            <Clock className="h-3.5 w-3.5 text-slate-400" />
+            {ore} h{r.tempoOverride != null && (
+              <span className="text-[10px] text-blue-600">(manuale)</span>
+            )}
+          </span>
+        ) : (
+          <span className="text-slate-300">—</span>
+        );
+      },
+    },
+    {
+      key: "assegnati",
+      label: "Assegnato a",
+      filtro: (r) => testoAssegnati(r.assegnatiA, team, gruppi),
+      render: (r) => <AssegnatiTesto ids={r.assegnatiA} />,
+    },
+    // "Compiti proposti" e "Check-list" tolte dall'elenco: restano dentro la
+    // scheda del servizio, dove si gestiscono.
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <Package className="h-6 w-6" /> Prodotti / Servizi
+          </h1>
+          <p className="text-sm text-slate-500">
+            {aperto
+              ? "Scheda del servizio."
+              : `${servizi.length} servizi. Clicca un nome per gestire sotto-task e tempo di realizzo.`}
+            {!vedePrezzi && " I prezzi non sono visibili al tuo profilo."}
+          </p>
+        </div>
+        {isAdmin && !aperto && (
+          <button
+            type="button"
+            onClick={() => setCreaAperto((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            {creaAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {creaAperto ? "Chiudi" : "Crea"}
+          </button>
+        )}
+      </div>
+
+      {creaAperto && isAdmin && (
+        <CreaServizio onDone={() => setCreaAperto(false)} />
+      )}
+
+      {/* O l'elenco O la scheda: aperto un servizio, la lista generale sparisce
+          (vedere di nuovo tutta l'anagrafica sotto confondeva). */}
+      {aperto ? (
+        <>
+          <button
+            type="button"
+            onClick={() => setAperto(null)}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"
+          >
+            <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+          </button>
+          <SchedaServizio
+            servizio={servizi.find((s) => s.id === aperto.id) ?? aperto}
+            vedePrezzi={vedePrezzi}
+            isAdmin={isAdmin}
+            onClose={() => setAperto(null)}
+          />
+        </>
+      ) : (
+        <ListaTabella
+          righe={servizi}
+          colonne={colonne}
+          onApri={(r) => setAperto(r)}
+          onElimina={isAdmin ? (r) => removeServizio(r.id) : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Scheda servizio: dati, tempo di realizzo, sotto-task template ────────
+function SchedaServizio({
+  servizio: salvato,
+  vedePrezzi,
+  isAdmin,
+  onClose,
+}: {
+  servizio: Servizio;
+  vedePrezzi: boolean;
+  isAdmin: boolean;
+  onClose: () => void;
+}) {
+  const gruppi = useGruppi();
+  const specializzazioni = useSpecializzazioni();
+  const chiSei = useChiSei();
+  // SI SALVA COL PULSANTE, come nei Contatti: quello che si scrive resta in
+  // una bozza e finisce nell'anagrafica solo con "Salva modifiche".
+  const [bozza, setBozza] = useState<Partial<Servizio>>({});
+  const [salvatoOra, setSalvatoOra] = useState(false);
+  // `s` è la scheda come la si vede: il salvato più le modifiche in corso.
+  const s: Servizio = { ...salvato, ...bozza };
+  const daSalvare = Object.keys(bozza).length > 0;
+  // Le modifiche avvisano da sole gli assegnati (una notifica a fine modifica)
+  const segnalaModifica = useNotificaModifiche({
+    ids: s.assegnatiA,
+    tipo: "servizio",
+    cosa: s.nome,
+    href: `/prodotti?apri=${s.id}`,
+  });
+  const aggiorna = (patch: Partial<Servizio>) => {
+    setBozza((b) => ({ ...b, ...patch }));
+    setSalvatoOra(false);
+  };
+  const salva = () => {
+    if (!daSalvare) return;
+    // chi entra in "Assegnato a" viene avvisato solo a salvataggio fatto
+    if (bozza.assegnatiA) {
+      avvisaCambioAssegnati({
+        prima: salvato.assegnatiA ?? [],
+        dopo: bozza.assegnatiA,
+        gruppi,
+        tipo: "servizio",
+        cosa: s.nome,
+        href: `/prodotti?apri=${salvato.id}`,
+        daId: chiSei?.id,
+        daNome: chiSei?.nome,
+      });
+    }
+    updateServizio(salvato.id, bozza);
+    segnalaModifica();
+    setBozza({});
+    setSalvatoOra(true);
+    window.setTimeout(() => setSalvatoOra(false), 2500);
+  };
+  const ore = oreStimate(s);
+  const oreFormula =
+    s.prezzoNetto != null
+      ? Math.round(((s.prezzoNetto * (1 - MARGINE)) / COSTO_ORARIO) * 10) / 10
+      : null;
+
+  return (
+    <div className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <span className="flex items-center gap-2">
+            <span className="font-mono text-xs text-slate-400">{s.codice}</span>
+            <BadgeNumero registro="servizi" n={numeroDi("servizi", s.id)} />
+          </span>
+          <h2 className="text-lg font-semibold text-slate-900">{s.nome}</h2>
+          <p className="text-xs text-slate-500">
+            {s.categoria ?? "—"} · {RIC_LABELS[pagamentoDi(s)]}
+            {vedePrezzi &&
+              s.prezzoNetto != null &&
+              ` · ${euro(s.prezzoNetto)} di vendita`}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Chiudi scheda"
+          className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Descrizione commerciale: è il testo che il cliente legge sotto la voce
+          del preventivo (arriva dal catalogo Excel, ora si modifica da qui). */}
+      <label className="block rounded-lg border border-slate-200 bg-white p-3">
+        <span className="text-sm font-semibold text-slate-800">Descrizione</span>
+        <span className="mb-2 block text-xs text-slate-500">
+          Viene copiata nella riga del preventivo e stampata sotto la voce: è
+          quello che legge il cliente.
+        </span>
+        <textarea
+          rows={4}
+          value={s.descrizione ?? ""}
+          onChange={(e) => aggiorna({ descrizione: e.target.value || undefined })}
+          placeholder="Cosa comprende il servizio, come lo raccontiamo al cliente…"
+          className="input"
+        />
+      </label>
+
+      {/* PAGAMENTO — come si vende il servizio. Da qui si ricava da sé quale
+          modello Word di contratto si allega: la vecchia tendina «Tipo di
+          contratto» diceva la stessa cosa ed è stata eliminata (17/08/2026,
+          decisione dell'utente: un lavoro una tantum non si fa mai pagare a
+          rate). */}
+      <label className="block rounded-lg border border-slate-200 bg-white p-3">
+        <span className="text-sm font-semibold text-slate-800">
+          Pagamento{" "}
+          <span className="font-normal text-slate-400">
+            — come si vende questo servizio
+          </span>
+        </span>
+        <span className="mb-2 block text-xs text-slate-500">
+          Va nella riga del preventivo (dove si può comunque cambiare caso per
+          caso) e decide da sé il contratto da allegare.
+        </span>
+        <select
+          value={pagamentoDi(s)}
+          onChange={(e) => aggiorna({ ricorrenza: e.target.value })}
+          className="input max-w-xs"
+        >
+          {RICORRENZE.map((r) => (
+            <option key={r} value={r}>
+              {RIC_LABELS[r]}
+            </option>
+          ))}
+        </select>
+        <span className="mt-2 block rounded-md bg-slate-50 px-2 py-1.5 text-[11px] text-slate-600">
+          Contratto che si allega:{" "}
+          <strong className="font-medium">
+            {TIPO_CONTRATTO_LABELS[tipoContrattoDi(s)]}
+          </strong>{" "}
+          — il modello lo prende da SharePoint quando il preventivo viene
+          accettato.
+        </span>
+      </label>
+
+      {/* LAVORO CHE SI RIPETE OGNI MESE — l'interruttore che fa nascere i
+          giri mensili dal preventivo accettato. Interruttore a sé: niente
+          deduzioni da categoria o descrizione. */}
+      <RicorrenteMensile s={s} aggiorna={aggiorna} />
+
+      {/* Prezzi: prima l'acquisto (quanto costa a noi), poi la vendita al cliente */}
+      {vedePrezzi && (
+        <div className="rounded-lg border border-slate-200 bg-white p-3">
+          <span className="text-sm font-semibold text-slate-800">Prezzi</span>
+          <div className="mt-2 grid gap-3 sm:grid-cols-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Prezzo Acquisto (€)
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={s.prezzoAcquisto ?? ""}
+                onChange={(e) =>
+                  aggiorna({
+                    prezzoAcquisto: e.target.value
+                      ? Number(e.target.value)
+                      : undefined,
+                  })
+                }
+                placeholder="quanto costa a noi"
+                className="input"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Prezzo Vendita (€)
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={s.prezzoNetto ?? ""}
+                onChange={(e) =>
+                  aggiorna({
+                    prezzoNetto: e.target.value
+                      ? Number(e.target.value)
+                      : undefined,
+                  })
+                }
+                className="input"
+              />
+            </label>
+            <div className="flex items-end">
+              {/* Differenza tra quanto vendiamo e quanto paghiamo */}
+              {s.prezzoNetto != null && s.prezzoAcquisto != null ? (
+                <p className="text-sm">
+                  <span className="text-xs text-slate-500">Margine: </span>
+                  <strong
+                    className={cn(
+                      s.prezzoNetto - s.prezzoAcquisto >= 0
+                        ? "text-emerald-600"
+                        : "text-red-600",
+                    )}
+                  >
+                    {euro(s.prezzoNetto - s.prezzoAcquisto)}
+                  </strong>
+                  {s.prezzoNetto > 0 && (
+                    <span className="ml-1 text-xs text-slate-400">
+                      (
+                      {Math.round(
+                        ((s.prezzoNetto - s.prezzoAcquisto) / s.prezzoNetto) *
+                          100,
+                      )}
+                      %)
+                    </span>
+                  )}
+                </p>
+              ) : (
+                <p className="text-xs text-slate-400">
+                  Compila i due prezzi per vedere il margine.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Chi va tenuto informato su questo servizio (l'avviso a chi entra
+          parte col salvataggio, non mentre si sceglie) */}
+      <AssegnatoA
+        value={s.assegnatiA ?? []}
+        onChange={(ids) => aggiorna({ assegnatiA: ids })}
+        autoIo={false}
+      />
+
+      {/* Tempo di realizzo */}
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+          <Clock className="h-4 w-4" /> Tempo di realizzo:{" "}
+          {ore != null ? `${ore} ore` : "non calcolabile (manca il prezzo)"}
+        </span>
+        <p className="mt-1 text-xs text-slate-500">
+          Formula: (prezzo − 40%) ÷ {COSTO_ORARIO} €/h
+          {vedePrezzi && oreFormula != null && s.prezzoNetto != null && (
+            <>
+              {" "}
+              → ({euro(s.prezzoNetto)} − 40%) ÷ {COSTO_ORARIO} ={" "}
+              <strong>{oreFormula} h</strong>
+            </>
+          )}
+        </p>
+        {isAdmin && (
+          <div className="mt-2 flex items-center gap-2">
+            <label className="text-xs text-slate-500">
+              Override manuale (solo Admin):
+            </label>
+            <input
+              type="number"
+              step="0.5"
+              min="0"
+              value={s.tempoOverride ?? ""}
+              onChange={(e) =>
+                aggiorna({
+                  tempoOverride: e.target.value
+                    ? Number(e.target.value)
+                    : undefined,
+                })
+              }
+              placeholder={oreFormula != null ? String(oreFormula) : "ore"}
+              className="w-24 rounded-md border border-slate-200 px-2 py-1 text-sm"
+            />
+            <span className="text-xs text-slate-400">ore</span>
+            {s.tempoOverride != null && (
+              <button
+                type="button"
+                onClick={() => aggiorna({ tempoOverride: undefined })}
+                className="text-xs text-slate-400 underline hover:text-slate-600"
+              >
+                torna alla formula
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* CHI LAVORA questo servizio: decide chi vedrà il progetto quando il
+          preventivo viene accettato. */}
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <span className="text-sm font-semibold text-slate-800">
+          Chi lo lavora
+        </span>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Il progetto che nasce da questo servizio comparirà nella sveglia{" "}
+          <strong>ai membri del gruppo</strong> scelto. Aggiungendo una o più
+          specializzazioni, solo a chi ce l&apos;ha.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium text-slate-400">
+              Gruppo
+            </span>
+            <select
+              value={s.gruppoId ?? ""}
+              onChange={(e) =>
+                aggiorna({ gruppoId: e.target.value || undefined })
+              }
+              className="input"
+            >
+              <option value="">— Nessuno (resta a chi è assegnato) —</option>
+              {gruppiPrincipali(gruppi).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="block">
+            <span className="mb-1 block text-[11px] font-medium text-slate-400">
+              Specializzazioni richieste
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {specializzazioni.map((sp) => {
+                const on = (s.specializzazioni ?? []).includes(sp.id);
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() =>
+                      aggiorna({
+                        specializzazioni: on
+                          ? (s.specializzazioni ?? []).filter(
+                              (x) => x !== sp.id,
+                            )
+                          : [...(s.specializzazioni ?? []), sp.id],
+                      })
+                    }
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-xs font-medium",
+                      on
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-500",
+                    )}
+                  >
+                    {sp.nome}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* SEZIONI DI LAVORO: quante se ne vogliono, in ordine di priorità.
+          La prima è la check-list di avvio ed è bloccante. */}
+      <EditorSezioni
+        servizio={s}
+        onChange={(sezioni: SezioneServizio[]) => aggiorna({ sezioni })}
+      />
+
+      {/* Un pulsante solo per tutta la scheda, come nei Contatti */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200 pt-3">
+        <p className="text-[11px] text-slate-400">
+          {daSalvare
+            ? "Ci sono modifiche da salvare."
+            : "Nessuna modifica in sospeso."}
+        </p>
+        <div className="flex items-center gap-2">
+          {salvatoOra && (
+            <span className="text-xs font-medium text-emerald-700">
+              Salvato.
+            </span>
+          )}
+          <BottoneSalva onSalva={salva} disabled={!daSalvare}>
+            <span className="inline-flex items-center gap-1.5">
+              <Check className="h-4 w-4" /> Salva modifiche
+            </span>
+          </BottoneSalva>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── LAVORO RICORRENTE MENSILE ───────────────────────────────────────────
+// Servizi come social, campagne ADS, mail marketing o Google Business
+// Profile non si fanno una volta: si rifanno ogni mese per tutta la durata
+// del contratto. Acceso questo interruttore, il preventivo accettato crea un
+// GIRO per ogni mese venduto, e ogni giro parte dal piano da far approvare
+// al cliente. L'esempio con le date vere si aggiorna mentre si scrive: è il
+// modo più rapido per capire cosa comporta il numero di giorni.
+function RicorrenteMensile({
+  s,
+  aggiorna,
+}: {
+  s: Servizio;
+  aggiorna: (patch: Partial<Servizio>) => void;
+}) {
+  const acceso = ricorrenteMensileDi(s);
+  const prep = giorniPreparazioneDi(s);
+  const okCliente = giorniOkClienteDi(s);
+  // l'esempio si fa sul primo mese davvero pianificabile: il mese di avvio è
+  // quello prossimo, quindi il primo piano è quello del mese dopo
+  const meseEsempio = piuMesi(chiaveMese(new Date()), 2);
+  const { apre, invio, ok, definitivo } = tappePiano(
+    meseEsempio,
+    prep,
+    okCliente,
+  );
+  const gg = (d: Date) =>
+    d.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+  // quanti giorni restano per le modifiche, dopo l'ok del cliente
+  const perModifiche = fineDelMese(piuMesi(meseEsempio, -1)).getDate() - (prep + okCliente);
+
+  return (
+    <div
+      className={cn(
+        "rounded-lg border p-3",
+        acceso ? "border-amber-200 bg-amber-50/60" : "border-slate-200 bg-white",
+      )}
+    >
+      <label className="flex cursor-pointer items-start gap-2">
+        <input
+          type="checkbox"
+          checked={acceso}
+          onChange={(e) => aggiorna({ ricorrenteMensile: e.target.checked })}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-slate-800">
+            Lavoro che si ripete ogni mese
+          </span>
+          <span className="block text-xs text-slate-500">
+            Da rifare da capo ogni mese per tutta la durata del contratto
+            (social, campagne, mail marketing, Google Business Profile…).
+            Accendendolo, il preventivo accettato non crea un progetto solo:
+            crea <strong className="font-medium">un giro per ogni mese</strong>{" "}
+            venduto, e ogni giro comincia dal piano da far approvare al
+            cliente.
+          </span>
+        </span>
+      </label>
+
+      {acceso && (
+        <div className="mt-2 border-t border-amber-200/70 pt-2">
+          {/* Le tappe: si preparano i piani nei primi giorni del mese, poi il
+              cliente ha i suoi giorni per l'ok, e quel che resta del mese
+              serve alle modifiche. */}
+          <div className="flex flex-wrap gap-3">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Piano al cliente entro il giorno
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={28}
+                step={1}
+                inputMode="numeric"
+                placeholder={String(GIORNI_PREPARAZIONE_DEFAULT)}
+                value={s.giorniPreparazione ?? ""}
+                onChange={(e) =>
+                  aggiorna({
+                    giorniPreparazione:
+                      e.target.value === ""
+                        ? undefined
+                        : Number(e.target.value),
+                  })
+                }
+                className="input max-w-[7rem]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Giorni al cliente per l&apos;ok
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={20}
+                step={1}
+                inputMode="numeric"
+                placeholder={String(GIORNI_OK_CLIENTE_DEFAULT)}
+                value={s.giorniOkCliente ?? ""}
+                onChange={(e) =>
+                  aggiorna({
+                    giorniOkCliente:
+                      e.target.value === ""
+                        ? undefined
+                        : Number(e.target.value),
+                  })
+                }
+                className="input max-w-[7rem]"
+              />
+            </label>
+          </div>
+          <span className="mt-1.5 block text-[11px] text-slate-500">
+            Esempio col piano di{" "}
+            <strong className="font-medium">
+              {etichettaMese(meseEsempio)}
+            </strong>
+            : gli operativi lo preparano dal{" "}
+            <strong className="font-medium">{gg(apre)}</strong> e lo mandano al
+            cliente entro il{" "}
+            <strong className="font-medium">{gg(invio)}</strong>; il cliente
+            risponde entro il <strong className="font-medium">{gg(ok)}</strong>{" "}
+            (se non risponde, l&apos;ok si dà per dato)
+            {perModifiche > 0 && (
+              <>
+                ; restano{" "}
+                <strong className="font-medium">
+                  {perModifiche} giorni
+                </strong>{" "}
+                per le modifiche
+              </>
+            )}
+            , e il <strong className="font-medium">{gg(definitivo)}</strong> il
+            piano è definitivo e va in calendario.
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Nuovo servizio a mano (solo Admin) ──────────────────────────────────
+function CreaServizio({ onDone }: { onDone: () => void }) {
+  const [codice, setCodice] = useState("");
+  const [nome, setNome] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [prezzo, setPrezzo] = useState("");
+  const [acquisto, setAcquisto] = useState("");
+  const [descrizione, setDescrizione] = useState("");
+  // Come si vende: finisce nella riga del preventivo e da qui il CRM ricava
+  // da sé quale modello di contratto allegare.
+  const [pagamento, setPagamento] = useState<Ricorrenza>("una_tantum");
+  // i giorni di anticipo si tarano poi nella scheda: qui basta dire SE si
+  // ripete, per non allungare una maschera che deve restare rapida
+  const [ricorrente, setRicorrente] = useState(false);
+  const chiSei = useChiSei();
+  const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
+  const gruppi = useGruppi();
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!codice.trim() || !nome.trim()) return;
+    const creato = addServizio({
+      codice: codice.trim().toUpperCase(),
+      nome: nome.trim(),
+      categoria: categoria.trim() || undefined,
+      descrizione: descrizione.trim() || undefined,
+      prezzoNetto: prezzo.trim() ? Number(prezzo.replace(",", ".")) : undefined,
+      prezzoAcquisto: acquisto.trim()
+        ? Number(acquisto.replace(",", "."))
+        : undefined,
+      ricorrenza: pagamento,
+      ricorrenteMensile: ricorrente || undefined,
+      assegnatiA: assegnati,
+    });
+    avvisaAssegnati({
+      ids: assegnati,
+      gruppi,
+      tipo: "servizio",
+      cosa: nome.trim(),
+      azione: "creato",
+      href: `/prodotti?apri=${creato.id}`,
+      daId: chiSei?.id,
+      daNome: chiSei?.nome,
+    });
+    onDone();
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Codice *
+        </span>
+        <input
+          value={codice}
+          onChange={(e) => setCodice(e.target.value)}
+          autoFocus
+          placeholder="Es. SWNUOVO1"
+          className="input font-mono uppercase"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Nome *
+        </span>
+        <input
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          placeholder="Es. Nuovo servizio"
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Categoria
+        </span>
+        <input
+          value={categoria}
+          onChange={(e) => setCategoria(e.target.value)}
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Prezzo Acquisto (€)
+        </span>
+        <input
+          value={acquisto}
+          onChange={(e) => setAcquisto(e.target.value)}
+          inputMode="decimal"
+          placeholder="quanto costa a noi"
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Prezzo Vendita (€)
+        </span>
+        <input
+          value={prezzo}
+          onChange={(e) => setPrezzo(e.target.value)}
+          inputMode="decimal"
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Pagamento{" "}
+          <span className="text-slate-400">(decide anche il contratto)</span>
+        </span>
+        <select
+          value={pagamento}
+          onChange={(e) => setPagamento(e.target.value as Ricorrenza)}
+          className="input"
+        >
+          {RICORRENZE.map((r) => (
+            <option key={r} value={r}>
+              {RIC_LABELS[r]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex cursor-pointer items-start gap-2 sm:col-span-2">
+        <input
+          type="checkbox"
+          checked={ricorrente}
+          onChange={(e) => setRicorrente(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
+        />
+        <span className="min-w-0">
+          <span className="block text-xs font-medium text-slate-600">
+            Si ripete ogni mese
+          </span>
+          <span className="block text-[11px] text-slate-400">
+            Crea un giro per ogni mese di contratto. I giorni di anticipo per
+            il piano si impostano poi nella scheda.
+          </span>
+        </span>
+      </label>
+      <label className="block sm:col-span-2 lg:col-span-4">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Descrizione (la legge il cliente sotto la voce del preventivo)
+        </span>
+        <textarea
+          rows={3}
+          value={descrizione}
+          onChange={(e) => setDescrizione(e.target.value)}
+          className="input"
+        />
+      </label>
+      <div className="sm:col-span-2 lg:col-span-4">
+        <AssegnatoA value={assegnati} onChange={setAssegnati} />
+      </div>
+      <div className="flex items-end justify-end gap-2 lg:col-span-4">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          Salva servizio
+        </button>
+      </div>
+    </form>
+  );
+}

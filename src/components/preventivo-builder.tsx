@@ -1,0 +1,885 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import {
+  Trash2,
+  Plus,
+  FileDown,
+  Eraser,
+  Check,
+  Link2,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
+import { useSconti } from "@/lib/sconti-store";
+import { useContatti, addContatto } from "@/lib/contatti-store";
+import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
+import { useGruppi } from "@/lib/gruppi-store";
+import { useChiSei } from "@/lib/team-store";
+import { ComboRicerca } from "@/components/combo-ricerca";
+import {
+  AssegnatoA,
+  useAssegnatoIniziale,
+  avvisaAssegnati,
+} from "@/components/assegnato-a";
+import { ScegliServizio } from "@/components/scegli-servizio";
+import { useServizi, ricorrenteMensileDi } from "@/lib/servizi-store";
+import {
+  usePreventivo,
+  addRiga,
+  addRigaLibera,
+  aggiornaRiga,
+  setQuantita,
+  removeRiga,
+  setRicorrenzaRiga,
+  collegaContatto,
+  setSconto,
+  setScadenza,
+  setDurataMesi,
+  setIdArchivio,
+  resetPreventivo,
+  totaliPreventivo,
+  totaleRiga,
+  ivaDi,
+  ALIQUOTE_IVA,
+  setScontoRiga,
+  RICORRENZE,
+  RIC_LABELS,
+  type Ricorrenza,
+  type RigaPreventivo,
+} from "@/lib/preventivo-store";
+import {
+  archiviaPreventivo,
+  updateInviato,
+  useArchivioPreventivi,
+  cambiaStatoPreventivo,
+  statoPreventivo,
+  STATI_PREVENTIVO,
+  STATO_PREV_LABELS,
+  STATO_PREV_BADGE,
+  type StatoPreventivo,
+} from "@/lib/archivio-preventivi-store";
+
+const euro = (n: number) =>
+  n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+
+
+export function PreventivoBuilder() {
+  const { role } = useRole();
+  const vedePrezzi = role !== "operativo"; // il preventivista non vede i prezzi
+  const prev = usePreventivo();
+  const sconti = useSconti();
+
+  const sconto = sconti.find((s) => s.id === prev.scontoId);
+  const pct = sconto?.percentuale ?? 0;
+  const totali = totaliPreventivo(prev.righe, pct);
+  const presenti = RICORRENZE.filter((x) =>
+    prev.righe.some((r) => r.ricorrenza === x),
+  );
+  // pannello di ricerca dei prodotti/servizi da inserire
+  const [ricerca, setRicerca] = useState(false);
+  const contatti = useContatti();
+
+  const vuoto = prev.righe.length === 0;
+  // SERVIZI CHE SI RIPETONO OGNI MESE: la durata non è un dettaglio, è il
+  // numero di giri mensili che nasceranno per gli operativi. Se manca, va
+  // detto qui e non scoperto dopo.
+  const servizi = useServizi();
+  const ricorrentiInPreventivo = prev.righe.filter((r) => {
+    const s = servizi.find((x) => x.codice === r.codice);
+    return s ? ricorrenteMensileDi(s) : false;
+  });
+  const durataMancante =
+    ricorrentiInPreventivo.length > 0 && !prev.durataMesi;
+  const inviati = useArchivioPreventivi();
+  const gruppi = useGruppi();
+  const chiSei = useChiSei();
+  const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
+  const [salvato, setSalvato] = useState(false);
+  // Il cliente è obbligatorio e va preso dall'anagrafica: se manca, invece di
+  // non fare nulla il preventivo lo dice.
+  const [errCliente, setErrCliente] = useState("");
+  const [nuovaAzienda, setNuovaAzienda] = useState(false);
+  const clienteMancante = () => {
+    if (prev.clienteId) return false;
+    setErrCliente(
+      "Scegli il cliente dall'anagrafica (o crea l'azienda con «Nuova azienda»).",
+    );
+    if (typeof window !== "undefined")
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    return true;
+  };
+  // Esito del passaggio ad "Accettato SÌ" (quanti progetti sono partiti)
+  const [esitoProgetti, setEsitoProgetti] = useState("");
+  // Il record d'archivio che stiamo modificando (se il preventivo è salvato)
+  const inArchivio = inviati.find((p) => p.id === prev.idArchivio);
+  // Dati del preventivo così come vanno in archivio.
+  const daArchiviare = () => ({
+    cliente: prev.cliente || "(cliente non indicato)",
+    contattoId: prev.clienteId,
+    righe: prev.righe,
+    scontoPct: pct,
+    scontoId: prev.scontoId || undefined,
+    scadenza: prev.scadenza,
+    durataMesi: prev.durataMesi,
+    assegnatiA: assegnati,
+  });
+
+  // Salva senza inviare: il preventivo compare in elenco come BOZZA.
+  const salva = () => {
+    if (clienteMancante()) return;
+    let id = prev.idArchivio;
+    if (id) {
+      updateInviato(id, daArchiviare());
+    } else {
+      // primo salvataggio: nasce "Da finire" (lo stato si cambia in elenco).
+      // Nessuna destinazione: non è ancora stato mandato a nessuno.
+      const nuovo = archiviaPreventivo({
+        ...daArchiviare(),
+        stato: "da_finire",
+      });
+      id = nuovo.id;
+      setIdArchivio(nuovo.id);
+    }
+    // Chi è in "Assegnato a" lo trova nella campana (prima l'avviso partiva
+    // dai pulsanti "Invia", che non ci sono più). Nel testo c'è anche lo
+    // STATO, così chi lo riceve capisce subito cosa deve farci: finirlo,
+    // mandarlo, o niente perché è già accettato.
+    const statoOra = inArchivio ? statoPreventivo(inArchivio) : "da_finire";
+    avvisaAssegnati({
+      ids: assegnati,
+      gruppi,
+      tipo: "preventivo",
+      cosa: `preventivo per ${prev.cliente || "cliente"} (${prev.righe.length} voci) — ${STATO_PREV_LABELS[statoOra]}`,
+      azione: prev.idArchivio ? "modificato" : "creato",
+      href: `/preventivi?apri=${id}`,
+      daId: chiSei?.id,
+      daNome: chiSei?.nome,
+    });
+    setSalvato(true);
+    window.setTimeout(() => setSalvato(false), 2500);
+  };
+
+  return (
+    <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-800">
+          Preventivo in composizione
+          {prev.righe.length > 0 && (
+            <span className="ml-2 rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
+              {prev.righe.length}
+            </span>
+          )}
+        </h2>
+        {!vuoto && (
+          <button
+            type="button"
+            onClick={resetPreventivo}
+            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-red-600"
+          >
+            <Eraser className="h-3.5 w-3.5" /> Svuota
+          </button>
+        )}
+      </div>
+
+      {/* Cliente — collegato a un'anagrafica (così parte la catena
+          contatto → cliente → contratto → rinnovo) */}
+      <div className="space-y-1.5">
+        <span className="block text-xs font-medium text-slate-500">
+          Cliente <span className="text-red-500">*</span>
+        </span>
+        {/* Si può scrivere per cercare il cliente, oltre a scorrere l'elenco */}
+        {/* Si sceglie SOLO dall'anagrafica: se l'azienda non c'è, si crea al
+            volo qui accanto e finisce comunque in anagrafica Aziende. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-56 flex-1">
+            <ComboRicerca
+              ariaLabel="Cliente"
+              className="[&_button]:py-2 [&_input]:py-2"
+              valore={prev.clienteId ?? ""}
+              opzioni={contatti.map((c) => ({
+                id: c.id,
+                label: `${c.azienda || c.nome}${c.azienda && c.nome ? ` · ${c.nome}` : ""}`,
+              }))}
+              onChange={(id) => {
+                const c = contatti.find((x) => x.id === id);
+                if (c) {
+                  collegaContatto(id, c.azienda || c.nome);
+                  setErrCliente("");
+                }
+              }}
+              etichettaVuoto="— Scegli l'azienda —"
+              placeholder="Scrivi per cercare…"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setNuovaAzienda((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            {nuovaAzienda ? (
+              <>
+                <X className="h-4 w-4" /> Annulla
+              </>
+            ) : (
+              <>
+                <Plus className="h-4 w-4" /> Nuova azienda
+              </>
+            )}
+          </button>
+        </div>
+        {errCliente && (
+          <p className="rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-600">
+            {errCliente}
+          </p>
+        )}
+        {nuovaAzienda && (
+          <NuovaAziendaLampo
+            onCreata={(id, nome) => {
+              collegaContatto(id, nome);
+              setErrCliente("");
+              setNuovaAzienda(false);
+            }}
+            onAnnulla={() => setNuovaAzienda(false)}
+          />
+        )}
+        {prev.clienteId && !nuovaAzienda && (
+          <p className="flex items-center gap-1.5 text-xs text-emerald-600">
+            <Link2 className="h-3.5 w-3.5" /> Collegato all&apos;anagrafica
+            {/* `ritorno` riporta QUI, sul preventivo aperto, quando esci
+                dalla scheda dell'azienda */}
+            <Link
+              href={`/vendita/${prev.clienteId}?ritorno=${encodeURIComponent(
+                "/preventivi?apri=" + (prev.idArchivio ?? "bozza"),
+              )}`}
+              className="text-slate-400 underline hover:text-slate-600"
+            >
+              apri la scheda
+            </Link>
+          </p>
+        )}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {/* Scadenza lavori: se accettato, i compiti andranno eseguiti ENTRO
+              questa data (obbligatoria per generare i compiti operativi). */}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Scadenza esecuzione lavori
+            </span>
+            <input
+              type="date"
+              value={prev.scadenza ? prev.scadenza.slice(0, 10) : ""}
+              onChange={(e) =>
+                setScadenza(
+                  e.target.value ? new Date(e.target.value).toISOString() : "",
+                )
+              }
+              className="input max-w-xs"
+            />
+            <span className="mt-0.5 block text-[11px] text-slate-400">
+              Si copia su tutte le voci; poi ogni voce può avere la sua data.
+            </span>
+          </label>
+
+          {/* Durata del contratto: è il numero che il contratto si porta
+              dentro (la zona verde del modello Word). */}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Durata del contratto (mesi)
+            </span>
+            <input
+              type="number"
+              min={1}
+              step={1}
+              inputMode="numeric"
+              placeholder="es. 24"
+              value={prev.durataMesi ?? ""}
+              onChange={(e) =>
+                setDurataMesi(
+                  e.target.value === "" ? null : Number(e.target.value),
+                )
+              }
+              className={cn(
+                "input max-w-xs",
+                durataMancante && "border-amber-400 bg-amber-50",
+              )}
+            />
+            <span className="mt-0.5 block text-[11px] text-slate-400">
+              Quanti mesi dura l&apos;impegno: finisce nel contratto.
+            </span>
+            {durataMancante && (
+              <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                Serve la durata:{" "}
+                {ricorrentiInPreventivo.length === 1
+                  ? `«${ricorrentiInPreventivo[0].nome}» si ripete`
+                  : `${ricorrentiInPreventivo.length} voci si ripetono`}{" "}
+                ogni mese, e da questo numero nascono i piani mensili degli
+                operativi. Senza, all&apos;accettazione nascerà un mese solo.
+              </span>
+            )}
+          </label>
+        </div>
+      </div>
+
+      {/* ── LISTA PRODOTTI ─────────────────────────────────────────────── */}
+      {vuoto ? (
+        <div className="rounded-lg border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
+          Nessuna voce: aggiungila qui sotto con «+ Aggiungi nuova voce».
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {prev.righe.map((r) => (
+            <RigaVoce
+              key={r.codice}
+              r={r}
+              vedePrezzi={vedePrezzi}
+              sconti={sconti}
+            />
+          ))}
+        </ul>
+      )}
+
+      {/* Inserimento voci: si CERCANO nell'anagrafica Prodotti/Servizi */}
+      {ricerca ? (
+        <ScegliServizio
+          vedePrezzi={vedePrezzi}
+          giaInseriti={prev.righe.map((r) => r.codice)}
+          onScelto={(s) =>
+            addRiga({
+              codice: s.codice,
+              nome: s.nome,
+              ricorrenza: (s.ricorrenza as Ricorrenza) || "una_tantum",
+              prezzoNetto: s.prezzoNetto ?? null,
+              descrizione: s.descrizione,
+            })
+          }
+          onLibera={() => {
+            addRigaLibera();
+            setRicerca(false);
+          }}
+          onChiudi={() => setRicerca(false)}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setRicerca(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          <Plus className="h-4 w-4" /> Aggiungi nuova voce
+        </button>
+      )}
+
+      {/* CHIUSURA DEL PREVENTIVO — riquadro a parte, staccato dall'elenco
+          delle voci: sconto finale e totali sono un'altra cosa. */}
+      {!vuoto && (
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Chiusura del preventivo
+          </span>
+          {/* Sconto FINALE su tutto (in più rispetto a quelli di riga) */}
+          {vedePrezzi && sconti.length > 0 && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Sconto finale (su tutto il preventivo)
+              </span>
+              <select
+                value={prev.scontoId}
+                onChange={(e) => setSconto(e.target.value)}
+                className="input max-w-xs"
+              >
+                <option value="">Nessuno</option>
+                {sconti.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome} (-{s.percentuale}%)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {/* Riepilogo per modalità di pagamento + totale da pagare */}
+          {vedePrezzi ? (
+            <div className="space-y-2">
+              <div className="overflow-x-auto rounded-lg border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Modalità
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Imponibile{pct > 0 ? ` (-${pct}%)` : ""}
+                      </th>
+                      <th className="px-3 py-2 text-right font-medium">IVA</th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        Totale
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {presenti.map((ric) => {
+                      const t = totaliPreventivo(
+                        prev.righe.filter((r) => r.ricorrenza === ric),
+                        pct,
+                      );
+                      return (
+                        <tr key={ric} className="border-t border-slate-100">
+                          <td className="px-3 py-2 text-slate-600">
+                            {RIC_LABELS[ric]}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {euro(t.imponibile)}
+                          </td>
+                          <td className="px-3 py-2 text-right text-slate-500">
+                            {euro(t.iva)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-semibold">
+                            {euro(t.totale)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {/* Il totale NON è nero: si confondeva con i pulsanti. Fascia
+                  verde tenue, che è anche il colore dei soldi. */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
+                <span className="text-sm font-medium">
+                  Totale da pagare
+                  {totali.sconto > 0 && (
+                    <span className="ml-2 text-xs font-normal text-emerald-700">
+                      sconto finale −{euro(totali.sconto)}
+                    </span>
+                  )}
+                </span>
+                <span className="text-lg font-semibold">
+                  {euro(totali.totale)}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">
+              {prev.righe.length} voci. I totali sono visibili al venditore in
+              fase finale.
+            </p>
+          )}
+
+          {/* Azioni: invia + PDF */}
+          {prev.inviatoA && (
+            <div className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+              <Check className="h-4 w-4" /> Inviato al {prev.inviatoA}
+              {prev.inviatoAt &&
+                ` il ${new Date(prev.inviatoAt).toLocaleString("it-IT", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`}
+            </div>
+          )}
+          {/* Chi va informato del preventivo */}
+          <AssegnatoA value={assegnati} onChange={setAssegnati} />
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={salva}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              <Check className="h-4 w-4" />
+              {prev.idArchivio ? "Salva modifiche" : "Salva preventivo"}
+            </button>
+            {salvato && (
+              <span className="self-center text-xs font-medium text-emerald-700">
+                Salvato.
+              </span>
+            )}
+            {/* I pulsanti "Invia al cliente/capo/venditore" sono stati tolti
+                da qui: semmai l'invio si farà dall'elenco, scegliendo uno o
+                più preventivi. Il PDF invece resta. */}
+            <a
+              href="/stampa-preventivo"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              <FileDown className="h-4 w-4" /> Scarica PDF
+            </a>
+          </div>
+
+          {/* Il vecchio "Chiudi vinto → Produzione" è stato tolto: l'unico
+              interruttore è la tendina dello stato qui sotto. */}
+        </div>
+      )}
+
+      {/* A CHE PUNTO È: la stessa identica tendina dell'elenco preventivi.
+          Mettendo "Accettato SÌ" partono i progetti per gli operativi, che
+          da lì in poi si lavorano dalla sveglia ⏰. */}
+      {inArchivio && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          <span className="text-xs font-medium text-slate-500">
+            Accettato dal cliente?
+          </span>
+          <select
+            value={statoPreventivo(inArchivio)}
+            onChange={(e) => {
+              const nuovo = e.target.value as StatoPreventivo;
+              const creati = cambiaStatoPreventivo(inArchivio.id, nuovo);
+              setEsitoProgetti(
+                nuovo === "accettato"
+                  ? creati > 0
+                    ? `✓ Generati ${creati} progetti: li trovi nella sveglia ⏰`
+                    : "✓ Accettato. I progetti erano già stati generati."
+                  : "",
+              );
+            }}
+            aria-label="Stato del preventivo"
+            className={cn(
+              "rounded-full border-0 px-3 py-1.5 text-xs font-medium",
+              STATO_PREV_BADGE[statoPreventivo(inArchivio)],
+            )}
+          >
+            {STATI_PREVENTIVO.map((s) => (
+              <option key={s} value={s}>
+                {STATO_PREV_LABELS[s]}
+              </option>
+            ))}
+          </select>
+          {/* La data di invio la timbra da sé il passaggio a "Inviato": è
+              quella che il contratto scrive in "OFFERTA del …". */}
+          {inArchivio.inviatoAt && (
+            <span className="text-xs text-slate-500">
+              inviato il{" "}
+              {new Date(inArchivio.inviatoAt).toLocaleDateString("it-IT")}
+            </span>
+          )}
+          {esitoProgetti && (
+            <span className="text-xs font-medium text-emerald-700">
+              {esitoProgetti}
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ── Una voce del preventivo ─────────────────────────────────────────────
+// Come sulla carta: codice, nome, descrizione, quantità, prezzo netto,
+// sconto %, IVA e importo totale della riga.
+function RigaVoce({
+  r,
+  vedePrezzi,
+  sconti,
+}: {
+  r: RigaPreventivo;
+  vedePrezzi: boolean;
+  sconti: { id: string; nome: string; percentuale: number }[];
+}) {
+  // I numeri si scrivono anche con la virgola.
+  const num = (v: string) => {
+    const n = Number(v.replace(",", "."));
+    return v.trim() === "" || Number.isNaN(n) ? null : n;
+  };
+
+  return (
+    <li className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+      <div className="grid gap-2 sm:grid-cols-12">
+        <label className="sm:col-span-2">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Codice
+          </span>
+          <span className="block truncate rounded-lg bg-slate-100 px-2 py-2 font-mono text-xs text-slate-500">
+            {r.codice}
+          </span>
+        </label>
+        <label className="sm:col-span-4">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Nome prodotto
+          </span>
+          <input
+            value={r.nome}
+            onChange={(e) => aggiornaRiga(r.codice, { nome: e.target.value })}
+            placeholder="Nome della voce"
+            className="input"
+          />
+        </label>
+        <label className="sm:col-span-2">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Pagamento
+          </span>
+          <select
+            value={r.ricorrenza}
+            onChange={(e) =>
+              setRicorrenzaRiga(r.codice, e.target.value as Ricorrenza)
+            }
+            className="input"
+          >
+            {RICORRENZE.map((x) => (
+              <option key={x} value={x}>
+                {RIC_LABELS[x]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="sm:col-span-1">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Q.tà
+          </span>
+          <input
+            value={r.quantita}
+            onChange={(e) => setQuantita(r.codice, Math.max(1, num(e.target.value) ?? 1))}
+            inputMode="numeric"
+            className="input text-right"
+            title="Ogni pezzo diventerà un progetto a sé per gli operativi"
+          />
+        </label>
+        {/* Scadenza di QUESTA voce: parte da quella del preventivo */}
+        <label className="sm:col-span-2">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Consegna entro
+          </span>
+          <input
+            type="date"
+            value={r.scadenza ? r.scadenza.slice(0, 10) : ""}
+            onChange={(e) =>
+              aggiornaRiga(r.codice, {
+                scadenza: e.target.value
+                  ? new Date(e.target.value).toISOString()
+                  : undefined,
+              })
+            }
+            className="input px-1"
+          />
+        </label>
+        <div className="flex items-end justify-end sm:col-span-1">
+          <button
+            type="button"
+            onClick={() => removeRiga(r.codice)}
+            aria-label={`Rimuovi ${r.nome || r.codice}`}
+            title="Rimuovi la voce"
+            className="mb-1 grid h-9 w-9 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-12">
+        <label className="sm:col-span-6">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Descrizione
+          </span>
+          <textarea
+            value={r.descrizione ?? ""}
+            onChange={(e) =>
+              aggiornaRiga(r.codice, {
+                descrizione: e.target.value || undefined,
+              })
+            }
+            rows={2}
+            placeholder="Cosa comprende questa voce (lo legge il cliente)…"
+            className="input resize-none text-xs"
+          />
+        </label>
+
+        {vedePrezzi && (
+          <>
+            <label className="sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-medium text-slate-400">
+                Prezzo netto
+              </span>
+              <input
+                value={r.prezzoNetto ?? ""}
+                onChange={(e) =>
+                  aggiornaRiga(r.codice, { prezzoNetto: num(e.target.value) })
+                }
+                inputMode="decimal"
+                placeholder="0"
+                className="input text-right"
+              />
+            </label>
+            <div className="sm:col-span-2">
+              <span className="mb-1 block text-[11px] font-medium text-slate-400">
+                Sconto %
+              </span>
+              <input
+                value={r.scontoPct ?? ""}
+                onChange={(e) => {
+                  const n = num(e.target.value);
+                  aggiornaRiga(r.codice, {
+                    scontoPct: n == null ? undefined : Math.min(100, Math.max(0, n)),
+                    scontoId: undefined, // scritto a mano: non è più quello dell'anagrafica
+                  });
+                }}
+                inputMode="decimal"
+                placeholder="0"
+                className="input text-right"
+              />
+              {sconti.length > 0 && (
+                <select
+                  value={r.scontoId ?? ""}
+                  onChange={(e) => {
+                    const s = sconti.find((x) => x.id === e.target.value);
+                    setScontoRiga(r.codice, s?.id ?? "", s?.percentuale ?? 0);
+                  }}
+                  aria-label={`Sconto da anagrafica su ${r.nome || r.codice}`}
+                  title="Sconti dell'anagrafica"
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-1 py-0.5 text-[10px] text-slate-500"
+                >
+                  <option value="">— da anagrafica —</option>
+                  {sconti.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nome} −{s.percentuale}%
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <label className="sm:col-span-1">
+              <span className="mb-1 block text-[11px] font-medium text-slate-400">
+                IVA
+              </span>
+              <select
+                value={ivaDi(r)}
+                onChange={(e) =>
+                  aggiornaRiga(r.codice, { iva: Number(e.target.value) })
+                }
+                className="input px-1"
+              >
+                {ALIQUOTE_IVA.map((a) => (
+                  <option key={a} value={a}>
+                    {a}%
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="sm:col-span-1">
+              <span className="mb-1 block text-[11px] font-medium text-slate-400">
+                Importo
+              </span>
+              <span className="block py-2 text-right text-sm font-semibold text-slate-800">
+                {euro(totaleRiga(r))}
+              </span>
+              {!!r.scontoPct && r.prezzoNetto != null && (
+                <span className="block text-right text-[10px] text-slate-400 line-through">
+                  {euro(r.prezzoNetto * r.quantita)}
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+// ── Nuova azienda SENZA uscire dal preventivo ───────────────────────────
+// L'azienda finisce nell'anagrafica Aziende (stesso archivio della pagina
+// Aziende) e viene subito collegata al preventivo che stai preparando. I
+// campi che mancano si completano poi nella scheda dell'azienda.
+function NuovaAziendaLampo({
+  onCreata,
+  onAnnulla,
+}: {
+  onCreata: (id: string, nome: string) => void;
+  onAnnulla: () => void;
+}) {
+  const gruppi = useGruppi();
+  const chiSei = useChiSei();
+  const [ragione, setRagione] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [email, setEmail] = useState("");
+  const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
+  const [errore, setErrore] = useState("");
+
+  const salva = () => {
+    if (!ragione.trim()) {
+      setErrore("Scrivi la ragione sociale per salvare.");
+      return;
+    }
+    setErrore("");
+    const creata = addContatto({
+      tipo: "lead",
+      relazione: "contatto",
+      nome: "",
+      azienda: ragione.trim(),
+      telefono: telefono.trim() || undefined,
+      email: email.trim() || undefined,
+      assegnatiA: assegnati,
+      stage: "nuovo",
+    });
+    avvisaAssegnati({
+      ids: assegnati,
+      gruppi,
+      tipo: "azienda",
+      cosa: ragione.trim(),
+      azione: "creato",
+      href: creata ? `/vendita/${creata.id}` : "/aziende",
+      daId: chiSei?.id,
+      daNome: chiSei?.nome,
+    });
+    if (creata) onCreata(creata.id, ragione.trim());
+  };
+
+  return (
+    <div className="grid gap-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/40 p-3 sm:grid-cols-3">
+      <p className="text-xs text-emerald-800 sm:col-span-3">
+        Nuova azienda in anagrafica: appena salvata torni qui col preventivo
+        già collegato.
+      </p>
+      <label className="relative block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Ragione sociale *
+        </span>
+        <input
+          value={ragione}
+          onChange={(e) => {
+            setRagione(e.target.value);
+            if (errore) setErrore("");
+          }}
+          autoFocus
+          placeholder="Es. Rossi SRL"
+          className={cn("input", errore && "border-red-400")}
+        />
+        <AvvisoCampo testo={errore} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Telefono
+        </span>
+        <input
+          value={telefono}
+          onChange={(e) => setTelefono(e.target.value)}
+          className="input"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Email
+        </span>
+        <input
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="input"
+        />
+      </label>
+      <div className="sm:col-span-3">
+        <AssegnatoA value={assegnati} onChange={setAssegnati} />
+      </div>
+      <div className="flex items-end justify-end gap-2 sm:col-span-3">
+        <button
+          type="button"
+          onClick={onAnnulla}
+          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <BottoneSalva onSalva={salva}>Salva e usa nel preventivo</BottoneSalva>
+      </div>
+    </div>
+  );
+}

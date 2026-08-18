@@ -1,0 +1,1575 @@
+"use client";
+
+// SUPER ADMIN — pagina di amministrazione del CRM, riservata al capo.
+// Per ora un solo pannello: Utenti e Gruppi (chi accede al CRM e come si
+// raggruppa). Gli altri pannelli si aggiungono all'elenco TAB qui sotto.
+import { useState } from "react";
+import {
+  ShieldCheck,
+  UserPlus,
+  Trash2,
+  Plus,
+  X,
+  Percent,
+  FolderOpen,
+  FileSignature,
+  KeyRound,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
+import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
+import { PannelloAccessi } from "@/components/pannello-accessi";
+import {
+  useSconti,
+  addSconto,
+  updateSconto,
+  removeSconto,
+  type Sconto,
+} from "@/lib/sconti-store";
+import {
+  useImpostazioni,
+  setImpostazione,
+  CARTELLA_CONTRATTI_DEFAULT,
+  CONTRATTO_RATEALE_DEFAULT,
+  CONTRATTO_UNA_TANTUM_DEFAULT,
+} from "@/lib/impostazioni-store";
+import {
+  useSpecializzazioni,
+  addSpecializzazione,
+  updateSpecializzazione,
+  removeSpecializzazione,
+} from "@/lib/specializzazioni-store";
+import {
+  useTeam,
+  addPersona,
+  updatePersona,
+  removePersona,
+  colorePersona,
+  PALETTE_COLORI,
+  type Persona,
+} from "@/lib/team-store";
+import {
+  useGruppi,
+  addGruppo,
+  updateGruppo,
+  removeGruppo,
+  impostaMembri,
+  gruppiPrincipali,
+  membriTotali,
+  gruppiDiPersona,
+  livelloDiGruppo,
+  sezioniDiGruppo,
+  type Gruppo,
+} from "@/lib/gruppi-store";
+import {
+  ROLE_LABELS,
+  ROLES,
+  SEZIONI,
+  type Capability,
+  type Role,
+} from "@/lib/roles";
+
+type Tab = { key: string; label: string };
+const TABS: Tab[] = [
+  { key: "accessi", label: "Accessi" },
+  { key: "utenti", label: "Utenti e Gruppi" },
+  { key: "sconti", label: "Sconti" },
+  { key: "documenti", label: "Documenti" },
+  { key: "contratti", label: "Contratti" },
+  { key: "microsoft", label: "Microsoft" },
+];
+
+export default function SuperAdminPage() {
+  const { role } = useRole();
+  const [tab, setTab] = useState("utenti");
+
+  if (role !== "admin") {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center text-sm text-slate-400">
+        Area riservata agli amministratori del CRM.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+          <ShieldCheck className="h-6 w-6" /> Super Admin
+        </h1>
+        <p className="text-sm text-slate-500">
+          Amministrazione del CRM: da qui si governa chi entra e come è
+          organizzato.
+        </p>
+      </div>
+
+      {/* Pannelli (altri se ne aggiungono qui) */}
+      <div className="flex flex-wrap gap-1 border-b border-slate-200">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={cn(
+              "-mb-px rounded-t-lg border-b-2 px-4 py-2 text-sm font-medium",
+              tab === t.key
+                ? "border-slate-900 text-slate-900"
+                : "border-transparent text-slate-500 hover:text-slate-800",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "accessi" && <PannelloAccessi />}
+      {tab === "utenti" && <PannelloUtenti />}
+      {tab === "sconti" && <PannelloSconti />}
+      {tab === "documenti" && <PannelloDocumenti />}
+      {tab === "contratti" && <PannelloContratti />}
+      {tab === "microsoft" && <PannelloMicrosoft />}
+    </div>
+  );
+}
+
+// ── MICROSOFT ───────────────────────────────────────────────────────────
+// L'"utente del CRM" su SharePoint. Microsoft non fa più entrare le
+// applicazioni con utente e password (c'è l'autenticazione a più fattori):
+// al suo posto si registra un'APPLICAZIONE e le si dà accesso SOLO ai siti
+// scelti. Qui dentro stanno i due identificativi, che non sono segreti; la
+// password dell'applicazione sta nel file .env.local, sul server.
+function PannelloMicrosoft() {
+  const { msTenantId, msClientId } = useImpostazioni();
+  const pronto = !!msTenantId && !!msClientId;
+  // Prova del collegamento: chiede al server di elencare i file del sito.
+  const [prova, setProva] = useState<
+    | { stato: "fermo" }
+    | { stato: "attesa" }
+    | { stato: "ok"; sito: string; file: { nome: string; cartella?: string }[] }
+    | { stato: "errore"; errore: string; dettaglio?: string }
+  >({ stato: "fermo" });
+
+  const provaCollegamento = async () => {
+    setProva({ stato: "attesa" });
+    try {
+      const r = await fetch("/api/sharepoint/modelli", { cache: "no-store" });
+      const d = await r.json();
+      if (d.ok) setProva({ stato: "ok", sito: d.dati.sito, file: d.dati.file });
+      else
+        setProva({
+          stato: "errore",
+          errore: d.errore ?? "Errore sconosciuto.",
+          dettaglio: d.dettaglio,
+        });
+    } catch {
+      setProva({
+        stato: "errore",
+        errore: "Non sono riuscito a contattare il server del CRM.",
+      });
+    }
+  };
+
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <KeyRound className="h-4 w-4" /> Collegamento a Microsoft (SharePoint)
+      </h2>
+
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <div
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+            pronto
+              ? "bg-emerald-100 text-emerald-700"
+              : "bg-amber-100 text-amber-800",
+          )}
+        >
+          {pronto
+            ? "Identificativi inseriti — manca solo la password sul server"
+            : "Non ancora collegato"}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              ID organizzazione (Directory / tenant ID)
+            </span>
+            <input
+              value={msTenantId ?? ""}
+              onChange={(e) =>
+                setImpostazione("msTenantId", e.target.value.trim() || undefined)
+              }
+              placeholder="es. 12ab34cd-5678-90ef-1234-567890abcdef"
+              className="input font-mono text-xs"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              ID applicazione del CRM (Application / client ID)
+            </span>
+            <input
+              value={msClientId ?? ""}
+              onChange={(e) =>
+                setImpostazione("msClientId", e.target.value.trim() || undefined)
+              }
+              placeholder="es. 98fe76dc-5432-10ba-9876-543210fedcba"
+              className="input font-mono text-xs"
+            />
+          </label>
+        </div>
+
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>La password dell&apos;applicazione non va scritta qui.</strong>{" "}
+          Tutto quello che sta in questa pagina vive nel browser, quindi
+          sarebbe leggibile da chiunque usi il CRM. Il segreto va incollato nel
+          file <code className="font-mono">.env.local</code> del progetto, alla
+          riga <code className="font-mono">MICROSOFT_CLIENT_SECRET=</code>, e da
+          lì non esce mai verso il browser.
+        </p>
+
+        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+          <p className="font-semibold text-slate-700">
+            Cosa deve fare l&apos;amministratore Microsoft, una volta sola:
+          </p>
+          <ol className="mt-1 list-decimal space-y-1 pl-4">
+            <li>
+              Nel portale <strong>Entra ID</strong> → Registrazioni app →{" "}
+              <strong>Nuova registrazione</strong>, nome tipo &laquo;CRM
+              Scalaweb&raquo;. Da qui escono i due ID qui sopra.
+            </li>
+            <li>
+              <strong>Certificati e segreti</strong> → nuovo segreto client:
+              copiarne il valore (si vede una volta sola) e incollarlo nel file
+              di configurazione, non qui.
+            </li>
+            <li>
+              <strong>Autorizzazioni API</strong> → Microsoft Graph →
+              autorizzazioni applicazione → <strong>Sites.Selected</strong>,
+              poi &laquo;Concedi consenso amministratore&raquo;. Con questa il
+              CRM <em>non</em> vede tutto SharePoint.
+            </li>
+            <li>
+              Infine si dà a quell&apos;applicazione l&apos;accesso{" "}
+              <strong>solo al sito dei contratti</strong> (lettura, o scrittura
+              se vorrai che il CRM ci depositi i contratti compilati).
+            </li>
+          </ol>
+        </div>
+
+        {/* LA PROVA: se qui compaiono i due modelli, il collegamento c'è. */}
+        <div className="border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={provaCollegamento}
+            disabled={prova.stato === "attesa"}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          >
+            {prova.stato === "attesa"
+              ? "Sto provando…"
+              : "Prova il collegamento"}
+          </button>
+
+          {prova.stato === "ok" && (
+            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+              <p className="text-xs font-semibold text-emerald-800">
+                ✓ Collegato a &laquo;{prova.sito}&raquo; — {prova.file.length}{" "}
+                file letti su SharePoint:
+              </p>
+              <ul className="mt-1 space-y-0.5 text-xs text-emerald-900">
+                {prova.file.map((f) => (
+                  <li key={(f.cartella ?? "") + f.nome}>
+                    📄 {f.nome}
+                    {f.cartella && (
+                      <span className="text-emerald-700/70">
+                        {" "}
+                        — in {f.cartella}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {prova.stato === "errore" && (
+            <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3">
+              <p className="text-xs font-semibold text-red-800">
+                {prova.errore}
+              </p>
+              {prova.dettaglio && (
+                <p className="mt-1 break-words font-mono text-[11px] text-red-700">
+                  {prova.dettaglio}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <p className="border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+          Finché mancano questi dati, Documenti e Contratti funzionano come
+          adesso: il CRM tiene i collegamenti e ti manda su SharePoint, senza
+          leggere i file.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// ── CONTRATTI ───────────────────────────────────────────────────────────
+// Dove stanno i due MODELLI di contratto (Rateale/Mensile e Una Tantum):
+// serviranno per abbinare in automatico il contratto giusto al preventivo
+// accettato, guardando il tipo di contratto dei prodotti venduti.
+function PannelloContratti() {
+  const {
+    sharepointContrattiUrl,
+    contrattoRatealeNome,
+    contrattoUnaTantumNome,
+  } = useImpostazioni();
+  const valore = sharepointContrattiUrl ?? CARTELLA_CONTRATTI_DEFAULT;
+
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <FileSignature className="h-4 w-4" /> Percorso SharePoint per i
+        Contratti
+      </h2>
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Cartella dei modelli di contratto
+          </span>
+          <input
+            value={valore}
+            onChange={(e) =>
+              setImpostazione(
+                "sharepointContrattiUrl",
+                e.target.value.trim() || undefined,
+              )
+            }
+            placeholder={CARTELLA_CONTRATTI_DEFAULT}
+            className="input font-mono text-xs"
+          />
+        </label>
+        {/* Quale file serve per quale tipo: è l'abbinamento che userà il
+            CRM guardando i prodotti del preventivo accettato. */}
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Modello per i <strong>Rateale/Mensile</strong>
+            </span>
+            <input
+              value={contrattoRatealeNome ?? CONTRATTO_RATEALE_DEFAULT}
+              onChange={(e) =>
+                setImpostazione(
+                  "contrattoRatealeNome",
+                  e.target.value.trim() || undefined,
+                )
+              }
+              placeholder={CONTRATTO_RATEALE_DEFAULT}
+              className="input text-xs"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Modello per gli <strong>Una Tantum</strong>
+            </span>
+            <input
+              value={contrattoUnaTantumNome ?? CONTRATTO_UNA_TANTUM_DEFAULT}
+              onChange={(e) =>
+                setImpostazione(
+                  "contrattoUnaTantumNome",
+                  e.target.value.trim() || undefined,
+                )
+              }
+              placeholder={CONTRATTO_UNA_TANTUM_DEFAULT}
+              className="input text-xs"
+            />
+          </label>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          Ogni prodotto dell&apos;anagrafica dice con quale dei due si vende,
+          così quando un preventivo passa ad <strong>Accettato SÌ</strong> il
+          CRM saprà quale dei due modelli tirare fuori.
+        </p>
+        {valore && (
+          <a
+            href={valore}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:underline"
+          >
+            <FolderOpen className="h-3.5 w-3.5" /> Apri la cartella su
+            SharePoint
+          </a>
+        )}
+        <p className="mt-3 border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+          Il collegamento vero e proprio (aprire il modello, compilarlo coi
+          dati del cliente e allegarlo) arriverà con le credenziali Microsoft,
+          le stesse che servono alla ricerca dei Documenti.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// ── DOCUMENTI ───────────────────────────────────────────────────────────
+// Dove stanno i file dell'azienda: il CRM non li copia, li collega. Qui si
+// dice qual è lo SharePoint, così la maschera di ricerca sa dove cercare.
+function PannelloDocumenti() {
+  const { sharepointUrl } = useImpostazioni();
+
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <FolderOpen className="h-4 w-4" /> Documenti su SharePoint
+      </h2>
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Indirizzo del sito SharePoint
+          </span>
+          <input
+            value={sharepointUrl ?? ""}
+            onChange={(e) =>
+              setImpostazione("sharepointUrl", e.target.value.trim() || undefined)
+            }
+            placeholder="https://scalaweb.sharepoint.com/sites/Documenti"
+            className="input"
+          />
+        </label>
+        <p className="text-xs text-slate-500">
+          Serve al pulsante <strong>Cerca su SharePoint</strong> della maschera
+          documenti: senza questo indirizzo il CRM non sa dove mandarti. I file
+          restano su SharePoint, nel CRM si salva solo il collegamento.
+        </p>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          <strong>Ricerca dentro al CRM:</strong> per elencare qui i file senza
+          uscire serve una registrazione app Microsoft (Entra ID) con i
+          permessi di lettura su SharePoint. Quando avremo quelle credenziali
+          la maschera mostrerà direttamente i risultati: il resto del giro
+          (scegli il file → <em>Incorpora</em>) resta identico.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// ── SCONTI ──────────────────────────────────────────────────────────────
+// Anagrafica degli sconti utilizzabili nei preventivi: su una riga
+// (prodotto/servizio) e/o come sconto finale su tutto il preventivo.
+function PannelloSconti() {
+  const sconti = useSconti();
+  const [crea, setCrea] = useState(false);
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+          <Percent className="h-4 w-4" /> Sconti
+          <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
+            {sconti.length}
+          </span>
+        </h2>
+        <button
+          type="button"
+          onClick={() => setCrea((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+        >
+          {crea ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {crea ? "Chiudi" : "Nuovo sconto"}
+        </button>
+      </div>
+      <p className="text-xs text-slate-500">
+        Questi sconti si scelgono nel preventivo: su una{" "}
+        <strong>singola riga</strong> e/o come <strong>sconto finale</strong> su
+        tutto. Cambiarli qui non tocca i preventivi già inviati.
+      </p>
+
+      {crea && <FormSconto onDone={() => setCrea(false)} />}
+
+      {sconti.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+          Nessuno sconto. Creane uno: descrizione e percentuale.
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {sconti.map((s) => (
+            <RigaSconto key={s.id} s={s} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function FormSconto({ onDone }: { onDone: () => void }) {
+  const [nome, setNome] = useState("");
+  const [pct, setPct] = useState("");
+  const [note, setNote] = useState("");
+  const [errore, setErrore] = useState("");
+
+  const salva = () => {
+    const n = Number(pct.replace(",", "."));
+    if (!nome.trim()) {
+      setErrore("Scrivi la descrizione dello sconto.");
+      return;
+    }
+    if (!pct.trim() || Number.isNaN(n) || n <= 0 || n > 100) {
+      setErrore("Metti una percentuale da 1 a 100.");
+      return;
+    }
+    setErrore("");
+    addSconto({
+      nome: nome.trim(),
+      percentuale: Math.round(n * 100) / 100,
+      note: note.trim() || undefined,
+    });
+    onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        salva();
+      }}
+      className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
+    >
+      <label className="relative block lg:col-span-2">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Descrizione *
+        </span>
+        <input
+          value={nome}
+          onChange={(e) => {
+            setNome(e.target.value);
+            if (errore) setErrore("");
+          }}
+          autoFocus
+          placeholder="Es. Cliente storico"
+          className={cn("input", errore && !nome.trim() && "border-red-400")}
+        />
+        <AvvisoCampo testo={!nome.trim() ? errore : ""} />
+      </label>
+      <label className="relative block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Sconto (%) *
+        </span>
+        <input
+          value={pct}
+          onChange={(e) => {
+            setPct(e.target.value);
+            if (errore) setErrore("");
+          }}
+          inputMode="decimal"
+          placeholder="Es. 10"
+          className={cn("input", errore && nome.trim() && "border-red-400")}
+        />
+        <AvvisoCampo testo={nome.trim() ? errore : ""} />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Note (facoltative)
+        </span>
+        <input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="Quando si applica…"
+          className="input"
+        />
+      </label>
+      <div className="flex items-end justify-end gap-2 sm:col-span-2 lg:col-span-4">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <BottoneSalva onSalva={salva}>Salva sconto</BottoneSalva>
+      </div>
+    </form>
+  );
+}
+
+// Anche qui si modifica e poi si salva.
+function RigaSconto({ s }: { s: Sconto }) {
+  const daSconto = () => ({
+    nome: s.nome,
+    percentuale: String(s.percentuale),
+    note: s.note ?? "",
+  });
+  const [bozza, setBozza] = useState(daSconto);
+  const cambiato = JSON.stringify(bozza) !== JSON.stringify(daSconto());
+
+  return (
+    <li className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+      <div className="grid gap-2 sm:grid-cols-[1fr_7rem_1fr_auto] sm:items-end">
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Descrizione
+          </span>
+          <input
+            value={bozza.nome}
+            onChange={(e) => setBozza({ ...bozza, nome: e.target.value })}
+            className="input"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Sconto (%)
+          </span>
+          <input
+            value={bozza.percentuale}
+            onChange={(e) =>
+              setBozza({ ...bozza, percentuale: e.target.value })
+            }
+            inputMode="decimal"
+            className="input text-right"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Note
+          </span>
+          <input
+            value={bozza.note}
+            onChange={(e) => setBozza({ ...bozza, note: e.target.value })}
+            placeholder="—"
+            className="input"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => removeSconto(s.id)}
+          aria-label="Elimina sconto"
+          title="Elimina sconto"
+          className="mb-1 grid h-9 w-9 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+      <BarraSalva
+        cambiato={cambiato}
+        onSalva={() => {
+          const n = Number(bozza.percentuale.replace(",", "."));
+          updateSconto(s.id, {
+            nome: bozza.nome.trim() || s.nome,
+            percentuale:
+              Number.isNaN(n) || n < 0 || n > 100 ? s.percentuale : n,
+            note: bozza.note.trim() || undefined,
+          });
+        }}
+        onAnnulla={() => setBozza(daSconto())}
+      />
+    </li>
+  );
+}
+
+// ── Nuovo utente ────────────────────────────────────────────────────────
+function FormUtente({ onDone }: { onDone: () => void }) {
+  const [nome, setNome] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const gruppi = useGruppi();
+  const specializzazioni = useSpecializzazioni();
+  const [gruppoId, setGruppoId] = useState("");
+  const [caps, setCaps] = useState<Capability[]>([]);
+
+  const salva = () => {
+    if (!nome.trim()) return;
+    const g = gruppi.find((x) => x.id === gruppoId);
+    const creata = addPersona({
+      nome: nome.trim(),
+      email: email.trim() || undefined,
+      password: password || undefined,
+      ruolo: g ? livelloDiGruppo(g) : "operativo",
+      capabilities: caps.length ? caps : undefined,
+    });
+    // entra subito nel gruppo scelto
+    if (g && creata) impostaMembri(g.id, [...g.membri, creata.id]);
+    onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        salva();
+      }}
+      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Nome *
+          </span>
+          <input
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+            autoFocus
+            placeholder="Es. Mario Rossi"
+            className="input"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Email
+          </span>
+          <input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="nome@scalaweb.it"
+            autoComplete="off"
+            className="input"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Password
+          </span>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="new-password"
+            className="input"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Gruppo
+          </span>
+          <select
+            value={gruppoId}
+            onChange={(e) => setGruppoId(e.target.value)}
+            className="input"
+          >
+            <option value="">— Nessun gruppo —</option>
+            {gruppiPrincipali(gruppi).map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.nome}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {specializzazioni.length > 0 && (
+        <div>
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Specializzazioni (combinabili)
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {specializzazioni.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() =>
+                  setCaps((prev) =>
+                    prev.includes(s.id)
+                      ? prev.filter((x) => x !== s.id)
+                      : [...prev, s.id],
+                  )
+                }
+                className={cn(
+                  "rounded-full border px-3 py-1.5 text-xs font-medium",
+                  caps.includes(s.id)
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600",
+                )}
+              >
+                {s.nome}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          Crea utente
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ── Riga utente: dati modificabili + colore ─────────────────────────────
+function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
+  const gruppi = useGruppi();
+  const specializzazioni = useSpecializzazioni();
+  const coloriPresi = new Set(
+    team.filter((x) => x.id !== p.id && x.colore).map((x) => x.colore),
+  );
+
+  // Si scrive in una BOZZA: niente va nel CRM finché non premi Salva.
+  const daPersona = () => ({
+    nome: p.nome,
+    email: p.email ?? "",
+    password: p.password ?? "",
+    gruppoId: gruppiDiPersona(gruppi, p.id)[0]?.id ?? "",
+    capabilities: p.capabilities ?? [],
+    accessoTotale: !!p.accessoTotale,
+    colore: p.colore ?? "",
+  });
+  const [bozza, setBozza] = useState(daPersona);
+  const originale = JSON.stringify(daPersona());
+  const cambiato = JSON.stringify(bozza) !== originale;
+  const set = (patch: Partial<ReturnType<typeof daPersona>>) =>
+    setBozza((b) => ({ ...b, ...patch }));
+
+  const gruppoScelto = gruppi.find((g) => g.id === bozza.gruppoId);
+  const eProprieta = gruppoScelto
+    ? livelloDiGruppo(gruppoScelto) === "admin"
+    : false;
+
+  const salva = () => {
+    // il gruppo: dentro quello scelto, fuori dagli altri principali
+    gruppiPrincipali(gruppi).forEach((g) => {
+      const dentro = g.membri.includes(p.id);
+      if (g.id === bozza.gruppoId && !dentro)
+        impostaMembri(g.id, [...g.membri, p.id]);
+      if (g.id !== bozza.gruppoId && dentro)
+        impostaMembri(
+          g.id,
+          g.membri.filter((m) => m !== p.id),
+        );
+    });
+    updatePersona(p.id, {
+      nome: bozza.nome.trim() || p.nome,
+      email: bozza.email.trim() || undefined,
+      password: bozza.password || undefined,
+      ruolo: gruppoScelto ? livelloDiGruppo(gruppoScelto) : p.ruolo,
+      capabilities: bozza.capabilities.length ? bozza.capabilities : undefined,
+      accessoTotale: eProprieta && bozza.accessoTotale ? true : undefined,
+      colore: bozza.colore || undefined,
+    });
+  };
+
+  return (
+    <li className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="flex items-start gap-3">
+        <span
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-semibold text-white"
+          style={{ backgroundColor: bozza.colore || colorePersona(p) }}
+        >
+          {(bozza.nome || p.nome)
+            .split(" ")
+            .map((x) => x[0])
+            .slice(0, 2)
+            .join("")
+            .toUpperCase()}
+        </span>
+
+        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="block">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Nome
+            </span>
+            <input
+              value={bozza.nome}
+              onChange={(e) => set({ nome: e.target.value })}
+              className="w-full rounded-md border border-slate-200 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Email
+            </span>
+            <input
+              value={bozza.email}
+              onChange={(e) => set({ email: e.target.value })}
+              placeholder="email di accesso"
+              autoComplete="off"
+              className="w-full rounded-md border border-slate-200 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Password
+            </span>
+            <input
+              type="password"
+              value={bozza.password}
+              onChange={(e) => set({ password: e.target.value })}
+              placeholder="••••••"
+              autoComplete="new-password"
+              className="w-full rounded-md border border-slate-200 px-2 py-1 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Gruppo
+            </span>
+            <select
+              value={bozza.gruppoId}
+              onChange={(e) => set({ gruppoId: e.target.value })}
+              className="w-full rounded-md border border-slate-200 px-2 py-1 text-sm"
+            >
+              <option value="">— Nessun gruppo —</option>
+              {gruppiPrincipali(gruppi).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.nome}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {/* Passepartout: solo per chi sta in un gruppo della Proprietà */}
+          {eProprieta && (
+            <label className="flex items-center gap-2 sm:col-span-2 lg:col-span-4">
+              <input
+                type="checkbox"
+                checked={bozza.accessoTotale}
+                onChange={(e) => set({ accessoTotale: e.target.checked })}
+                className="h-4 w-4"
+              />
+              <span className="text-xs text-slate-600">
+                <strong>Accesso a tutto il CRM</strong> — vede ogni sezione,
+                qualunque cosa dica il suo gruppo.
+              </span>
+            </label>
+          )}
+
+          {/* Specializzazioni: si scelgono dall'anagrafica (scheda accanto) */}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Specializzazioni
+            </span>
+            {specializzazioni.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                Nessuna in anagrafica: creale nella scheda{" "}
+                <strong>Specializzazioni</strong>.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {specializzazioni.map((s) => {
+                  const on = bozza.capabilities.includes(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() =>
+                        set({
+                          capabilities: on
+                            ? bozza.capabilities.filter((x) => x !== s.id)
+                            : [...bozza.capabilities, s.id],
+                        })
+                      }
+                      className={cn(
+                        "rounded-full border px-2.5 py-1 text-xs font-medium",
+                        on
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-200 bg-white text-slate-500",
+                      )}
+                    >
+                      {s.nome}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Colore personale (unico per utente) */}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <span className="mb-0.5 block text-[10px] font-medium uppercase text-slate-400">
+              Colore in calendario
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {PALETTE_COLORI.map((c) => {
+                const preso = coloriPresi.has(c);
+                const mio = bozza.colore === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    disabled={preso}
+                    title={preso ? "Colore già usato da un altro utente" : c}
+                    onClick={() => set({ colore: c })}
+                    style={{ backgroundColor: c }}
+                    className={cn(
+                      "h-6 w-6 rounded-full ring-offset-2",
+                      mio && "ring-2 ring-slate-900",
+                      preso && "cursor-not-allowed opacity-25",
+                    )}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-4">
+            <BarraSalva
+              cambiato={cambiato}
+              onSalva={salva}
+              onAnnulla={() => setBozza(daPersona())}
+            />
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => removePersona(p.id)}
+          aria-label="Elimina utente"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+// ── Barra "Salva" delle schede di Super Admin ───────────────────────────
+// Le modifiche restano in sospeso finché non si preme Salva: così si vede
+// sempre se una cosa è stata registrata o no.
+function BarraSalva({
+  cambiato,
+  onSalva,
+  onAnnulla,
+}: {
+  cambiato: boolean;
+  onSalva: () => void;
+  onAnnulla: () => void;
+}) {
+  const [salvato, setSalvato] = useState(false);
+
+  return (
+    <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2">
+      {salvato && !cambiato && (
+        <span className="text-xs font-medium text-emerald-700">Salvato.</span>
+      )}
+      {cambiato && (
+        <>
+          <span className="mr-auto text-xs text-amber-600">
+            Modifiche non salvate
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onAnnulla();
+              setSalvato(false);
+            }}
+            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Annulla
+          </button>
+        </>
+      )}
+      <button
+        type="button"
+        disabled={!cambiato}
+        onClick={() => {
+          onSalva();
+          setSalvato(true);
+        }}
+        className={cn(
+          "rounded-lg px-4 py-1.5 text-xs font-semibold",
+          cambiato
+            ? "bg-slate-900 text-white hover:bg-slate-800"
+            : "cursor-not-allowed bg-slate-100 text-slate-400",
+        )}
+      >
+        Salva
+      </button>
+    </div>
+  );
+}
+
+// ── Nuovo gruppo ────────────────────────────────────────────────────────
+function FormGruppo({
+  team,
+  onDone,
+}: {
+  team: Persona[];
+  onDone: () => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [membri, setMembri] = useState<string[]>([]);
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!nome.trim()) return;
+        addGruppo(nome.trim(), membri);
+        onDone();
+      }}
+      className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Nome del gruppo *
+        </span>
+        <input
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          autoFocus
+          placeholder="Es. Reparto grafica"
+          className="input max-w-sm"
+        />
+      </label>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Membri
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {team.map((p) => {
+            const dentro = membri.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() =>
+                  setMembri((prev) =>
+                    dentro ? prev.filter((x) => x !== p.id) : [...prev, p.id],
+                  )
+                }
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium",
+                  dentro
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600",
+                )}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: colorePersona(p) }}
+                />
+                {p.nome}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="submit"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          Crea gruppo
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ── Una specializzazione dell'anagrafica: si rinomina e si salva ────────
+function RigaSpecializzazione({
+  s,
+  quanti,
+}: {
+  s: { id: string; nome: string };
+  quanti: number;
+}) {
+  const [nome, setNome] = useState(s.nome);
+  const cambiato = nome !== s.nome;
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+      <div className="flex items-center gap-2">
+        <input
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          aria-label="Nome della specializzazione"
+          className="min-w-0 flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm font-medium text-slate-800"
+        />
+        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">
+          {quanti} utent{quanti === 1 ? "e" : "i"}
+        </span>
+        <button
+          type="button"
+          onClick={() => removeSpecializzazione(s.id)}
+          aria-label={`Elimina ${s.nome}`}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+      {cambiato && (
+        <BarraSalva
+          cambiato={cambiato}
+          onSalva={() => updateSpecializzazione(s.id, nome)}
+          onAnnulla={() => setNome(s.nome)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── UTENTI, GRUPPI E SPECIALIZZAZIONI ───────────────────────────────────
+// Tre elenchi separati per non fare confusione: gli UTENTI (dove si sceglie
+// il gruppo e le specializzazioni da elenchi già pronti) e le due anagrafiche
+// che li alimentano.
+type Vista = "utenti" | "gruppi" | "specializzazioni";
+
+function PannelloUtenti() {
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const specializzazioni = useSpecializzazioni();
+  const [vista, setVista] = useState<Vista>("utenti");
+
+  const viste: { key: Vista; label: string; n: number }[] = [
+    { key: "utenti", label: "Utenti", n: team.length },
+    {
+      key: "gruppi",
+      label: "Gruppi (accesso a moduli CRM)",
+      n: gruppiPrincipali(gruppi).length,
+    },
+    {
+      key: "specializzazioni",
+      label: "Specializzazioni",
+      n: specializzazioni.length,
+    },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-1.5">
+        {viste.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            onClick={() => setVista(v.key)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium",
+              vista === v.key
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+            )}
+          >
+            {v.label}
+            <span
+              className={cn(
+                "rounded-full px-1.5 text-[11px]",
+                vista === v.key ? "bg-white/20" : "bg-slate-100 text-slate-500",
+              )}
+            >
+              {v.n}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {vista === "utenti" && <VistaUtenti />}
+      {vista === "gruppi" && <VistaGruppi />}
+      {vista === "specializzazioni" && <VistaSpecializzazioni />}
+    </div>
+  );
+}
+
+// ── UTENTI ──────────────────────────────────────────────────────────────
+function VistaUtenti() {
+  const team = useTeam();
+  const [crea, setCrea] = useState(false);
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">
+          Ogni utente appartiene a un <strong>gruppo</strong> (che decide cosa
+          vede nel CRM) e può avere una o più{" "}
+          <strong>specializzazioni</strong> (che decidono quali lavori gli
+          arrivano).
+        </p>
+        <button
+          type="button"
+          onClick={() => setCrea((v) => !v)}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+        >
+          {crea ? <X className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
+          {crea ? "Chiudi" : "Nuovo utente"}
+        </button>
+      </div>
+
+      {crea && <FormUtente onDone={() => setCrea(false)} />}
+
+      {team.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+          Nessun utente. Creane uno con «Nuovo utente».
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {team.map((p) => (
+            <RigaUtente key={p.id} p={p} team={team} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// ── ANAGRAFICA GRUPPI ───────────────────────────────────────────────────
+function VistaGruppi() {
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const [crea, setCrea] = useState(false);
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">
+          Il gruppo dice <strong>cosa si vede nel CRM</strong> e si può
+          scegliere nel campo <strong>Assegnato a</strong>:
+          l&apos;informazione arriva a tutti i suoi membri.
+        </p>
+        <button
+          type="button"
+          onClick={() => setCrea((v) => !v)}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          {crea ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {crea ? "Chiudi" : "Nuovo gruppo"}
+        </button>
+      </div>
+
+      {crea && <FormGruppo team={team} onDone={() => setCrea(false)} />}
+
+      {gruppi.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+          Nessun gruppo. Creane uno: sarà un accesso al CRM.
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {gruppiPrincipali(gruppi).map((g) => (
+            <RigaGruppo key={g.id} g={g} gruppi={gruppi} team={team} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+// ── ANAGRAFICA SPECIALIZZAZIONI ─────────────────────────────────────────
+function VistaSpecializzazioni() {
+  const specializzazioni = useSpecializzazioni();
+  const team = useTeam();
+  const [nuova, setNuova] = useState("");
+
+  const aggiungi = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (addSpecializzazione(nuova)) setNuova("");
+  };
+
+  return (
+    <section className="space-y-2">
+      <p className="text-xs text-slate-500">
+        Le competenze con cui si smista il lavoro: si assegnano agli utenti e
+        si richiedono sui prodotti/servizi. Chi ha quella specializzazione
+        vedrà i progetti che la richiedono.
+      </p>
+
+      <ul className="space-y-1.5">
+        {specializzazioni.map((s) => {
+          const quanti = team.filter((x) =>
+            (x.capabilities ?? []).includes(s.id),
+          ).length;
+          return (
+            <li key={s.id}>
+              <RigaSpecializzazione s={s} quanti={quanti} />
+            </li>
+          );
+        })}
+      </ul>
+
+      <form onSubmit={aggiungi} className="flex gap-2">
+        <input
+          value={nuova}
+          onChange={(e) => setNuova(e.target.value)}
+          placeholder="Nuova specializzazione (es. Fotografia)"
+          className="input flex-1 text-sm"
+        />
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        >
+          <Plus className="h-4 w-4" /> Aggiungi
+        </button>
+      </form>
+    </section>
+  );
+}
+
+// ── Riga di un gruppo, con i suoi SOTTO-GRUPPI annidati ─────────────────
+function RigaGruppo({
+  g,
+  gruppi,
+  team,
+}: {
+  g: Gruppo;
+  gruppi: Gruppo[];
+  team: Persona[];
+}) {
+  const totale = membriTotali(gruppi, g.id).length;
+
+  // Nome, tipo e sezioni si scrivono in bozza: valgono dopo il Salva.
+  const daGruppo = () => ({
+    nome: g.nome,
+    livello: livelloDiGruppo(g),
+    sezioni: sezioniDiGruppo(g),
+  });
+  const [bozza, setBozza] = useState(daGruppo);
+  const cambiato = JSON.stringify(bozza) !== JSON.stringify(daGruppo());
+
+  return (
+    <li>
+      <div
+        className="rounded-xl border border-slate-200 bg-white p-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <input
+              value={bozza.nome}
+              onChange={(e) => setBozza({ ...bozza, nome: e.target.value })}
+              className="min-w-0 flex-1 rounded-md border border-slate-200 px-2 py-1 text-sm font-medium text-slate-900"
+            />
+            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+              {totale} person{totale === 1 ? "a" : "e"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => removeGruppo(g.id)}
+            aria-label="Elimina gruppo"
+            title="Elimina gruppo"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Membri di questo gruppo (si salvano subito) */}
+        {team.length === 0 ? (
+          <p className="mt-2 text-xs text-amber-600">
+            Nessun utente ancora: creane uno nella scheda Utenti.
+          </p>
+        ) : (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {team.map((p) => {
+              const dentro = g.membri.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() =>
+                    impostaMembri(
+                      g.id,
+                      dentro
+                        ? g.membri.filter((m) => m !== p.id)
+                        : [...g.membri, p.id],
+                    )
+                  }
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+                    dentro
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 bg-white text-slate-500",
+                  )}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: colorePersona(p) }}
+                  />
+                  {p.nome}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ACCESSO AL CRM */}
+        {(
+          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-indigo-900">
+                Accesso al CRM
+              </span>
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600">
+                Tipo di utente
+                <select
+                  value={bozza.livello}
+                  onChange={(e) =>
+                    setBozza({ ...bozza, livello: e.target.value as Role })
+                  }
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
+                >
+                  {ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span className="text-[11px] text-slate-500">
+                decide i permessi speciali: prezzi, fornitori, Super Admin
+              </span>
+            </div>
+            <span className="mt-2 block text-[11px] font-medium uppercase tracking-wide text-slate-400">
+              Cosa vede nel CRM
+            </span>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {SEZIONI.map(({ key, nav }) => {
+                const on = bozza.sezioni.includes(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      setBozza({
+                        ...bozza,
+                        sezioni: on
+                          ? bozza.sezioni.filter((x) => x !== key)
+                          : [...bozza.sezioni, key],
+                      })
+                    }
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
+                      on
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-500",
+                    )}
+                  >
+                    <nav.icon className="h-3.5 w-3.5" />
+                    {nav.label}
+                  </button>
+                );
+              })}
+            </div>
+            <BarraSalva
+              cambiato={cambiato}
+              onSalva={() =>
+                updateGruppo(g.id, {
+                  nome: bozza.nome.trim() || g.nome,
+                  livello: bozza.livello,
+                  sezioni: bozza.sezioni,
+                })
+              }
+              onAnnulla={() => setBozza(daGruppo())}
+            />
+          </div>
+        )}
+
+      </div>
+
+    </li>
+  );
+}

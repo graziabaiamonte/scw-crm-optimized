@@ -1,0 +1,184 @@
+"use client";
+
+// Store LOCALE dei TICKET di assistenza clienti (apertura manuale;
+// il collegamento alle email arriverà in fase 2).
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { addNotifica } from "@/lib/notifiche-store";
+import { personeDa, type Gruppo } from "@/lib/gruppi-store";
+
+export type StatoTicket = "aperto" | "in_lavorazione" | "chiuso";
+
+export type CommentoTicket = {
+  id: string;
+  testo: string;
+  daId?: string;
+  daNome: string;
+  createdAt: string;
+};
+
+export const STATO_TICKET_LABELS: Record<StatoTicket, string> = {
+  aperto: "Aperto",
+  in_lavorazione: "In lavorazione",
+  chiuso: "Chiuso",
+};
+
+// A COSA si riferisce la notifica: non solo un'azienda, ma anche un
+// contatto, un prodotto/servizio, un preventivo o una singola voce di un
+// preventivo.
+export type ArgomentoTipo =
+  | "azienda"
+  | "contatto"
+  | "servizio"
+  | "preventivo"
+  | "voce_preventivo";
+
+export const ARGOMENTI: ArgomentoTipo[] = [
+  "azienda",
+  "contatto",
+  "servizio",
+  "preventivo",
+  "voce_preventivo",
+];
+
+export const ARGOMENTO_LABELS: Record<ArgomentoTipo, string> = {
+  azienda: "Azienda",
+  contatto: "Contatto",
+  servizio: "Prodotto/Servizio",
+  preventivo: "Preventivo",
+  voce_preventivo: "Voce di un preventivo",
+};
+
+export type Ticket = {
+  id: string;
+  titolo: string;
+  /** l'argomento della notifica (tipo + record scelto) */
+  collegatoTipo?: ArgomentoTipo;
+  collegatoId?: string;
+  collegatoNome?: string;
+  /** azienda di riferimento: ricavata dall'argomento, tiene insieme le
+   *  RELAZIONI della scheda cliente anche quando la notifica parla d'altro */
+  aziendaId?: string;
+  aziendaNome?: string;
+  descrizione?: string;
+  stato: StatoTicket;
+  priorita: "alta" | "media" | "bassa";
+  assegnatiA?: string[]; // "Assegnato a": persone e/o gruppi
+  assegnatoA?: string; // vecchio campo a persona singola (ticket già in archivio)
+  assegnatoNome?: string;
+  creatoDaId?: string;
+  creatoDaNome?: string;
+  commenti?: CommentoTicket[]; // cronologia della gestione
+  chiusoAt?: string; // quando è stato chiuso
+  createdAt: string;
+};
+
+const KEY = "crm-tickets";
+const EMPTY: Ticket[] = [];
+let cache: Ticket[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Ticket[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Ticket[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Ticket[]) {
+  cache = next;
+  if (typeof window !== "undefined") {
+    salvaLocale(KEY, JSON.stringify(next));
+  }
+  listeners.forEach((l) => l());
+}
+
+/**
+ * Le PERSONE che seguono il ticket: gli assegnati (i gruppi si aprono nei
+ * loro membri) più l'eventuale assegnatario dei vecchi ticket.
+ */
+export function destinatariTicket(t: Ticket, gruppi: Gruppo[] = []): string[] {
+  const ids = personeDa(t.assegnatiA ?? [], gruppi);
+  if (t.assegnatoA && !ids.includes(t.assegnatoA)) ids.push(t.assegnatoA);
+  return ids;
+}
+
+export function addTicket(t: Omit<Ticket, "id" | "createdAt">): Ticket {
+  const item: Ticket = {
+    ...t,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function updateTicket(id: string, patch: Partial<Ticket>) {
+  write(
+    read().map((t) => {
+      if (t.id !== id) return t;
+      const next = { ...t, ...patch };
+      // La chiusura registra la data; la riapertura la azzera.
+      if (patch.stato === "chiuso" && t.stato !== "chiuso")
+        next.chiusoAt = new Date().toISOString();
+      if (patch.stato && patch.stato !== "chiuso") next.chiusoAt = undefined;
+      return next;
+    }),
+  );
+}
+
+// Commento sulla cronologia del ticket + notifica alla controparte
+// (se commenta il creatore avvisa gli assegnati e viceversa).
+export function addCommentoTicket(
+  id: string,
+  commento: { testo: string; daId?: string; daNome: string },
+  gruppi: Gruppo[] = [],
+) {
+  const t = read().find((x) => x.id === id);
+  if (!t || !commento.testo.trim()) return;
+  const voce: CommentoTicket = {
+    id: crypto.randomUUID(),
+    testo: commento.testo.trim(),
+    daId: commento.daId,
+    daNome: commento.daNome,
+    createdAt: new Date().toISOString(),
+  };
+  write(
+    read().map((x) =>
+      x.id === id ? { ...x, commenti: [...(x.commenti ?? []), voce] } : x,
+    ),
+  );
+  const destinatari = [...destinatariTicket(t, gruppi), t.creatoDaId].filter(
+    (p): p is string => !!p && p !== commento.daId,
+  );
+  if (destinatari.length > 0) {
+    addNotifica({
+      tipo: "ticket",
+      testo: `${commento.daNome} ha commentato il ticket "${t.titolo}": ${voce.testo.slice(0, 60)}`,
+      daNome: commento.daNome,
+      perIds: [...new Set(destinatari)],
+      href: `/assistenza?apri=${t.id}`,
+    });
+  }
+}
+
+export function removeTicket(id: string) {
+  write(read().filter((t) => t.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useTickets(): Ticket[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

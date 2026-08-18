@@ -1,0 +1,194 @@
+// Ruoli applicativi e navigazione dedicata a ciascun profilo.
+// (Mappatura: capo = admin, direttore operativo = responsabile.)
+import {
+  Home,
+  Users,
+  FileText,
+  CalendarDays,
+  Contact,
+  Building2,
+  Package,
+  BarChart3,
+  LifeBuoy,
+  ShieldCheck,
+  type LucideIcon,
+} from "lucide-react";
+
+export type Role = "venditore" | "responsabile" | "operativo" | "admin";
+
+// I "ruoli" ora si chiamano GRUPPI: sono i quattro tipi di accesso al CRM,
+// con i nomi che usa l'azienda. Ogni gruppo creato in Super Admin sceglie di
+// che tipo è, e da lì arrivano i permessi speciali (prezzi, fornitori,
+// amministrazione del CRM).
+export const ROLE_LABELS: Record<Role, string> = {
+  venditore: "Venditori",
+  responsabile: "Amministrazione",
+  operativo: "Operativi",
+  admin: "Proprietà",
+};
+
+export const ROLES: Role[] = ["venditore", "responsabile", "operativo", "admin"];
+
+// Specializzazioni — COMBINABILI: un utente può averne più di una.
+// Sono un'ANAGRAFICA gestita dal capo (specializzazioni-store): qui restano
+// solo quelle di fabbrica, che servono a popolarla la prima volta e a dare
+// un'etichetta a quelle storiche.
+export type Capability = string;
+
+export const CAPABILITY_LABELS: Record<string, string> = {
+  grafica: "Grafica",
+  marketing: "Marketing",
+  sviluppo: "Sviluppo",
+  interni: "Progetti interni",
+  preventivista: "Preventivista",
+};
+
+export const CAPABILITIES: Capability[] = [
+  "grafica",
+  "marketing",
+  "sviluppo",
+  "interni",
+  "preventivista",
+];
+
+// Le aree che lavorano per i clienti (ex "progetti esterni").
+export const AREE_PRODUZIONE: Capability[] = ["grafica", "marketing", "sviluppo"];
+
+// ── AREA DI UN SERVIZIO ─────────────────────────────────────────────────
+// Stava in `avanzamento-store`, cancellato col vecchio modulo Produzione: qui
+// è a casa sua, accanto alle aree. Serve al motore preventivo→progetti per
+// mandare il lavoro alla persona giusta.
+export type AreaProd = "grafica" | "marketing" | "sviluppo";
+/** Dal nome del servizio si deduce l'area (parole chiave). */
+export function areaDiServizio(nome: string): AreaProd {
+  const s = nome.toLowerCase();
+  if (
+    /grafic|logo|biglietto|visita|brochure|volantino|flyer|brand|video|editing|foto/.test(
+      s,
+    )
+  )
+    return "grafica";
+  if (
+    /sito|web|hosting|dominio|landing|manutenzion|e-?commerce|app|server|it\b/.test(
+      s,
+    )
+  )
+    return "sviluppo";
+  // social, campagne, ads, seo, blog, newsletter, gbp, piano editoriale…
+  return "marketing";
+}
+
+export type NavItem = { href: string; label: string; icon: LucideIcon };
+
+// Menu stile vtenext (deciso col rework 10/08): Oggi e Calendario in cima,
+// poi le anagrafiche/moduli. Vendita e Sviluppi escono dal menu (le pagine
+// restano raggiungibili: i profili cliente vivono ancora sotto /vendita/[id]).
+const OGGI: NavItem = { href: "/", label: "Oggi", icon: Home };
+// Voce del calendario: non sta nel menu, la usa l'icona in alto a destra.
+export const CALENDARIO: NavItem = { href: "/calendario", label: "Calendario", icon: CalendarDays };
+const CONTATTI: NavItem = { href: "/contatti", label: "Contatti", icon: Contact };
+const AZIENDE: NavItem = { href: "/aziende", label: "Aziende", icon: Building2 };
+const PRODOTTI: NavItem = { href: "/prodotti", label: "Prodotti/Servizi", icon: Package };
+const PREVENTIVI: NavItem = { href: "/preventivi", label: "Preventivi", icon: FileText };
+// PRODUZIONE non esiste più (17/08/2026): il modulo è stato cancellato e
+// resta una voce sola, REPORT, da cui nasceranno report e statistiche.
+const REPORT: NavItem = { href: "/report", label: "Report", icon: BarChart3 };
+const ASSISTENZA: NavItem = { href: "/assistenza", label: "Comunicazioni", icon: LifeBuoy };
+// Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
+const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
+
+// Il CALENDARIO non sta più nel menu laterale: si apre dall'icona dedicata
+// in alto a destra, accanto agli alert (vedi AppShell).
+const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
+  venditore: [OGGI, CONTATTI, AZIENDE, PREVENTIVI, ASSISTENZA],
+  responsabile: [
+    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, ASSISTENZA,
+  ],
+  admin: [
+    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, ASSISTENZA,
+    SUPER_ADMIN,
+  ],
+};
+
+// La navigazione dell'operativo si COMPONE dalle sue specializzazioni.
+export function navFor(role: Role, capabilities: Capability[]): NavItem[] {
+  if (role !== "operativo") return NAV_BY_ROLE[role];
+  // L'operativo lavora dalla sveglia ⏰ e dal calendario: non ha più una voce
+  // di menù per la produzione, che non esiste.
+  const items: NavItem[] = [OGGI];
+  if (capabilities.includes("preventivista")) items.push(PRODOTTI, PREVENTIVI);
+  items.push(ASSISTENZA);
+  return items;
+}
+
+// ── SEZIONI DEL CRM ─────────────────────────────────────────────────────
+// Sono le voci che si possono accendere o spegnere per ogni GRUPPO dentro
+// Super Admin: il menu di chi entra è la somma delle sezioni dei suoi gruppi.
+export type SezioneCrm =
+  | "oggi"
+  | "calendario"
+  | "contatti"
+  | "aziende"
+  | "prodotti"
+  | "preventivi"
+  | "report"
+  | "assistenza"
+  | "super-admin";
+
+export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
+  { key: "oggi", nav: OGGI },
+  { key: "calendario", nav: CALENDARIO },
+  { key: "contatti", nav: CONTATTI },
+  { key: "aziende", nav: AZIENDE },
+  { key: "prodotti", nav: PRODOTTI },
+  { key: "preventivi", nav: PREVENTIVI },
+  { key: "report", nav: REPORT },
+  { key: "assistenza", nav: ASSISTENZA },
+  { key: "super-admin", nav: SUPER_ADMIN },
+];
+
+export const SEZIONE_LABELS: Record<SezioneCrm, string> = Object.fromEntries(
+  SEZIONI.map((s) => [s.key, s.nav.label]),
+) as Record<SezioneCrm, string>;
+
+/** Tutte le sezioni: è quello che vede chi ha il passepartout. */
+export const TUTTE_LE_SEZIONI: SezioneCrm[] = SEZIONI.map((s) => s.key);
+
+/** Le sezioni di partenza di un gruppo, in base al suo tipo di accesso. */
+export function sezioniPredefinite(livello: Role): SezioneCrm[] {
+  const base = navFor(livello, AREE_PRODUZIONE.concat("preventivista"));
+  const chiavi = SEZIONI.filter((s) =>
+    base.some((n) => n.href === s.nav.href),
+  ).map((s) => s.key);
+  // il calendario si apre dall'icona in alto: c'è per tutti
+  return chiavi.includes("calendario") ? chiavi : ["calendario", ...chiavi];
+}
+
+/**
+ * A quale sezione appartiene un indirizzo del CRM.
+ * `null` = pagina non classificata (schede cliente, stampe, utilità): non si
+ * blocca ciò che non si sa riconoscere.
+ */
+export function sezioneDaPercorso(percorso: string): SezioneCrm | null {
+  if (percorso === "/") return "oggi";
+  const s = SEZIONI.find(
+    (x) => x.nav.href !== "/" && percorso.startsWith(x.nav.href),
+  );
+  return s ? s.key : null;
+}
+
+/** Le sezioni corrispondenti a un menu già calcolato (+ il calendario, che
+ *  nel menu non c'è perché si apre dall'icona in alto). */
+export function sezioniDaNav(nav: NavItem[]): SezioneCrm[] {
+  const chiavi = SEZIONI.filter((s) =>
+    nav.some((n) => n.href === s.nav.href),
+  ).map((s) => s.key);
+  return chiavi.includes("calendario") ? chiavi : ["calendario", ...chiavi];
+}
+
+/** Il menu vero e proprio, dalle sezioni consentite (calendario escluso). */
+export function navDaSezioni(sezioni: SezioneCrm[]): NavItem[] {
+  return SEZIONI.filter(
+    (s) => s.key !== "calendario" && sezioni.includes(s.key),
+  ).map((s) => s.nav);
+}
