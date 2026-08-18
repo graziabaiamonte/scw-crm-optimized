@@ -80,6 +80,48 @@ const soloData = (v: unknown): unknown =>
 // preventivi prima dei progetti che ne nascono, i progetti prima dei piani
 // (e le cancellazioni si fanno al contrario).
 const TABELLE: Tabella[] = [
+  // ── IL TEAM (governo: lo spinge solo la Proprietà) ────────────────────
+  // La pagina «Utenti e Gruppi» è la plancia dell'admin: nome, mail,
+  // ruolo, colore e specializzazioni salvati lì arrivano QUI e finiscono
+  // nel database — quindi nel pannello Accessi e nell'aggancio del login.
+  // La PASSWORD della scheda resta locale e non viaggia mai: quella vera
+  // si imposta col reset via mail.
+  {
+    chiave: "crm-team",
+    tabella: "utenti",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["email", "email"],
+      ["ruolo", "ruolo", "operativo"],
+      ["accessoTotale", "accesso_totale", false],
+      ["colore", "colore"],
+      ["createdAt", "creato_at"],
+    ],
+    figli: [
+      {
+        tabella: "utente_specializzazioni",
+        cancellaPer: "utente_id",
+        estrai: (p) =>
+          ((p.capabilities as string[]) ?? []).map((c) => ({
+            utenteId: p.id,
+            specializzazioneId: c,
+          })),
+        colonne: [
+          ["utenteId", "utente_id"],
+          ["specializzazioneId", "specializzazione_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => {
+      const caps = (figli.utente_specializzazioni ?? [])
+        .filter((r) => r.utenteId === locale.id)
+        .map((r) => String(r.specializzazioneId));
+      return caps.length > 0 ? { ...locale, capabilities: caps } : locale;
+    },
+  },
+
   {
     chiave: "crm-contatti",
     tabella: "aziende",

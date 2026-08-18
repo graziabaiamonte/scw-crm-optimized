@@ -11,7 +11,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Le porte che restano aperte anche con gli accessi accesi.
-const APERTE = ["/login", "/registrati", "/in-attesa", "/esci"];
+const APERTE = ["/login", "/registrati", "/in-attesa", "/esci", "/reimposta-password"];
 
 export async function proxy(request: NextRequest) {
   let risposta = NextResponse.next({ request });

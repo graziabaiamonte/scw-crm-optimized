@@ -377,6 +377,30 @@ export function PannelloAccessi() {
             >
               {a.auth_id ? "login collegato" : "mai registrato"}
             </span>
+            {/* la password non si scrive mai a mano: si manda la mail di
+                reset e la persona se la sceglie (vale anche come "password
+                dimenticata") */}
+            {a.email && a.auth_id && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const { error } = await createClient().auth.resetPasswordForEmail(
+                    a.email!,
+                    { redirectTo: `${window.location.origin}/reimposta-password` },
+                  );
+                  setErrore(
+                    error
+                      ? "Mail di reset non partita: " + error.message
+                      : null,
+                  );
+                  if (!error)
+                    window.alert(`Mail di reset mandata a ${a.email}.`);
+                }}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Reset password
+              </button>
+            )}
             {a.stato === "attivo" && a.id !== profilo.id && (
               <button
                 type="button"
