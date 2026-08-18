@@ -66,6 +66,9 @@ type Tabella = {
   /** lo store salva un OGGETTO (impostazioni, progressivi), non un elenco:
    *  qui si spezza in righe {id, …} e si rimonta al contrario */
   oggetto?: boolean;
+  /** come si chiama la chiave della tabella, se non è "id"
+   *  (impostazioni→chiave, progressivi→registro) */
+  pkColonna?: string;
 };
 
 const BASE: Colonne = [["id", "id"]];
@@ -194,6 +197,7 @@ const TABELLE: Tabella[] = [
     tabella: "impostazioni",
     soloAdmin: true,
     oggetto: true,
+    pkColonna: "chiave",
     colonne: [
       ["id", "chiave"],
       ["valore", "valore"],
@@ -203,6 +207,7 @@ const TABELLE: Tabella[] = [
     chiave: "crm-progressivi",
     tabella: "progressivi",
     oggetto: true,
+    pkColonna: "registro",
     colonne: [
       ["id", "registro"],
       ["ultimo", "ultimo", 0],
@@ -1063,7 +1068,7 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     const padri = basi.map((l) => versoTabella(t.colonne, l));
     const { error } = await supabase
       .from(t.tabella)
-      .upsert(padri, { onConflict: "id" });
+      .upsert(padri, { onConflict: t.pkColonna ?? "id" });
     if (error) return fallito(`${t.tabella}: ${error.message}`);
     operazioni += padri.length;
 
@@ -1094,7 +1099,7 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     const { error } = await supabase
       .from(t.tabella)
       .delete()
-      .in("id", daCancellare);
+      .in(t.pkColonna ?? "id", daCancellare);
     if (error) return fallito(`${t.tabella}: ${error.message}`);
     operazioni += daCancellare.length;
   }
