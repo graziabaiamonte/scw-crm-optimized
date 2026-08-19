@@ -13,6 +13,8 @@ import {
   ListTodo,
   AlarmClock,
   CalendarDays,
+  CalendarRange,
+  Cake,
   ChevronDown,
   ChevronRight,
   Sun,
@@ -31,10 +33,16 @@ import {
   oreMinuti,
   titoloProgetto,
   tappaCorrente,
+  etichettaMese,
   type Lavoro,
 } from "@/lib/lavori-store";
 import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
+import {
+  usePersone,
+  giorniAllaRicorrenza,
+  TIPO_RICORRENZA_LABELS,
+} from "@/lib/persone-store";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { WidgetDashboard } from "@/components/widget-dashboard";
 
@@ -69,6 +77,14 @@ const fmtData = (q?: string) =>
     : "—";
 
 
+// quanti giorni mancano (0 = oggi, negativo = in ritardo)
+const giorniA = (iso?: string) => {
+  if (!iso) return null;
+  const s = new Date(iso);
+  s.setHours(0, 0, 0, 0);
+  return Math.round((s.getTime() - inizioOggi().getTime()) / 86400000);
+};
+
 // Una voce della giornata: cosa, quando, dove si entra cliccando.
 type VoceGiornata = {
   id: string;
@@ -80,6 +96,10 @@ type VoceGiornata = {
   href?: string;
   /** …o un'azione (aprire la sveglia sul progetto) */
   apri?: () => void;
+  /** pastiglia al posto dell'ora (le scadenze: "entro oggi", "ritardo…") */
+  pillola?: string;
+  /** pastiglia rossa: è in ritardo */
+  urgente?: boolean;
 };
 
 export default function DashboardPage() {
@@ -89,6 +109,7 @@ export default function DashboardPage() {
   const lavori = useLavori();
   const eventi = useEventi();
   const compiti = useCompiti();
+  const persone = usePersone();
   // quale riquadro è aperto sull'elenco dei dettagli
   const [aperto, setAperto] = useState<"" | "giornata" | "progetti">("");
 
@@ -97,16 +118,20 @@ export default function DashboardPage() {
   // ── LA GIORNATA DI OGGI: solo cose di OGGI, di chi è entrato ──────────
   const voci: VoceGiornata[] = [];
 
-  // gli STEP programmati per oggi a calendario (i miei; il capo tutti)
+  // gli STEP a calendario per oggi — e quelli IN RITARDO (programmati nei
+  // giorni scorsi e mai spuntati: prima sparivano dalla vista, 20/08/2026)
   lavori.forEach((l) => {
     if ((l.sezioni?.length ?? 0) === 0) return;
     stepDi(l).forEach((s) => {
-      if (s.fatto || !eOggi(s.quando)) return;
+      if (s.fatto || !s.quando || !isDue(s.quando)) return;
       const mio = s.assegnatoA === chiSei?.id;
       if (!mio && !vedeTutto) return;
+      const gg = giorniA(s.quando) ?? 0;
       voci.push({
         id: "step-" + s.id,
-        ora: s.quando,
+        ora: gg === 0 ? s.quando : undefined,
+        pillola: gg < 0 ? `ritardo ${-gg} gg` : undefined,
+        urgente: gg < 0,
         titolo: s.testo,
         sotto:
           `${l.cliente ?? "—"} · ${oreMinuti(durataStep(s))}` +
@@ -114,6 +139,34 @@ export default function DashboardPage() {
         icona: AlarmClock,
         apri: () => apriProgettoNellaSveglia(l.id),
       });
+    });
+  });
+
+  // le TAPPE DEI PIANI in scadenza oggi (o in ritardo): piano da mandare,
+  // ok del cliente da incassare — il click apre direttamente il piano
+  lavori.forEach((l) => {
+    if (!l.mese || l.giroDiAvvio) return;
+    if (progettoConcluso(l) || !finestraAperta(l)) return;
+    if (
+      !vedeTutto &&
+      !puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppi, id))
+    )
+      return;
+    const tappa = tappaCorrente(l);
+    if (!tappa?.quando) return;
+    const gg = giorniA(tappa.quando);
+    if (gg == null || gg > 0) return;
+    voci.push({
+      id: "tappa-" + l.id,
+      titolo:
+        tappa.nome === "invio"
+          ? `Piano di ${etichettaMese(l.mese)} da mandare al cliente`
+          : `Piano di ${etichettaMese(l.mese)}: ok del cliente da incassare`,
+      sotto: `${l.cliente ?? "—"} · ${l.titolo}`,
+      icona: CalendarRange,
+      href: `/piani?lavoro=${l.id}`,
+      pillola: gg === 0 ? "entro oggi" : `ritardo ${-gg} gg`,
+      urgente: gg < 0,
     });
   });
 
@@ -154,15 +207,34 @@ export default function DashboardPage() {
     });
   });
 
-  // con l'ora prima (in ordine), poi le voci senza ora
-  voci.sort((a, b) =>
-    a.ora && b.ora
-      ? a.ora.localeCompare(b.ora)
-      : a.ora
-        ? -1
-        : b.ora
-          ? 1
-          : a.titolo.localeCompare(b.titolo),
+  // le RICORRENZE che cadono OGGI (compleanni…): l'augurio al momento
+  // giusto, per i ruoli commerciali (la campana avvisa già 7 giorni prima)
+  if (role === "venditore" || vedeTutto) {
+    persone.forEach((p) => {
+      if (giorniAllaRicorrenza(p) !== 0) return;
+      voci.push({
+        id: "ric-" + p.id,
+        titolo: `${TIPO_RICORRENZA_LABELS[p.ricorrenzaTipo ?? "altro"]} di ${p.nome}`,
+        sotto: p.aziendaNome
+          ? `${p.aziendaNome} · un augurio tiene vivo il rapporto`
+          : "Un augurio tiene vivo il rapporto",
+        icona: Cake,
+        href: `/contatti?apri=${p.id}`,
+        pillola: "oggi 🎂",
+      });
+    });
+  }
+
+  // in cima i ritardi, poi le scadenze di oggi, poi le voci con l'ora
+  // (in ordine), in fondo il resto
+  const peso = (v: VoceGiornata) =>
+    v.urgente ? 0 : v.pillola ? 1 : v.ora ? 2 : 3;
+  voci.sort(
+    (a, b) =>
+      peso(a) - peso(b) ||
+      (a.ora && b.ora
+        ? a.ora.localeCompare(b.ora)
+        : a.titolo.localeCompare(b.titolo)),
   );
 
   // le vecchie «azioni sui clienti» (da chiamare/incontrare/da fare) sono
@@ -200,7 +272,7 @@ export default function DashboardPage() {
           label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
           value={totaleGiornata}
           icon={Sun}
-          nota="step a calendario, eventi e compiti di oggi"
+          nota="step (anche in ritardo), tappe dei piani, eventi, compiti e ricorrenze"
           aperto={aperto === "giornata"}
           onToggle={() =>
             setAperto(aperto === "giornata" ? "" : "giornata")
@@ -238,9 +310,16 @@ export default function DashboardPage() {
                         · {v.sotto}
                       </span>
                     </span>
-                    {v.ora && (
-                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
-                        {fmtOra(v.ora)}
+                    {(v.ora || v.pillola) && (
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+                          v.urgente
+                            ? "bg-red-100 text-red-700"
+                            : "bg-slate-100 text-slate-600",
+                        )}
+                      >
+                        {v.ora ? fmtOra(v.ora) : v.pillola}
                       </span>
                     )}
                   </>
