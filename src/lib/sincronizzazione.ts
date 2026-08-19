@@ -780,6 +780,7 @@ const TABELLE: Tabella[] = [
       ["campoSomma", "campo_somma"],
       ["colonne", "colonne", []],
       ["forme", "forme", ["tabella"]],
+      ["tipoGrafico", "tipo_grafico"],
       ["condivisoCon", "condiviso_con", []],
       ["proprietario", "proprietario"],
       ["createdAt", "creato_at"],

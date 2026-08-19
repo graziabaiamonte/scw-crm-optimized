@@ -19,6 +19,15 @@ export const FORMA_LABELS: Record<FormaReport, string> = {
   lista: "Lista",
 };
 
+// Il MODELLO del grafico (20/08/2026, richiesta dell'utente): barre
+// orizzontali di fabbrica, torta per le parti di un tutto.
+export type TipoGrafico = "barre" | "torta";
+export const TIPI_GRAFICO: TipoGrafico[] = ["barre", "torta"];
+export const TIPO_GRAFICO_LABELS: Record<TipoGrafico, string> = {
+  barre: "Barre",
+  torta: "Torta",
+};
+
 export type Report = {
   id: string;
   nome: string;
@@ -31,6 +40,8 @@ export type Report = {
   campoSomma?: string;
   colonne: string[];
   forme: FormaReport[];
+  /** come si disegna il grafico (senza indicazione: barre) */
+  tipoGrafico?: TipoGrafico;
   /** con chi è condiviso (id del team) */
   condivisoCon: string[];
   /** di chi è (id del team) */
@@ -43,11 +54,35 @@ const EMPTY: Report[] = [];
 let cache: Report[] | null = null;
 const listeners = new Set<() => void>();
 
+// I campi rinominati il 20/08/2026 (via il doppione minuti/ore): i report
+// salvati prima si aggiornano da soli, una volta, alla lettura.
+const RINOMINE: Record<string, Record<string, string>> = {
+  step_fatti: { ore: "minuti" },
+  progetti: { oreFatte: "tempoFatto" },
+};
+
+function rinomina(r: Report): Report {
+  const mappa = RINOMINE[r.fonte];
+  if (!mappa) return r;
+  const nuovo = (id: string) => mappa[id] ?? id;
+  return {
+    ...r,
+    colonne: [...new Set(r.colonne.map(nuovo))],
+    raggruppa: r.raggruppa ? nuovo(r.raggruppa) : r.raggruppa,
+    campoSomma: r.campoSomma ? nuovo(r.campoSomma) : r.campoSomma,
+    filtri: r.filtri.map((f) => ({ ...f, campo: nuovo(f.campo) })),
+  };
+}
+
 function read(): Report[] {
   if (cache) return cache;
   if (typeof window === "undefined") return EMPTY;
   try {
-    cache = JSON.parse(leggiLocale(KEY) || "[]") as Report[];
+    const grezzi = JSON.parse(leggiLocale(KEY) || "[]") as Report[];
+    cache = grezzi.map(rinomina);
+    // se la rinomina ha cambiato qualcosa, si salva (e si spinge) una volta
+    if (JSON.stringify(cache) !== JSON.stringify(grezzi))
+      salvaLocale(KEY, JSON.stringify(cache));
   } catch {
     cache = [];
   }

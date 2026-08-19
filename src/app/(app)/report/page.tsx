@@ -23,6 +23,7 @@ import {
   Check,
   LayoutDashboard,
   Sparkles,
+  FileDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -37,6 +38,8 @@ import {
   tipologieDi,
   FORME_REPORT,
   FORMA_LABELS,
+  TIPI_GRAFICO,
+  TIPO_GRAFICO_LABELS,
   type Report,
   type FormaReport,
 } from "@/lib/report-store";
@@ -662,7 +665,7 @@ function SchedaReport({
             <span className="mb-1 block text-xs font-medium text-slate-500">
               Come si vede il risultato
             </span>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {FORME_REPORT.map((f) => {
                 const attiva = bozza.forme.includes(f);
                 return (
@@ -688,6 +691,29 @@ function SchedaReport({
                   </button>
                 );
               })}
+              {/* il MODELLO del grafico: barre oppure torta */}
+              {bozza.forme.includes("grafico") && (
+                <select
+                  value={bozza.tipoGrafico ?? "barre"}
+                  onChange={(e) =>
+                    set({
+                      tipoGrafico:
+                        e.target.value === "barre"
+                          ? undefined
+                          : (e.target.value as Report["tipoGrafico"]),
+                    })
+                  }
+                  disabled={!puoModificare}
+                  aria-label="Modello del grafico"
+                  className="input max-w-[8rem] py-1 text-xs"
+                >
+                  {TIPI_GRAFICO.map((t) => (
+                    <option key={t} value={t}>
+                      {TIPO_GRAFICO_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -824,9 +850,19 @@ function SchedaReport({
               </button>
               {widgetFatto && (
                 <span className="text-xs font-medium text-emerald-700">
-                  Aggiunto: lo trovi in «Oggi».
+                  Aggiunto: lo trovi in «Dashboard».
                 </span>
               )}
+              {/* la copia da conservare o girare: si salva col dialogo di
+                  stampa (Salva come PDF), come preventivi e piani */}
+              <a
+                href={`/stampa-report?id=${report.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <FileDown className="h-3.5 w-3.5" /> Scarica PDF
+              </a>
             </div>
           )}
 
@@ -840,12 +876,7 @@ function SchedaReport({
                 <Riquadro titolo={`Grafico — ${risultato.conteggio} righe`}>
                   <GraficoReport
                     risultato={risultato}
-                    tipoValore={
-                      bozza.metrica === "somma" && bozza.campoSomma
-                        ? (fonte?.campi.find((c) => c.id === bozza.campoSomma)
-                            ?.tipo ?? "numero")
-                        : "numero"
-                    }
+                    tipoGrafico={bozza.tipoGrafico ?? "barre"}
                   />
                 </Riquadro>
               )}

@@ -29,7 +29,6 @@ import { useReport, visibiliA, type Report } from "@/lib/report-store";
 import {
   useDatiFonti,
   eseguiReport,
-  fonteDi,
   type DatiFonti,
 } from "@/lib/fonti-report";
 import {
@@ -193,13 +192,7 @@ function CardWidget({
             <GraficoReport
               risultato={risultato}
               compatto
-              tipoValore={
-                report.metrica === "somma" && report.campoSomma
-                  ? (fonteDi(report.fonte)?.campi.find(
-                      (c) => c.id === report.campoSomma,
-                    )?.tipo ?? "numero")
-                  : "numero"
-              }
+              tipoGrafico={report.tipoGrafico ?? "barre"}
             />
           )}
           {w.forma === "tabella" && (

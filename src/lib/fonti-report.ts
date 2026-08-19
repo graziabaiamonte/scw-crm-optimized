@@ -25,6 +25,7 @@ import {
   statoDi,
   STATO_LAVORO_LABELS,
   durataStep,
+  oreMinuti,
   etichettaMese,
   type Lavoro,
 } from "@/lib/lavori-store";
@@ -55,7 +56,20 @@ import {
 import type { RigaPreventivo } from "@/lib/preventivo-store";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
-export type TipoCampo = "testo" | "numero" | "euro" | "percento" | "data" | "mese";
+// "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
+// niente più doppione minuti/ore — un campo Tempo solo, che si somma).
+export type TipoCampo =
+  | "testo"
+  | "numero"
+  | "euro"
+  | "percento"
+  | "data"
+  | "mese"
+  | "durata";
+
+/** I tipi che si sommano (colonne dei totali, somme nei raggruppamenti). */
+export const sommabile = (t: TipoCampo) =>
+  t === "numero" || t === "euro" || t === "durata";
 
 export type CampoFonte = {
   id: string;
@@ -307,7 +321,7 @@ export const FONTI: FonteReport[] = [
       { id: "avanzamento", nome: "Avanzamento", tipo: "percento" },
       { id: "stepFatti", nome: "Step fatti", tipo: "numero" },
       { id: "stepTotali", nome: "Step totali", tipo: "numero" },
-      { id: "oreFatte", nome: "Ore fatte", tipo: "numero" },
+      { id: "tempoFatto", nome: "Tempo fatto", tipo: "durata" },
       { id: "oreBudget", nome: "Ore previste", tipo: "numero" },
       { id: "assegnati", nome: "Assegnato a", tipo: "testo" },
       { id: "scadenza", nome: "Consegna", tipo: "data" },
@@ -328,10 +342,7 @@ export const FONTI: FonteReport[] = [
             avanzamento: step.length > 0 ? fatti.length / step.length : 0,
             stepFatti: fatti.length,
             stepTotali: step.length,
-            oreFatte:
-              Math.round(
-                (fatti.reduce((s, x) => s + durataStep(x), 0) / 60) * 10,
-              ) / 10,
+            tempoFatto: fatti.reduce((s, x) => s + durataStep(x), 0),
             oreBudget: l.oreBudget ?? null,
             assegnati: (l.assegnatiNomi ?? []).join(", "),
             scadenza: l.scadenza ?? "",
@@ -349,8 +360,9 @@ export const FONTI: FonteReport[] = [
       { id: "cliente", nome: "Cliente", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "step", nome: "Step", tipo: "testo" },
-      { id: "minuti", nome: "Minuti", tipo: "numero" },
-      { id: "ore", nome: "Ore", tipo: "numero" },
+      // UN campo solo per il tempo (20/08/2026): dentro sono minuti, a
+      // video "X h Y min", e la somma esce già in ore e minuti
+      { id: "minuti", nome: "Tempo", tipo: "durata" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "quando", nome: "Fatto il", tipo: "data" },
     ],
@@ -362,7 +374,6 @@ export const FONTI: FonteReport[] = [
         progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
         step: s.testo,
         minuti: durataStep(s),
-        ore: Math.round((durataStep(s) / 60) * 10) / 10,
         mese: mese(s.fattoAt ?? s.quando),
         quando: s.fattoAt ?? s.quando ?? "",
       })),
@@ -748,16 +759,35 @@ export type DefinizioneReport = {
   colonne: string[];
 };
 
+/** Una fetta del raggruppamento, coi campi scelti aggregati dentro. */
+export type GruppoReport = {
+  nome: string;
+  /** il numero di «cosa contare»: guida grafico, lista e totale */
+  valore: number;
+  /** quante righe stanno nel gruppo */
+  conteggio: number;
+  /** i campi scelti, aggregati: somma (numeri/euro/tempo), media (%),
+   *  elenco dei valori distinti (testi) */
+  dettagli: Record<string, unknown>;
+};
+
 export type RisultatoReport = {
   fonte: FonteReport;
-  /** le colonne davvero mostrate (già senza i campi gated, se non li vedi) */
+  /** le colonne mostrate (senza i campi gated, se non li vedi): per le
+   *  righe piatte, oppure — raggruppando — le colonne aggregate dei gruppi */
   campi: CampoFonte[];
   /** le righe filtrate, nella forma { campoId: valore } */
   righe: Record<string, unknown>[];
-  /** i totali delle colonne numeriche (per la riga in fondo alla tabella) */
+  /** i totali delle colonne sommabili (riga in fondo alla tabella) */
   totali: Record<string, number>;
   /** se il report raggruppa: le fette, già ordinate per valore */
-  gruppi?: { nome: string; valore: number }[];
+  gruppi?: GruppoReport[];
+  /** il tipo del valore della metrica (durata ⇒ "7 h 30 min") */
+  metricaTipo: TipoCampo;
+  /** il campo della metrica «somma di …» (per non doppiarlo in tabella) */
+  metricaCampoId?: string;
+  /** l'etichetta della metrica ("Somma di Tempo", "Righe") */
+  metricaNome: string;
   /** quante righe hanno passato i filtri (anche se raggruppate) */
   conteggio: number;
 };
@@ -821,25 +851,105 @@ export function eseguiReport(
 
   const conteggio = righe.length;
 
-  // ── raggruppato: le fette ──
+  const sommaCampo =
+    def.metrica === "somma" && def.campoSomma && visibile(def.campoSomma)
+      ? def.campoSomma
+      : null;
+  const campoMetrica = sommaCampo
+    ? campiVisibili.find((c) => c.id === sommaCampo)
+    : undefined;
+  const metricaTipo: TipoCampo = campoMetrica?.tipo ?? "numero";
+  const metricaNome = campoMetrica ? `Somma di ${campoMetrica.nome}` : "Righe";
+
+  // ── raggruppato: una riga per gruppo, coi campi scelti aggregati ──
+  // (20/08/2026: prima usciva solo gruppo+valore e i campi scelti
+  // sparivano — l'utente si aspetta di vederli TUTTI, aggregati)
   if (def.raggruppa && visibile(def.raggruppa)) {
-    const somme = new Map<string, number>();
-    const sommaCampo =
-      def.metrica === "somma" && def.campoSomma && visibile(def.campoSomma)
-        ? def.campoSomma
-        : null;
+    // i campi scelti da aggregare: senza quello del raggruppamento (è il
+    // nome del gruppo) e senza doppiare la metrica
+    const campiGruppo = def.colonne
+      .filter((id) => id !== def.raggruppa && visibile(id))
+      .map((id) => campiVisibili.find((c) => c.id === id))
+      .filter((c): c is CampoFonte => !!c);
+
+    type Banco = {
+      valore: number;
+      conteggio: number;
+      somme: Record<string, number>;
+      distinti: Record<string, Set<string>>;
+    };
+    const banco = new Map<string, Banco>();
     righe.forEach((r) => {
       const chiave = String(r[def.raggruppa!] ?? "—") || "—";
-      const peso = sommaCampo ? (numero(r[sommaCampo]) ?? 0) : 1;
-      somme.set(chiave, (somme.get(chiave) ?? 0) + peso);
+      let b = banco.get(chiave);
+      if (!b) {
+        b = { valore: 0, conteggio: 0, somme: {}, distinti: {} };
+        banco.set(chiave, b);
+      }
+      b.conteggio += 1;
+      b.valore += sommaCampo ? (numero(r[sommaCampo]) ?? 0) : 1;
+      campiGruppo.forEach((c) => {
+        if (sommabile(c.tipo) || c.tipo === "percento") {
+          b!.somme[c.id] = (b!.somme[c.id] ?? 0) + (numero(r[c.id]) ?? 0);
+        } else {
+          const v = r[c.id];
+          if (v != null && String(v).trim() !== "") {
+            (b!.distinti[c.id] ??= new Set()).add(String(v));
+          }
+        }
+      });
     });
-    const gruppi = [...somme.entries()]
-      .map(([nome, valore]) => ({
-        nome,
-        valore: Math.round(valore * 100) / 100,
-      }))
+
+    const gruppi: GruppoReport[] = [...banco.entries()]
+      .map(([nome, b]) => {
+        const dettagli: Record<string, unknown> = {};
+        campiGruppo.forEach((c) => {
+          if (sommabile(c.tipo)) {
+            dettagli[c.id] = Math.round((b.somme[c.id] ?? 0) * 100) / 100;
+          } else if (c.tipo === "percento") {
+            // la media: la somma delle percentuali non direbbe niente
+            dettagli[c.id] =
+              b.conteggio > 0 ? (b.somme[c.id] ?? 0) / b.conteggio : null;
+          } else {
+            const tutti = [...(b.distinti[c.id] ?? [])];
+            dettagli[c.id] =
+              tutti.length === 0
+                ? ""
+                : tutti.length <= 3
+                  ? tutti.join(", ")
+                  : `${tutti.slice(0, 3).join(", ")} +${tutti.length - 3}`;
+          }
+        });
+        return {
+          nome,
+          valore: Math.round(b.valore * 100) / 100,
+          conteggio: b.conteggio,
+          dettagli,
+        };
+      })
       .sort((a, b) => b.valore - a.valore);
-    return { fonte, campi: campiVisibili, righe: [], totali: {}, gruppi, conteggio };
+
+    // i totali delle colonne sommabili, per la riga in fondo
+    const totali: Record<string, number> = {};
+    campiGruppo.filter((c) => sommabile(c.tipo)).forEach((c) => {
+      totali[c.id] =
+        Math.round(
+          gruppi.reduce((s, g) => s + ((g.dettagli[c.id] as number) ?? 0), 0) *
+            100,
+        ) / 100;
+    });
+
+    return {
+      fonte,
+      campi: campiGruppo,
+      righe: [],
+      totali,
+      gruppi,
+      metricaTipo,
+      metricaCampoId: sommaCampo ?? undefined,
+      metricaNome,
+      conteggio,
+    };
   }
 
   // ── piatto: le colonne scelte (o le prime 6 di fabbrica) ──
@@ -854,7 +964,7 @@ export function eseguiReport(
 
   const totali: Record<string, number> = {};
   campi
-    .filter((c) => c.tipo === "numero" || c.tipo === "euro")
+    .filter((c) => sommabile(c.tipo))
     .forEach((c) => {
       totali[c.id] =
         Math.round(
@@ -862,7 +972,16 @@ export function eseguiReport(
         ) / 100;
     });
 
-  return { fonte, campi, righe, totali, conteggio };
+  return {
+    fonte,
+    campi,
+    righe,
+    totali,
+    metricaTipo,
+    metricaCampoId: sommaCampo ?? undefined,
+    metricaNome,
+    conteggio,
+  };
 }
 
 // ── FORMATTAZIONE dei valori a video ────────────────────────────────────
@@ -895,6 +1014,10 @@ export function formattaValore(v: unknown, tipo: TipoCampo): string {
     case "mese": {
       const s = String(v);
       return /^\d{4}-\d{2}$/.test(s) ? etichettaMese(s) : s;
+    }
+    case "durata": {
+      const n = numero(v);
+      return n == null ? String(v) : oreMinuti(Math.round(n));
     }
     default:
       return String(v);

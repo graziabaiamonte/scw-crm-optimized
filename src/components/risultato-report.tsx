@@ -1,30 +1,67 @@
 "use client";
 
-// 📊 IL RISULTATO DI UN REPORT, nelle sue forme: Grafico, Tabella, Lista,
-// Totale. Componente condiviso tra la pagina Report (anteprima) e i widget
-// della dashboard. I numeri arrivano già pronti da eseguiReport: qui si
-// disegna e basta.
+// 📊 IL RISULTATO DI UN REPORT, nelle sue forme: Grafico (barre o torta),
+// Tabella, Lista, Totale. Componente condiviso tra la pagina Report
+// (anteprima), i widget della dashboard e la stampa PDF. I numeri arrivano
+// già pronti da eseguiReport: qui si disegna e basta.
+//
+// Raggruppando, la tabella mostra UNA RIGA PER GRUPPO con TUTTI i campi
+// scelti aggregati (somma per numeri/euro/tempo, media per le percentuali,
+// elenco per i testi) — richiesta dell'utente del 20/08/2026.
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   formattaValore,
+  sommabile,
   type RisultatoReport,
-  type TipoCampo,
 } from "@/lib/fonti-report";
+import type { TipoGrafico } from "@/lib/report-store";
 
 const MAX_FETTE = 12; // oltre, le fette piccole si sommano in «Altre»
+const MAX_FETTE_TORTA = 8; // una torta con troppe fette non si legge
 const RIGHE_ANTEPRIMA = 30;
 
-// ── GRAFICO: barre orizzontali, una tinta, etichette in inchiostro testo.
-// Se i valori possono essere negativi (profitto), la polarità è il colore:
-// verde sopra lo zero, rosso sotto, come da regole dataviz (diverging).
+// I colori delle fette della torta: ordine FISSO (mai riassegnati quando
+// una fetta sparisce), l'ultimo è il grigio di «Altre».
+const COLORI_TORTA = [
+  "#059669", // verde
+  "#0284c7", // azzurro
+  "#f59e0b", // ambra
+  "#8b5cf6", // viola
+  "#f43f5e", // rosa
+  "#0d9488", // verde acqua
+  "#6366f1", // indaco
+  "#ea580c", // arancio
+];
+const COLORE_ALTRE = "#94a3b8";
+
+/** Le fette, con la coda raccolta in «Altre» quando sono troppe. */
+function fette(risultato: RisultatoReport, massimo: number) {
+  const gruppi = risultato.gruppi ?? [];
+  const visibili = gruppi.slice(0, massimo);
+  const resto = gruppi.slice(massimo);
+  return resto.length > 0
+    ? [
+        ...visibili,
+        {
+          nome: `Altre (${resto.length})`,
+          valore:
+            Math.round(resto.reduce((s, g) => s + g.valore, 0) * 100) / 100,
+          conteggio: resto.reduce((s, g) => s + g.conteggio, 0),
+          dettagli: {},
+        },
+      ]
+    : visibili;
+}
+
+// ── GRAFICO ─────────────────────────────────────────────────────────────
 export function GraficoReport({
   risultato,
-  tipoValore = "numero",
+  tipoGrafico = "barre",
   compatto,
 }: {
   risultato: RisultatoReport;
-  tipoValore?: TipoCampo;
+  tipoGrafico?: TipoGrafico;
   compatto?: boolean;
 }) {
   const gruppi = risultato.gruppi;
@@ -41,27 +78,34 @@ export function GraficoReport({
         Nessuna riga passa i filtri: il grafico è vuoto.
       </p>
     );
-  const visibili = gruppi.slice(0, MAX_FETTE);
-  const resto = gruppi.slice(MAX_FETTE);
-  const fette =
-    resto.length > 0
-      ? [
-          ...visibili,
-          {
-            nome: `Altre (${resto.length})`,
-            valore:
-              Math.round(resto.reduce((s, g) => s + g.valore, 0) * 100) / 100,
-          },
-        ]
-      : visibili;
-  const massimo = Math.max(...fette.map((g) => Math.abs(g.valore)), 1);
+
+  // la torta regge solo valori positivi: coi negativi (es. profitti in
+  // perdita) si torna alle barre, che il sotto-zero lo sanno disegnare
+  const negativi = gruppi.some((g) => g.valore < 0);
+  if (tipoGrafico === "torta" && !negativi)
+    return <Torta risultato={risultato} compatto={compatto} />;
 
   return (
     <div className={cn("space-y-1", compatto ? "" : "py-1")}>
-      {fette.map((g) => (
+      {tipoGrafico === "torta" && negativi && (
+        <p className="text-[10px] text-slate-400">
+          Ci sono valori negativi: la torta non li sa disegnare, ecco le barre.
+        </p>
+      )}
+      <Barre risultato={risultato} />
+    </div>
+  );
+}
+
+function Barre({ risultato }: { risultato: RisultatoReport }) {
+  const dati = fette(risultato, MAX_FETTE);
+  const massimo = Math.max(...dati.map((g) => Math.abs(g.valore)), 1);
+  return (
+    <>
+      {dati.map((g) => (
         <div
           key={g.nome}
-          title={`${g.nome}: ${formattaValore(g.valore, tipoValore)}`}
+          title={`${g.nome}: ${formattaValore(g.valore, risultato.metricaTipo)}`}
           className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2"
         >
           <span className="truncate text-[11px] text-slate-600">{g.nome}</span>
@@ -75,42 +119,170 @@ export function GraficoReport({
             />
           </div>
           <span className="text-[11px] font-medium tabular-nums text-slate-700">
-            {formattaValore(g.valore, tipoValore)}
+            {formattaValore(g.valore, risultato.metricaTipo)}
           </span>
         </div>
       ))}
+    </>
+  );
+}
+
+// La TORTA (ciambella): cerchi SVG con tratteggio proporzionale — niente
+// librerie. Accanto, la legenda con nome, valore e percentuale.
+function Torta({
+  risultato,
+  compatto,
+}: {
+  risultato: RisultatoReport;
+  compatto?: boolean;
+}) {
+  const dati = fette(risultato, MAX_FETTE_TORTA);
+  const totale = dati.reduce((s, g) => s + g.valore, 0);
+  if (totale <= 0)
+    return (
+      <p className="px-1 py-2 text-xs text-slate-400">
+        Tutti i valori sono a zero: niente torta da affettare.
+      </p>
+    );
+  const colore = (i: number, nome: string) =>
+    nome.startsWith("Altre (")
+      ? COLORE_ALTRE
+      : COLORI_TORTA[i % COLORI_TORTA.length];
+
+  // r = 100/(2π): la circonferenza vale 100, le fette si misurano in %
+  let cumulata = 0;
+  const fetteSvg = dati.map((g, i) => {
+    const pct = (g.valore / totale) * 100;
+    const svg = (
+      <circle
+        key={g.nome}
+        r="15.9155"
+        cx="21"
+        cy="21"
+        fill="none"
+        stroke={colore(i, g.nome)}
+        strokeWidth="8"
+        strokeDasharray={`${pct} ${100 - pct}`}
+        strokeDashoffset={25 - cumulata}
+      >
+        <title>{`${g.nome}: ${formattaValore(g.valore, risultato.metricaTipo)} (${pct.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%)`}</title>
+      </circle>
+    );
+    cumulata += pct;
+    return svg;
+  });
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 py-1">
+      <svg
+        viewBox="0 0 42 42"
+        role="img"
+        aria-label="Grafico a torta"
+        className={cn("shrink-0", compatto ? "h-24 w-24" : "h-32 w-32")}
+      >
+        {fetteSvg}
+      </svg>
+      <ul className="min-w-0 flex-1 space-y-0.5">
+        {dati.map((g, i) => {
+          const pct = (g.valore / totale) * 100;
+          return (
+            <li key={g.nome} className="flex items-center gap-1.5">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                style={{ backgroundColor: colore(i, g.nome) }}
+              />
+              <span className="min-w-0 flex-1 truncate text-[11px] text-slate-600">
+                {g.nome}
+              </span>
+              <span className="shrink-0 text-[11px] font-medium tabular-nums text-slate-700">
+                {formattaValore(g.valore, risultato.metricaTipo)}
+              </span>
+              <span className="w-11 shrink-0 text-right text-[10px] tabular-nums text-slate-400">
+                {pct.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
 
-// ── TABELLA: colonne scelte, riga dei totali in fondo ───────────────────
+// ── TABELLA ─────────────────────────────────────────────────────────────
+const aDestra = (tipo: string) =>
+  tipo === "numero" || tipo === "euro" || tipo === "percento" || tipo === "durata";
+
 export function TabellaReport({
   risultato,
   compatta,
+  completa,
 }: {
   risultato: RisultatoReport;
   compatta?: boolean;
+  /** per la stampa: tutte le righe, senza pulsanti */
+  completa?: boolean;
 }) {
   const [tutte, setTutte] = useState(false);
   const { campi, righe, totali, gruppi } = risultato;
 
-  // Raggruppato: la tabella sono le fette (gruppo | valore).
+  // ── Raggruppato: UNA riga per gruppo, coi campi scelti aggregati ──
   if (gruppi) {
+    // la colonna della metrica si aggiunge solo se non è già tra i campi
+    const metricaAParte =
+      !!risultato.metricaCampoId &&
+      !campi.some((c) => c.id === risultato.metricaCampoId);
+    const totaleValore =
+      Math.round(gruppi.reduce((s, g) => s + g.valore, 0) * 100) / 100;
     return (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-400">
               <th className="px-1.5 py-1 font-medium">Gruppo</th>
-              <th className="px-1.5 py-1 text-right font-medium">Valore</th>
+              {campi.map((c) => (
+                <th
+                  key={c.id}
+                  className={cn(
+                    "px-1.5 py-1 font-medium",
+                    aDestra(c.tipo) && "text-right",
+                  )}
+                >
+                  {c.nome}
+                </th>
+              ))}
+              {metricaAParte && (
+                <th className="px-1.5 py-1 text-right font-medium">
+                  {risultato.metricaNome}
+                </th>
+              )}
+              <th className="px-1.5 py-1 text-right font-medium">Righe</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {gruppi.map((g) => (
               <tr key={g.nome}>
-                <td className="px-1.5 py-1 text-slate-700">{g.nome}</td>
-                <td className="px-1.5 py-1 text-right tabular-nums text-slate-700">
-                  {g.valore.toLocaleString("it-IT")}
+                <td className="max-w-[14rem] truncate px-1.5 py-1 font-medium text-slate-800">
+                  {g.nome}
+                </td>
+                {campi.map((c) => (
+                  <td
+                    key={c.id}
+                    className={cn(
+                      "max-w-[14rem] truncate px-1.5 py-1 text-slate-700",
+                      aDestra(c.tipo) && "text-right tabular-nums",
+                    )}
+                    title={String(g.dettagli[c.id] ?? "")}
+                  >
+                    {formattaValore(g.dettagli[c.id], c.tipo)}
+                  </td>
+                ))}
+                {metricaAParte && (
+                  <td className="px-1.5 py-1 text-right tabular-nums text-slate-700">
+                    {formattaValore(g.valore, risultato.metricaTipo)}
+                  </td>
+                )}
+                <td className="px-1.5 py-1 text-right tabular-nums text-slate-500">
+                  {g.conteggio.toLocaleString("it-IT")}
                 </td>
               </tr>
             ))}
@@ -118,10 +290,24 @@ export function TabellaReport({
           <tfoot>
             <tr className="border-t border-slate-200 font-semibold text-slate-800">
               <td className="px-1.5 py-1">Totale</td>
+              {campi.map((c) => (
+                <td
+                  key={c.id}
+                  className={cn(
+                    "px-1.5 py-1",
+                    aDestra(c.tipo) && "text-right tabular-nums",
+                  )}
+                >
+                  {c.id in totali ? formattaValore(totali[c.id], c.tipo) : ""}
+                </td>
+              ))}
+              {metricaAParte && (
+                <td className="px-1.5 py-1 text-right tabular-nums">
+                  {formattaValore(totaleValore, risultato.metricaTipo)}
+                </td>
+              )}
               <td className="px-1.5 py-1 text-right tabular-nums">
-                {gruppi
-                  .reduce((s, g) => s + g.valore, 0)
-                  .toLocaleString("it-IT")}
+                {risultato.conteggio.toLocaleString("it-IT")}
               </td>
             </tr>
           </tfoot>
@@ -130,9 +316,14 @@ export function TabellaReport({
     );
   }
 
-  const daMostrare =
-    tutte || compatta ? righe : righe.slice(0, RIGHE_ANTEPRIMA);
-  const compresse = compatta ? righe.slice(0, 8) : daMostrare;
+  // ── Piatto: le righe una per una ──
+  const daMostrare = completa
+    ? righe
+    : compatta
+      ? righe.slice(0, 8)
+      : tutte
+        ? righe
+        : righe.slice(0, RIGHE_ANTEPRIMA);
 
   return (
     <div className="overflow-x-auto">
@@ -144,8 +335,7 @@ export function TabellaReport({
                 key={c.id}
                 className={cn(
                   "px-1.5 py-1 font-medium",
-                  (c.tipo === "numero" || c.tipo === "euro" || c.tipo === "percento") &&
-                    "text-right",
+                  aDestra(c.tipo) && "text-right",
                 )}
               >
                 {c.nome}
@@ -154,15 +344,14 @@ export function TabellaReport({
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {compresse.map((r, i) => (
+          {daMostrare.map((r, i) => (
             <tr key={String(r.id ?? i)}>
               {campi.map((c) => (
                 <td
                   key={c.id}
                   className={cn(
                     "max-w-[16rem] truncate px-1.5 py-1 text-slate-700",
-                    (c.tipo === "numero" || c.tipo === "euro" || c.tipo === "percento") &&
-                      "text-right tabular-nums",
+                    aDestra(c.tipo) && "text-right tabular-nums",
                   )}
                   title={String(r[c.id] ?? "")}
                 >
@@ -171,7 +360,7 @@ export function TabellaReport({
               ))}
             </tr>
           ))}
-          {compresse.length === 0 && (
+          {daMostrare.length === 0 && (
             <tr>
               <td
                 colSpan={campi.length}
@@ -182,7 +371,7 @@ export function TabellaReport({
             </tr>
           )}
         </tbody>
-        {Object.keys(totali).length > 0 && compresse.length > 0 && (
+        {Object.keys(totali).length > 0 && daMostrare.length > 0 && (
           <tfoot>
             <tr className="border-t border-slate-200 font-semibold text-slate-800">
               {campi.map((c, i) => (
@@ -190,8 +379,7 @@ export function TabellaReport({
                   key={c.id}
                   className={cn(
                     "px-1.5 py-1",
-                    (c.tipo === "numero" || c.tipo === "euro") &&
-                      "text-right tabular-nums",
+                    sommabile(c.tipo) && "text-right tabular-nums",
                   )}
                 >
                   {c.id in totali
@@ -205,7 +393,7 @@ export function TabellaReport({
           </tfoot>
         )}
       </table>
-      {!compatta && righe.length > RIGHE_ANTEPRIMA && (
+      {!compatta && !completa && righe.length > RIGHE_ANTEPRIMA && (
         <button
           type="button"
           onClick={() => setTutte(!tutte)}
@@ -243,7 +431,7 @@ export function ListaReport({
               {g.nome}
             </span>
             <span className="text-xs font-semibold tabular-nums text-slate-800">
-              {g.valore.toLocaleString("it-IT")}
+              {formattaValore(g.valore, risultato.metricaTipo)}
             </span>
           </li>
         ))}
@@ -287,31 +475,35 @@ export function ListaReport({
 // ── TOTALE: il numerone dei widget ──────────────────────────────────────
 export function TotaleReport({ risultato }: { risultato: RisultatoReport }) {
   // raggruppato → somma delle fette; piatto → il primo totale, o il conteggio
-  let valore: number;
-  let tipo: TipoCampo = "numero";
-  let sotto: string;
   if (risultato.gruppi) {
-    valore =
+    const valore =
       Math.round(risultato.gruppi.reduce((s, g) => s + g.valore, 0) * 100) /
       100;
-    sotto = `${risultato.gruppi.length} gruppi · ${risultato.conteggio} righe`;
-  } else {
-    const primoTotale = risultato.campi.find((c) => c.id in risultato.totali);
-    if (primoTotale) {
-      valore = risultato.totali[primoTotale.id];
-      tipo = primoTotale.tipo;
-      sotto = `${primoTotale.nome} · ${risultato.conteggio} righe`;
-    } else {
-      valore = risultato.conteggio;
-      sotto = "righe trovate";
-    }
+    return (
+      <div className="py-1">
+        <span className="block text-2xl font-semibold tabular-nums text-slate-900">
+          {formattaValore(valore, risultato.metricaTipo)}
+        </span>
+        <span className="block text-[11px] text-slate-400">
+          {risultato.metricaNome} · {risultato.gruppi.length} gruppi ·{" "}
+          {risultato.conteggio} righe
+        </span>
+      </div>
+    );
   }
+  const primoTotale = risultato.campi.find((c) => c.id in risultato.totali);
   return (
     <div className="py-1">
       <span className="block text-2xl font-semibold tabular-nums text-slate-900">
-        {formattaValore(valore, tipo)}
+        {primoTotale
+          ? formattaValore(risultato.totali[primoTotale.id], primoTotale.tipo)
+          : risultato.conteggio.toLocaleString("it-IT")}
       </span>
-      <span className="block text-[11px] text-slate-400">{sotto}</span>
+      <span className="block text-[11px] text-slate-400">
+        {primoTotale
+          ? `${primoTotale.nome} · ${risultato.conteggio} righe`
+          : "righe trovate"}
+      </span>
     </div>
   );
 }
