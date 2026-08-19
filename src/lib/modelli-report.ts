@@ -82,9 +82,9 @@ export const MODELLI_REPORT: ModelloReport[] = [
     forme: ["tabella", "lista"],
   },
   {
-    nome: "Newsletter dei clienti",
+    nome: "Progetti newsletter delle aziende",
     descrizione:
-      "Il servizio mail marketing VENDUTO ai clienti (l'Email Marketing Recap): i giri del mese col loro stato. Non c'entra con le newsletter di Scalaweb ai propri contatti.",
+      "Il servizio mail marketing venduto alle aziende (l'Email Marketing Recap): i giri del mese col loro stato. Non c'entra con le newsletter di Scalaweb ai propri contatti.",
     tipologia: "Marketing",
     fonte: "progetti",
     filtri: [{ campo: "servizio", operatore: "contiene", valore: "MMK" }],
