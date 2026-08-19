@@ -246,6 +246,8 @@ const TABELLE: Tabella[] = [
       ["custom", "custom", false],
       ["gruppoId", "gruppo_id"],
       ["ricorrenteMensile", "ricorrente_mensile", false],
+      ["campagna", "campagna", false],
+      ["piattaforma", "piattaforma"],
       ["giorniPreparazione", "giorni_preparazione"],
       ["giorniOkCliente", "giorni_ok_cliente"],
       ["sottoTask", "sotto_task", []],
@@ -373,6 +375,20 @@ const TABELLE: Tabella[] = [
       ["giorniOkCliente", "giorni_ok_cliente"],
       ["membroDiId", "membro_di_id"],
       ["assegnatiA", "assegnati_a", []],
+      // 19/08/2026: monte ore mensile + dati di fatturazione
+      ["oreMese", "ore_mese"],
+      ["partitaIva", "partita_iva"],
+      ["codiceFiscale", "codice_fiscale"],
+      ["codiceSdi", "codice_sdi"],
+      ["pecFatturazione", "pec_fatturazione"],
+      ["sedeVia", "sede_via"],
+      ["sedeCap", "sede_cap"],
+      ["sedeCitta", "sede_citta"],
+      ["sedeProvincia", "sede_provincia"],
+      ["sedeNazione", "sede_nazione"],
+      ["iban", "iban"],
+      ["condizioniPagamento", "condizioni_pagamento"],
+      ["ivaDefault", "iva_default"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],
@@ -389,6 +405,9 @@ const TABELLE: Tabella[] = [
       ["telefono", "telefono"],
       ["email", "email"],
       ["note", "note"],
+      // 19/08/2026: la ricorrenza commerciale (compleanno…)
+      ["ricorrenzaData", "ricorrenza_data"],
+      ["ricorrenzaTipo", "ricorrenza_tipo"],
       ["assegnatoA", "assegnato_a"],
       ...FIRMA,
     ],
@@ -458,6 +477,7 @@ const TABELLE: Tabella[] = [
       ["lettoDa", "letto_da", []],
       ["gruppoNome", "gruppo_nome"],
       ["href", "href"],
+      ["chiave", "chiave"],
       ["createdAt", "creato_at"],
     ],
   },
@@ -579,6 +599,8 @@ const TABELLE: Tabella[] = [
       ["scadenzaInvio", "scadenza_invio"],
       ["scadenzaOk", "scadenza_ok"],
       ["scadenzaPiano", "scadenza_piano"],
+      // 19/08/2026: i numeri della campagna del mese (oggetto jsonb intero)
+      ["campagna", "campagna"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],
@@ -664,6 +686,7 @@ const TABELLE: Tabella[] = [
       ["servizioNome", "servizio_nome"],
       ["mese", "mese"],
       ["stato", "stato", "bozza"],
+      ["obiettivo", "obiettivo"],
       ["noteCliente", "note_cliente"],
       ["scadenzaInvio", "scadenza_invio"],
       ["scadenzaOk", "scadenza_ok"],
@@ -718,6 +741,62 @@ const TABELLE: Tabella[] = [
         .sort((a, b) => Number(a.ordine ?? 0) - Number(b.ordine ?? 0))
         .map(({ pianoId: _p, ordine: _o, ...resto }) => resto),
     }),
+  },
+
+  // ── COSTI ESTERNI (19/08/2026: dopo aziende e progetti, che cita) ─────
+  // Fatture fornitori, varie e budget campagne attribuiti a un'azienda: le
+  // regole del database li fanno vedere e scrivere SOLO a Proprietà e
+  // Amministrazione — per gli altri la tabella semplicemente non risponde.
+  {
+    chiave: "crm-costi",
+    tabella: "costi",
+    colonne: [
+      ...BASE,
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["data", "data"],
+      ["importo", "importo", 0],
+      ["descrizione", "descrizione"],
+      ["tipo", "tipo", "varie"],
+      ["progettoId", "progetto_id"],
+      ...FIRMA,
+    ],
+  },
+
+  // ── REPORT E WIDGET (19/08/2026: le definizioni salvate) ──────────────
+  // Le regole del database decidono chi vede cosa: i propri, i condivisi,
+  // l'amministratore tutti. Il widget cita il report (cascata sul delete).
+  {
+    chiave: "crm-report",
+    tabella: "report",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["tipologia", "tipologia"],
+      ["fonte", "fonte"],
+      ["filtri", "filtri", []],
+      ["raggruppa", "raggruppa"],
+      ["metrica", "metrica"],
+      ["campoSomma", "campo_somma"],
+      ["colonne", "colonne", []],
+      ["forme", "forme", ["tabella"]],
+      ["condivisoCon", "condiviso_con", []],
+      ["proprietario", "proprietario"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
+    chiave: "crm-widget",
+    tabella: "widget",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["reportId", "report_id"],
+      ["forma", "forma", "tabella"],
+      ["ordine", "ordine", 0],
+      ["proprietario", "proprietario"],
+      ["createdAt", "creato_at"],
+    ],
   },
 
   // ── CONTRATTI (dopo i preventivi, che citano) ─────────────────────────

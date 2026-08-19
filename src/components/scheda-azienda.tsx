@@ -34,6 +34,35 @@ const fmtData = (q: string) =>
     year: "numeric",
   });
 
+// Un campo del blocco fatturazione: etichetta piccola sopra, valore sotto.
+function CampoFatt({
+  etichetta,
+  valore,
+  onChange,
+  placeholder,
+  classe,
+}: {
+  etichetta: string;
+  valore?: string;
+  onChange: (v: string | undefined) => void;
+  placeholder?: string;
+  classe?: string;
+}) {
+  return (
+    <label className={`block ${classe ?? ""}`}>
+      <span className="mb-1 block text-[11px] font-medium text-slate-500">
+        {etichetta}
+      </span>
+      <input
+        value={valore ?? ""}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        placeholder={placeholder}
+        className="input"
+      />
+    </label>
+  );
+}
+
 // ── Scheda dell'azienda: tutti i campi, modificabili ────────────────────
 export function SchedaAzienda({
   contatto: salvato,
@@ -227,14 +256,37 @@ export function SchedaAzienda({
             giorni e per quelli che ne vogliono due settimane. */}
         <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
           <span className="block text-xs font-medium text-slate-600">
-            Piani mensili — tempi di questo cliente
+            Lavoro mensile — ore pattuite e tempi dei piani
           </span>
           <span className="mb-2 block text-[11px] text-slate-400">
-            Solo per i servizi che si ripetono ogni mese. Lasciandoli vuoti
-            valgono i tempi scritti sul prodotto/servizio (di fabbrica: piano
-            entro il 15, poi 5 giorni al cliente).
+            Le ore/mese concordate col cliente servono ai report (residuo =
+            pattuite meno fatte). I tempi valgono solo per i servizi che si
+            ripetono ogni mese: vuoti, comandano quelli del prodotto/servizio
+            (di fabbrica: piano entro il 15, poi 5 giorni al cliente).
           </span>
           <div className="flex flex-wrap gap-3">
+            {/* Il monte ore pattuito: serve al Residuo dei report (ore
+                pattuite meno ore fatte nel mese). */}
+            <label className="block">
+              <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                Ore/mese pattuite
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                inputMode="decimal"
+                placeholder="es. 23"
+                value={c.oreMese ?? ""}
+                onChange={(e) =>
+                  set({
+                    oreMese:
+                      e.target.value === "" ? undefined : Number(e.target.value),
+                  })
+                }
+                className="input max-w-[9rem]"
+              />
+            </label>
             <label className="block">
               <span className="mb-1 block text-[11px] font-medium text-slate-500">
                 Piano al cliente entro il giorno
@@ -281,6 +333,33 @@ export function SchedaAzienda({
                 className="input max-w-[9rem]"
               />
             </label>
+          </div>
+        </div>
+
+        {/* DATI DI FATTURAZIONE (19/08/2026): i campi contabili che
+            serviranno quando si faranno le fatture. Stanno sull'azienda
+            perché la fattura si intesta a lei. */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
+          <span className="block text-xs font-medium text-slate-600">
+            Dati di fatturazione
+          </span>
+          <span className="mb-2 block text-[11px] text-slate-400">
+            Compilali quando li hai: serviranno per intestare fatture e
+            pagamenti senza andarli a ripescare.
+          </span>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <CampoFatt etichetta="Partita IVA" valore={c.partitaIva} onChange={(v) => set({ partitaIva: v })} placeholder="IT01234567890" />
+            <CampoFatt etichetta="Codice fiscale (se diverso)" valore={c.codiceFiscale} onChange={(v) => set({ codiceFiscale: v })} />
+            <CampoFatt etichetta="Codice SDI" valore={c.codiceSdi} onChange={(v) => set({ codiceSdi: v })} placeholder="7 caratteri" />
+            <CampoFatt etichetta="PEC fatturazione" valore={c.pecFatturazione} onChange={(v) => set({ pecFatturazione: v })} placeholder="azienda@pec.it" />
+            <CampoFatt classe="sm:col-span-2" etichetta="Sede legale — via e civico" valore={c.sedeVia} onChange={(v) => set({ sedeVia: v })} placeholder="se diversa dall'indirizzo operativo" />
+            <CampoFatt etichetta="CAP" valore={c.sedeCap} onChange={(v) => set({ sedeCap: v })} />
+            <CampoFatt etichetta="Città" valore={c.sedeCitta} onChange={(v) => set({ sedeCitta: v })} />
+            <CampoFatt etichetta="Provincia" valore={c.sedeProvincia} onChange={(v) => set({ sedeProvincia: v })} placeholder="es. AL" />
+            <CampoFatt etichetta="Nazione" valore={c.sedeNazione} onChange={(v) => set({ sedeNazione: v })} placeholder="Italia" />
+            <CampoFatt classe="sm:col-span-2" etichetta="IBAN" valore={c.iban} onChange={(v) => set({ iban: v })} placeholder="per SDD o rimborsi" />
+            <CampoFatt etichetta="Condizioni di pagamento" valore={c.condizioniPagamento} onChange={(v) => set({ condizioniPagamento: v })} placeholder="es. bonifico 30gg df" />
+            <CampoFatt etichetta="IVA / regime" valore={c.ivaDefault} onChange={(v) => set({ ivaDefault: v })} placeholder="es. 22, esente art. 10" />
           </div>
         </div>
 

@@ -83,7 +83,10 @@ export type NavItem = { href: string; label: string; icon: LucideIcon };
 // Menu stile vtenext (deciso col rework 10/08): Oggi e Calendario in cima,
 // poi le anagrafiche/moduli. Vendita e Sviluppi escono dal menu (le pagine
 // restano raggiungibili: i profili cliente vivono ancora sotto /vendita/[id]).
-const OGGI: NavItem = { href: "/", label: "Oggi", icon: Home };
+// Rinominata da «Oggi» a «Dashboard» il 19/08/2026 (coi widget dei report
+// ha più senso così). La CHIAVE resta `oggi`: ci sono agganciati i permessi
+// dei gruppi e la tabella gruppo_sezioni del database.
+const OGGI: NavItem = { href: "/", label: "Dashboard", icon: Home };
 // Voce del calendario: non sta nel menu, la usa l'icona in alto a destra.
 export const CALENDARIO: NavItem = { href: "/calendario", label: "Calendario", icon: CalendarDays };
 const CONTATTI: NavItem = { href: "/contatti", label: "Contatti", icon: Contact };

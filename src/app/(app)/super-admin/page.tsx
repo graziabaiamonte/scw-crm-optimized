@@ -74,6 +74,7 @@ const TABS: Tab[] = [
   { key: "accessi", label: "Accessi" },
   { key: "utenti", label: "Utenti e Gruppi" },
   { key: "sconti", label: "Sconti" },
+  { key: "parametri", label: "Parametri" },
   { key: "documenti", label: "Documenti" },
   { key: "contratti", label: "Contratti" },
   { key: "microsoft", label: "Microsoft" },
@@ -125,10 +126,140 @@ export default function SuperAdminPage() {
       {tab === "accessi" && <PannelloAccessi />}
       {tab === "utenti" && <PannelloUtenti />}
       {tab === "sconti" && <PannelloSconti />}
+      {tab === "parametri" && <PannelloParametri />}
       {tab === "documenti" && <PannelloDocumenti />}
       {tab === "contratti" && <PannelloContratti />}
       {tab === "microsoft" && <PannelloMicrosoft />}
     </div>
+  );
+}
+
+// ── PARAMETRI ───────────────────────────────────────────────────────────
+// I numeri di riferimento dell'azienda, regolabili senza toccare il codice:
+// il costo orario del Rendiconto (ore × costo) e le soglie che accendono i
+// semafori nella diagnosi delle campagne. Arrivano dagli Excel del 19/08.
+function PannelloParametri() {
+  const imp = useImpostazioni();
+
+  // campo numerico che salva quando esci (virgola accettata)
+  const Num = ({
+    etichetta,
+    nota,
+    chiave,
+    fabbrica,
+    percento,
+  }: {
+    etichetta: string;
+    nota: string;
+    chiave:
+      | "costoOrarioMedio"
+      | "costiFissiOrari"
+      | "ctrMinimo"
+      | "convRateMinimo"
+      | "tolleranzaCpl"
+      | "cpmSoglia";
+    fabbrica: number;
+    /** vero = il valore si mostra e si scrive in % (0,01 ⇢ "1") */
+    percento?: boolean;
+  }) => {
+    const salvato = imp[chiave];
+    const mostrato =
+      salvato == null
+        ? ""
+        : String(percento ? salvato * 100 : salvato).replace(".", ",");
+    return (
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          {etichetta}
+        </span>
+        <input
+          defaultValue={mostrato}
+          inputMode="decimal"
+          placeholder={String(percento ? fabbrica * 100 : fabbrica).replace(
+            ".",
+            ",",
+          )}
+          onBlur={(e) => {
+            const raw = e.target.value.trim().replace(",", ".");
+            if (raw === "") {
+              setImpostazione(chiave, undefined);
+              return;
+            }
+            const n = Number(raw);
+            if (!Number.isFinite(n)) return;
+            setImpostazione(chiave, percento ? n / 100 : n);
+          }}
+          className="input max-w-[9rem] tabular-nums"
+        />
+        <span className="mt-1 block text-[11px] text-slate-400">{nota}</span>
+      </label>
+    );
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-semibold text-slate-800">
+          Parametri economici (Rendiconto clienti)
+        </h2>
+        <p className="text-xs text-slate-500">
+          Il costo di un&apos;ora di lavoro: ore fatte × (personale + fissi) è
+          la voce più grossa dei costi per cliente. Vuoto = valore di fabbrica.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Num
+            etichetta="Costo orario medio personale (€)"
+            nota="Il «30» del Rendiconto."
+            chiave="costoOrarioMedio"
+            fabbrica={30}
+          />
+          <Num
+            etichetta="Costi fissi orari (€)"
+            nota="Il «5» spalmato su ogni ora."
+            chiave="costiFissiOrari"
+            fabbrica={5}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-semibold text-slate-800">
+          Soglie campagne (semafori della diagnosi)
+        </h2>
+        <p className="text-xs text-slate-500">
+          Regolano quando una campagna diventa gialla o rossa nel riquadro
+          «Dati campagna» e nei report KPI. Vuoto = valore di fabbrica.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Num
+            etichetta="CTR minimo accettabile (%)"
+            nota="Sotto, la creatività è debole (fabbrica: 1%)."
+            chiave="ctrMinimo"
+            fabbrica={0.01}
+            percento
+          />
+          <Num
+            etichetta="Conversion rate minimo (%)"
+            nota="Quota di click che devono convertire (fabbrica: 5%)."
+            chiave="convRateMinimo"
+            fabbrica={0.05}
+            percento
+          />
+          <Num
+            etichetta="Tolleranza sul costo/risultato"
+            nota="Allarme quando il CPL supera il target × questo numero (fabbrica: 1,3)."
+            chiave="tolleranzaCpl"
+            fabbrica={1.3}
+          />
+          <Num
+            etichetta="CPM soglia «pubblico caro» (€)"
+            nota="Sopra, farsi vedere costa troppo (fabbrica: 25 €)."
+            chiave="cpmSoglia"
+            fabbrica={25}
+          />
+        </div>
+      </div>
+    </section>
   );
 }
 

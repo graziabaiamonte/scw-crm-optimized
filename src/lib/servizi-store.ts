@@ -76,10 +76,33 @@ export type Servizio = {
    */
   giorniPreparazione?: number;
   giorniOkCliente?: number;
+  /**
+   * CAMPAGNA PUBBLICITARIA. Interruttore VERO sulla scheda — mai dedotto da
+   * nome o descrizione, stessa regola delle figure: se acceso, i progetti e
+   * i giri nati da questo servizio portano il riquadro «Dati campagna»
+   * (obiettivo, periodo, budget, risultati) e finiscono nei report KPI.
+   */
+  campagna?: boolean;
+  /** Piattaforma della campagna (Meta, Google, LinkedIn, TikTok…). */
+  piattaforma?: string;
   // Chi ha creato il servizio a mano: firmato dallo store, serve ai report
   creatoDaId?: string;
   creatoDaNome?: string;
 };
+
+// ── CAMPAGNE PUBBLICITARIE ──────────────────────────────────────────────
+export const PIATTAFORME_CAMPAGNA = [
+  "Meta",
+  "Google",
+  "LinkedIn",
+  "TikTok",
+  "Altro",
+] as const;
+
+/** Questo servizio è una campagna? Solo l'interruttore, nessun indovinello. */
+export function eCampagna(s: Servizio): boolean {
+  return s.campagna === true;
+}
 
 // ── TIPO DI CONTRATTO ───────────────────────────────────────────────────
 // Due soli casi: chi si paga a rate tutti i mesi e chi si paga una volta.
@@ -641,6 +664,32 @@ function figureDiFabbrica(codice: string): Capability[] | undefined {
   return FIGURE_DEFAULT.find((f) => f.match.test(codice))?.figure;
 }
 
+// ── CAMPAGNE DI FABBRICA ────────────────────────────────────────────────
+// Stessa filosofia delle figure (19/08/2026): la spunta «È una campagna» è
+// un DATO sulla scheda; questa tabella accende una volta sola i servizi del
+// catalogo che sono chiaramente campagne, poi comanda solo il campo (se il
+// capo la spegne, spenta resta: si riempie solo dove non è mai stato deciso).
+const CAMPAGNE_DEFAULT: { match: RegExp; piattaforma: string }[] = [
+  { match: /^SWCGS/, piattaforma: "Google" },
+  { match: /^SWCPLS/, piattaforma: "LinkedIn" },
+  { match: /^SWCPMS/, piattaforma: "Meta" },
+];
+
+/** Accende «È una campagna» dove non è mai stato deciso. True se ha cambiato. */
+function compilaCampagne(elenco: Servizio[]): boolean {
+  let cambiato = false;
+  for (const s of elenco) {
+    if (s.campagna !== undefined) continue; // deciso a mano: non si tocca
+    const fabbrica = CAMPAGNE_DEFAULT.find((c) => c.match.test(s.codice));
+    if (fabbrica) {
+      s.campagna = true;
+      if (!s.piattaforma) s.piattaforma = fabbrica.piattaforma;
+      cambiato = true;
+    }
+  }
+  return cambiato;
+}
+
 /**
  * Riempie «Chi lo lavora» dove è ancora vuoto. Torna true se ha cambiato
  * qualcosa (e allora va risalvato).
@@ -665,11 +714,14 @@ function read(): Servizio[] {
     const raw = leggiLocale(KEY);
     if (raw) {
       cache = JSON.parse(raw) as Servizio[];
-      // le schede vuote si riempiono con le figure di fabbrica, una volta
-      if (compilaFigure(cache)) salvaLocale(KEY, JSON.stringify(cache));
+      // le schede vuote si riempiono coi valori di fabbrica, una volta
+      const daFigure = compilaFigure(cache);
+      const daCampagne = compilaCampagne(cache);
+      if (daFigure || daCampagne) salvaLocale(KEY, JSON.stringify(cache));
     } else {
       cache = seed();
       compilaFigure(cache);
+      compilaCampagne(cache);
       salvaLocale(KEY, JSON.stringify(cache));
     }
   } catch {

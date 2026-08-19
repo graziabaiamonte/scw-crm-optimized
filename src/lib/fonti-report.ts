@@ -1,0 +1,902 @@
+"use client";
+
+// 📊 LE FONTI DEI REPORT + IL MOTORE CHE LI ESEGUE.
+//
+// Una FONTE è un contenitore del CRM visto come tabella piatta: ogni riga
+// un record, ogni campo un valore semplice (testo, numero, euro, data…).
+// Il report sceglie una fonte, la filtra, eventualmente la raggruppa, e
+// decide quali campi vedere. Il MOTORE (`eseguiReport`) fa i conti: non
+// c'è NIENTE di salvato — i numeri escono sempre dai dati vivi degli store.
+//
+// I campi coi SOLDI dell'azienda sono marcati `gated`: chi non è
+// Proprietà/Amministrazione non li vede (stessa regola dei prezzi a video).
+import { useContatti, type Contatto } from "@/lib/contatti-store";
+import { usePersone, type PersonaContatto, TIPO_RICORRENZA_LABELS } from "@/lib/persone-store";
+import { useTutteInterazioni, TIPO_INTERAZIONE_LABELS, type Interazione } from "@/lib/interazioni-store";
+import {
+  useArchivioPreventivi,
+  statoPreventivo,
+  STATO_PREV_LABELS,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
+import {
+  useLavori,
+  stepDi,
+  statoDi,
+  STATO_LAVORO_LABELS,
+  durataStep,
+  etichettaMese,
+  type Lavoro,
+} from "@/lib/lavori-store";
+import { usePiani, STATO_PIANO_LABELS, type Piano } from "@/lib/piani-store";
+import {
+  useContratti,
+  statoEffettivo,
+  STATO_CONTRATTO_LABELS,
+  type Contratto,
+} from "@/lib/contratti-store";
+import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
+import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
+import { useEventi, type Evento } from "@/lib/eventi-store";
+import { useCompiti, type Compito } from "@/lib/compiti-store";
+import { useServizi, eCampagna, type Servizio } from "@/lib/servizi-store";
+import {
+  useImpostazioni,
+  costoOrarioPieno,
+  soglieCampagneDa,
+  type Impostazioni,
+} from "@/lib/impostazioni-store";
+import {
+  kpiCampagna,
+  diagnosiCampagna,
+  campagnaCompilata,
+  type DatiCampagna,
+} from "@/lib/campagne";
+import type { RigaPreventivo } from "@/lib/preventivo-store";
+
+// ── I TIPI ──────────────────────────────────────────────────────────────
+export type TipoCampo = "testo" | "numero" | "euro" | "percento" | "data" | "mese";
+
+export type CampoFonte = {
+  id: string;
+  nome: string;
+  tipo: TipoCampo;
+  /** soldi dell'azienda: visibile solo a Proprietà/Amministrazione */
+  gated?: boolean;
+};
+
+export type FonteReport = {
+  id: string;
+  nome: string;
+  descrizione: string;
+  /** la fonte intera è riservata (costi, rendiconto) */
+  gated?: boolean;
+  campi: CampoFonte[];
+  righe: (d: DatiFonti) => Record<string, unknown>[];
+};
+
+/** Il borsone coi dati vivi di tutti gli store (un hook solo, vedi sotto). */
+export type DatiFonti = {
+  aziende: Contatto[];
+  persone: PersonaContatto[];
+  interazioni: Interazione[];
+  preventivi: PreventivoInviato[];
+  lavori: Lavoro[];
+  piani: Piano[];
+  contratti: Contratto[];
+  costi: Costo[];
+  tickets: Ticket[];
+  eventi: Evento[];
+  compiti: Compito[];
+  servizi: Servizio[];
+  impostazioni: Impostazioni;
+};
+
+/** Tutti gli store in un colpo: si chiama UNA volta nel componente. */
+export function useDatiFonti(): DatiFonti {
+  return {
+    aziende: useContatti(),
+    persone: usePersone(),
+    interazioni: useTutteInterazioni(),
+    preventivi: useArchivioPreventivi(),
+    lavori: useLavori(),
+    piani: usePiani(),
+    contratti: useContratti(),
+    costi: useCosti(),
+    tickets: useTickets(),
+    eventi: useEventi(),
+    compiti: useCompiti(),
+    servizi: useServizi(),
+    impostazioni: useImpostazioni(),
+  };
+}
+
+// ── ATTREZZI ────────────────────────────────────────────────────────────
+const mese = (iso?: string) => (iso ? iso.slice(0, 7) : "");
+const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
+
+/** Valore netto di una riga di preventivo/contratto (sconti riga inclusi). */
+const nettoRiga = (r: RigaPreventivo): number => {
+  const base = (r.prezzoNetto ?? 0) * (r.quantita || 1);
+  return r.scontoPct ? base * (1 - r.scontoPct / 100) : base;
+};
+
+/** Quanto vale la riga di un contratto NEL MESE (canoni spalmati). */
+const rigaNelMese = (r: RigaPreventivo): number => {
+  switch (r.ricorrenza) {
+    case "mensile":
+      return nettoRiga(r);
+    case "trimestrale":
+      return nettoRiga(r) / 3;
+    case "semestrale":
+      return nettoRiga(r) / 6;
+    case "annuale":
+      return nettoRiga(r) / 12;
+    default:
+      return 0; // le una tantum contano solo nel mese di inizio
+  }
+};
+
+/** Gli step FATTI di tutti i progetti, spianati (per ore e rendiconto). */
+function stepFatti(d: DatiFonti) {
+  return d.lavori.flatMap((l) =>
+    stepDi(l)
+      .filter((s) => s.fatto)
+      .map((s) => ({ lavoro: l, step: s })),
+  );
+}
+
+// ── LE FONTI ────────────────────────────────────────────────────────────
+export const FONTI: FonteReport[] = [
+  {
+    id: "aziende",
+    nome: "Aziende",
+    descrizione: "L'anagrafica: contatti, clienti, partner e fornitori.",
+    campi: [
+      { id: "nome", nome: "Azienda", tipo: "testo" },
+      { id: "relazione", nome: "Zona", tipo: "testo" },
+      { id: "settori", nome: "Settore", tipo: "testo" },
+      { id: "citta", nome: "Città", tipo: "testo" },
+      { id: "provincia", nome: "Provincia", tipo: "testo" },
+      { id: "oreMese", nome: "Ore/mese pattuite", tipo: "numero" },
+      { id: "valorePotenziale", nome: "Valore potenziale", tipo: "euro" },
+      { id: "clienteDal", nome: "Cliente dal", tipo: "data" },
+      { id: "creataIl", nome: "Creata il", tipo: "data" },
+      { id: "creatoDa", nome: "Creata da", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.aziende.map((a) => ({
+        id: a.id,
+        nome: nomeAzienda(a),
+        relazione: a.relazione ?? "contatto",
+        settori: (a.settori ?? (a.settore ? [a.settore] : [])).join(", "),
+        citta: a.citta ?? "",
+        provincia: a.provincia ?? "",
+        oreMese: a.oreMese ?? null,
+        valorePotenziale: a.valorePotenziale ?? null,
+        clienteDal: a.clienteDal ?? "",
+        creataIl: a.createdAt,
+        creatoDa: a.creatoDaNome ?? "",
+      })),
+  },
+
+  {
+    id: "contatti",
+    nome: "Contatti (persone)",
+    descrizione: "I referenti delle aziende, con le loro ricorrenze.",
+    campi: [
+      { id: "nome", nome: "Nome", tipo: "testo" },
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "ruolo", nome: "Ruolo", tipo: "testo" },
+      { id: "email", nome: "Email", tipo: "testo" },
+      { id: "telefono", nome: "Telefono", tipo: "testo" },
+      { id: "ricorrenza", nome: "Ricorrenza", tipo: "testo" },
+      { id: "ricorrenzaData", nome: "Data di ricordo", tipo: "data" },
+    ],
+    righe: (d) =>
+      d.persone.map((p) => ({
+        id: p.id,
+        nome: p.nome,
+        azienda: p.aziendaNome ?? "",
+        ruolo: p.ruolo ?? "",
+        email: p.email ?? "",
+        telefono: p.telefono ?? "",
+        ricorrenza: p.ricorrenzaTipo
+          ? TIPO_RICORRENZA_LABELS[p.ricorrenzaTipo]
+          : "",
+        ricorrenzaData: p.ricorrenzaData ?? "",
+      })),
+  },
+
+  {
+    id: "interazioni",
+    nome: "Interazioni",
+    descrizione: "Chiamate, email, WhatsApp e note registrate sulle aziende.",
+    campi: [
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "tipo", nome: "Tipo", tipo: "testo" },
+      { id: "testo", nome: "Testo", tipo: "testo" },
+      { id: "data", nome: "Quando", tipo: "data" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+    ],
+    righe: (d) =>
+      d.interazioni.map((i) => ({
+        id: i.id,
+        azienda: nomeAzienda(d.aziende.find((a) => a.id === i.contattoId)),
+        tipo: TIPO_INTERAZIONE_LABELS[i.tipo],
+        testo: i.testo ?? "",
+        data: i.data,
+        mese: mese(i.data),
+      })),
+  },
+
+  {
+    id: "preventivi",
+    nome: "Preventivi",
+    descrizione: "L'archivio dei preventivi, con stato e valore.",
+    campi: [
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "data", nome: "Creato il", tipo: "data" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "voci", nome: "Voci", tipo: "numero" },
+      { id: "durataMesi", nome: "Durata (mesi)", tipo: "numero" },
+      { id: "totale", nome: "Totale netto", tipo: "euro", gated: true },
+      { id: "creatoDa", nome: "Fatto da", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.preventivi.map((p) => ({
+        id: p.id,
+        cliente: p.cliente,
+        stato: STATO_PREV_LABELS[statoPreventivo(p)],
+        data: p.data,
+        mese: mese(p.data),
+        voci: p.righe.length,
+        durataMesi: p.durataMesi ?? null,
+        totale:
+          p.righe.reduce((s, r) => s + nettoRiga(r), 0) *
+          (1 - (p.scontoPct || 0) / 100),
+        creatoDa: p.creatoDaNome ?? "",
+      })),
+  },
+
+  {
+    id: "venduto",
+    nome: "Venduto (righe accettate)",
+    descrizione:
+      "Una riga per ogni voce dei preventivi ACCETTATI: il registro del venduto.",
+    campi: [
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "codice", nome: "Codice", tipo: "testo" },
+      { id: "servizio", nome: "Servizio", tipo: "testo" },
+      { id: "ricorrenza", nome: "Pagamento", tipo: "testo" },
+      { id: "quantita", nome: "Quantità", tipo: "numero" },
+      { id: "valore", nome: "Valore netto", tipo: "euro", gated: true },
+      { id: "venditore", nome: "Venduto da", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.preventivi
+        .filter((p) => statoPreventivo(p) === "accettato")
+        .flatMap((p) =>
+          p.righe.map((r, i) => ({
+            id: `${p.id}-${i}`,
+            mese: mese(p.modificatoAt ?? p.inviatoAt ?? p.data),
+            cliente: p.cliente,
+            codice: r.codice,
+            servizio: r.nome,
+            ricorrenza: r.ricorrenza,
+            quantita: r.quantita,
+            valore: nettoRiga(r) * (1 - (p.scontoPct || 0) / 100),
+            venditore: p.creatoDaNome ?? "",
+          })),
+        ),
+  },
+
+  {
+    id: "progetti",
+    nome: "Progetti e giri",
+    descrizione:
+      "I lavori nati dai preventivi accettati, con avanzamento e ore.",
+    campi: [
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "titolo", nome: "Progetto", tipo: "testo" },
+      { id: "servizio", nome: "Codice servizio", tipo: "testo" },
+      { id: "mese", nome: "Mese del giro", tipo: "mese" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "avanzamento", nome: "Avanzamento", tipo: "percento" },
+      { id: "stepFatti", nome: "Step fatti", tipo: "numero" },
+      { id: "stepTotali", nome: "Step totali", tipo: "numero" },
+      { id: "oreFatte", nome: "Ore fatte", tipo: "numero" },
+      { id: "oreBudget", nome: "Ore previste", tipo: "numero" },
+      { id: "assegnati", nome: "Assegnato a", tipo: "testo" },
+      { id: "scadenza", nome: "Consegna", tipo: "data" },
+    ],
+    righe: (d) =>
+      d.lavori
+        .filter((l) => (l.sezioni?.length ?? 0) > 0)
+        .map((l) => {
+          const step = stepDi(l);
+          const fatti = step.filter((s) => s.fatto);
+          return {
+            id: l.id,
+            cliente: l.cliente ?? "",
+            titolo: l.titolo,
+            servizio: l.servizioCodice ?? "",
+            mese: l.mese ?? "",
+            stato: STATO_LAVORO_LABELS[statoDi(l)],
+            avanzamento: step.length > 0 ? fatti.length / step.length : 0,
+            stepFatti: fatti.length,
+            stepTotali: step.length,
+            oreFatte:
+              Math.round(
+                (fatti.reduce((s, x) => s + durataStep(x), 0) / 60) * 10,
+              ) / 10,
+            oreBudget: l.oreBudget ?? null,
+            assegnati: (l.assegnatiNomi ?? []).join(", "),
+            scadenza: l.scadenza ?? "",
+          };
+        }),
+  },
+
+  {
+    id: "step_fatti",
+    nome: "Step fatti (chi e quanto)",
+    descrizione:
+      "Una riga per ogni step concluso: chi l'ha fatto e il tempo a calendario — la base di «quanto tempo ci mette un operatore».",
+    campi: [
+      { id: "operatore", nome: "Operatore", tipo: "testo" },
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "progetto", nome: "Progetto", tipo: "testo" },
+      { id: "step", nome: "Step", tipo: "testo" },
+      { id: "minuti", nome: "Minuti", tipo: "numero" },
+      { id: "ore", nome: "Ore", tipo: "numero" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "quando", nome: "Fatto il", tipo: "data" },
+    ],
+    righe: (d) =>
+      stepFatti(d).map(({ lavoro: l, step: s }) => ({
+        id: s.id,
+        operatore: s.fattoDaNome ?? s.assegnatoNome ?? "—",
+        cliente: l.cliente ?? "",
+        progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
+        step: s.testo,
+        minuti: durataStep(s),
+        ore: Math.round((durataStep(s) / 60) * 10) / 10,
+        mese: mese(s.fattoAt ?? s.quando),
+        quando: s.fattoAt ?? s.quando ?? "",
+      })),
+  },
+
+  {
+    id: "campagne",
+    nome: "Campagne (KPI)",
+    descrizione:
+      "I giri dei servizi marcati campagna, coi numeri, i KPI calcolati e il semaforo.",
+    campi: [
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "piattaforma", nome: "Piattaforma", tipo: "testo" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "obiettivo", nome: "Obiettivo", tipo: "testo" },
+      { id: "budget", nome: "Budget", tipo: "euro" },
+      { id: "spesa", nome: "Spesa", tipo: "euro" },
+      { id: "impression", nome: "Impression", tipo: "numero" },
+      { id: "click", nome: "Click", tipo: "numero" },
+      { id: "conversioni", nome: "Conversioni", tipo: "numero" },
+      { id: "ctr", nome: "CTR", tipo: "percento" },
+      { id: "cpm", nome: "CPM", tipo: "euro" },
+      { id: "cpc", nome: "CPC", tipo: "euro" },
+      { id: "cpl", nome: "CPL/CPA", tipo: "euro" },
+      { id: "convRate", nome: "Conv. rate", tipo: "percento" },
+      { id: "roas", nome: "ROAS", tipo: "numero" },
+      { id: "semaforo", nome: "Semaforo", tipo: "testo" },
+      { id: "diagnosi", nome: "Diagnosi", tipo: "testo" },
+    ],
+    righe: (d) => {
+      const codiciCampagna = new Set(
+        d.servizi.filter((s) => eCampagna(s)).map((s) => s.codice),
+      );
+      const soglie = soglieCampagneDa(d.impostazioni);
+      return d.lavori
+        .filter(
+          (l) =>
+            l.servizioCodice && codiciCampagna.has(l.servizioCodice),
+        )
+        .map((l) => {
+          const c: DatiCampagna = l.campagna ?? {};
+          const k = kpiCampagna(c);
+          const diag = campagnaCompilata(c)
+            ? diagnosiCampagna(c, soglie)
+            : null;
+          const servizio = d.servizi.find(
+            (s) => s.codice === l.servizioCodice,
+          );
+          return {
+            id: l.id,
+            cliente: l.cliente ?? "",
+            piattaforma: servizio?.piattaforma ?? "",
+            mese: l.mese ?? "",
+            obiettivo: c.obiettivo ?? "",
+            budget: c.budget ?? null,
+            spesa: c.spesa ?? null,
+            impression: c.impression ?? null,
+            click: c.click ?? null,
+            conversioni: c.conversioni ?? null,
+            ctr: k.ctr,
+            cpm: k.cpm,
+            cpc: k.cpc,
+            cpl: k.cpl,
+            convRate: k.convRate,
+            roas: k.roas,
+            semaforo: diag ? diag.stato.toUpperCase() : "",
+            diagnosi: diag ? diag.problema : "",
+          };
+        });
+    },
+  },
+
+  {
+    id: "piani",
+    nome: "Piani mensili (PED)",
+    descrizione:
+      "I piani editoriali coi loro stati: il gemello del vecchio PED Recap.",
+    campi: [
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "servizio", nome: "Servizio", tipo: "testo" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "obiettivo", nome: "Obiettivo", tipo: "testo" },
+      { id: "righe", nome: "Righe", tipo: "numero" },
+      { id: "giriModifiche", nome: "Giri di modifiche", tipo: "numero" },
+      { id: "inviatoIl", nome: "Mandato il", tipo: "data" },
+      { id: "approvatoIl", nome: "Approvato il", tipo: "data" },
+    ],
+    righe: (d) =>
+      d.piani.map((p) => ({
+        id: p.id,
+        cliente: p.clienteNome,
+        servizio: p.servizioNome,
+        mese: p.mese,
+        stato: STATO_PIANO_LABELS[p.stato],
+        obiettivo: p.obiettivo ?? "",
+        righe: p.righe.length,
+        giriModifiche: p.giriDiModifiche,
+        inviatoIl: p.inviatoAt ?? "",
+        approvatoIl: p.approvatoAt ?? "",
+      })),
+  },
+
+  {
+    id: "contratti",
+    nome: "Contratti",
+    descrizione: "I contratti coi loro stati, scadenze e valori.",
+    campi: [
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "oggetto", nome: "Oggetto", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "inizio", nome: "Inizio", tipo: "data" },
+      { id: "scadenza", nome: "Scadenza", tipo: "data" },
+      { id: "durataMesi", nome: "Durata (mesi)", tipo: "numero" },
+      { id: "canoneMese", nome: "Canone/mese", tipo: "euro", gated: true },
+      { id: "unaTantum", nome: "Una tantum", tipo: "euro", gated: true },
+    ],
+    righe: (d) =>
+      d.contratti.map((k) => ({
+        id: k.id,
+        cliente: k.clienteNome,
+        oggetto: k.oggetto,
+        stato: STATO_CONTRATTO_LABELS[statoEffettivo(k)],
+        inizio: k.dataInizio,
+        scadenza: k.dataScadenza,
+        durataMesi: k.durataMesi,
+        canoneMese:
+          k.righe.reduce((s, r) => s + rigaNelMese(r), 0) *
+          (1 - (k.scontoPct || 0) / 100),
+        unaTantum:
+          k.righe
+            .filter((r) => r.ricorrenza === "una_tantum" || !r.ricorrenza)
+            .reduce((s, r) => s + nettoRiga(r), 0) *
+          (1 - (k.scontoPct || 0) / 100),
+      })),
+  },
+
+  {
+    id: "costi",
+    nome: "Costi esterni",
+    descrizione:
+      "Fatture fornitori, varie e budget campagne attribuiti alle aziende.",
+    gated: true,
+    campi: [
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "data", nome: "Data", tipo: "data" },
+      { id: "tipo", nome: "Tipo", tipo: "testo" },
+      { id: "importo", nome: "Importo", tipo: "euro", gated: true },
+      { id: "descrizione", nome: "Descrizione", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.costi.map((c) => ({
+        id: c.id,
+        azienda:
+          c.aziendaNome ??
+          nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId)),
+        mese: mese(c.data),
+        data: c.data,
+        tipo: TIPO_COSTO_LABELS[c.tipo],
+        importo: c.importo,
+        descrizione: c.descrizione ?? "",
+      })),
+  },
+
+  {
+    id: "rendiconto",
+    nome: "Rendiconto per cliente",
+    descrizione:
+      "Ore × costo orario + costi esterni contro i ricavi dei contratti: il profitto, mese per mese (il gemello del Rendiconto Excel).",
+    gated: true,
+    campi: [
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "ore", nome: "Ore lavorate", tipo: "numero" },
+      { id: "costoOre", nome: "Costo ore", tipo: "euro", gated: true },
+      { id: "costiEsterni", nome: "Costi esterni", tipo: "euro", gated: true },
+      { id: "costiTotali", nome: "Costi totali", tipo: "euro", gated: true },
+      { id: "ricavi", nome: "Ricavi", tipo: "euro", gated: true },
+      { id: "profitto", nome: "Profitto lordo", tipo: "euro", gated: true },
+    ],
+    righe: (d) => {
+      const orario = costoOrarioPieno(d.impostazioni);
+      // chiave azienda|mese → accumulo
+      const banco = new Map<
+        string,
+        { azienda: string; mese: string; minuti: number; esterni: number; ricavi: number }
+      >();
+      const cella = (aziendaId: string | undefined, nome: string, m: string) => {
+        const k = `${aziendaId ?? nome}|${m}`;
+        let v = banco.get(k);
+        if (!v) {
+          v = { azienda: nome, mese: m, minuti: 0, esterni: 0, ricavi: 0 };
+          banco.set(k, v);
+        }
+        return v;
+      };
+      // 1) le ORE: gli step fatti, al mese della spunta
+      stepFatti(d).forEach(({ lavoro: l, step: s }) => {
+        const m = mese(s.fattoAt ?? s.quando);
+        if (!m) return;
+        cella(l.clienteId, l.cliente ?? "—", m).minuti += durataStep(s);
+      });
+      // 2) i COSTI esterni, al mese della loro data
+      d.costi.forEach((c) => {
+        const nome =
+          c.aziendaNome ??
+          nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId));
+        cella(c.aziendaId, nome || "—", mese(c.data)).esterni += c.importo;
+      });
+      // 3) i RICAVI dai contratti: canoni spalmati su ogni mese coperto,
+      //    una tantum nel mese d'inizio
+      d.contratti.forEach((k) => {
+        const stato = statoEffettivo(k);
+        if (stato === "disdetto") return;
+        const sconto = 1 - (k.scontoPct || 0) / 100;
+        const inizio = k.dataInizio?.slice(0, 7);
+        const fine = k.dataScadenza?.slice(0, 7);
+        if (!inizio) return;
+        const canone = k.righe.reduce((s, r) => s + rigaNelMese(r), 0) * sconto;
+        const unaTantum =
+          k.righe
+            .filter((r) => r.ricorrenza === "una_tantum" || !r.ricorrenza)
+            .reduce((s, r) => s + nettoRiga(r), 0) * sconto;
+        // i mesi coperti, senza andare oltre OGGI (i futuri non sono ricavi)
+        const oggi = new Date().toISOString().slice(0, 7);
+        let m = inizio;
+        let giri = 0;
+        while (m <= (fine && fine < oggi ? fine : oggi) && giri < 240) {
+          const v = cella(k.contattoId, k.clienteNome, m);
+          v.ricavi += canone;
+          if (m === inizio) v.ricavi += unaTantum;
+          const [anno, mm] = m.split("-").map(Number);
+          m = `${mm === 12 ? anno + 1 : anno}-${String(mm === 12 ? 1 : mm + 1).padStart(2, "0")}`;
+          giri += 1;
+        }
+      });
+      return [...banco.values()]
+        .sort((a, b) => a.azienda.localeCompare(b.azienda) || a.mese.localeCompare(b.mese))
+        .map((v, i) => {
+          const ore = Math.round((v.minuti / 60) * 10) / 10;
+          const costoOre = Math.round(ore * orario * 100) / 100;
+          const costiTotali = costoOre + v.esterni;
+          return {
+            id: `${v.azienda}-${v.mese}-${i}`,
+            azienda: v.azienda,
+            mese: v.mese,
+            ore,
+            costoOre,
+            costiEsterni: v.esterni,
+            costiTotali,
+            ricavi: v.ricavi,
+            profitto: Math.round((v.ricavi - costiTotali) * 100) / 100,
+          };
+        });
+    },
+  },
+
+  {
+    id: "ticket",
+    nome: "Comunicazioni",
+    descrizione: "I ticket/notifiche interne, con stato e priorità.",
+    campi: [
+      { id: "titolo", nome: "Titolo", tipo: "testo" },
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "priorita", nome: "Priorità", tipo: "testo" },
+      { id: "creatoIl", nome: "Creato il", tipo: "data" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+    ],
+    righe: (d) =>
+      d.tickets.map((t) => ({
+        id: t.id,
+        titolo: t.titolo,
+        azienda: t.aziendaNome ?? "",
+        stato: STATO_TICKET_LABELS[t.stato],
+        priorita: t.priorita,
+        creatoIl: t.createdAt,
+        mese: mese(t.createdAt),
+      })),
+  },
+
+  {
+    id: "eventi",
+    nome: "Eventi del calendario",
+    descrizione: "Appuntamenti ed eventi fissati, coi partecipanti.",
+    campi: [
+      { id: "titolo", nome: "Titolo", tipo: "testo" },
+      { id: "quando", nome: "Quando", tipo: "data" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "partecipanti", nome: "Partecipanti", tipo: "testo" },
+      { id: "fatto", nome: "Fatto", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.eventi.map((e) => ({
+        id: e.id,
+        titolo: e.titolo,
+        quando: e.quando,
+        mese: mese(e.quando),
+        azienda: e.contattoNome ?? "",
+        partecipanti: (e.personaNomi ?? []).join(", "),
+        fatto: e.fatto ? "Sì" : "No",
+      })),
+  },
+
+  {
+    id: "compiti",
+    nome: "Compiti",
+    descrizione: "I compiti del calendario, con aree e ore.",
+    campi: [
+      { id: "titolo", nome: "Titolo", tipo: "testo" },
+      { id: "assegnato", nome: "Assegnato a", tipo: "testo" },
+      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "area", nome: "Area", tipo: "testo" },
+      { id: "entro", nome: "Entro il", tipo: "data" },
+      { id: "fatto", nome: "Fatto", tipo: "testo" },
+      { id: "oreStimate", nome: "Ore stimate", tipo: "numero" },
+      { id: "oreEffettive", nome: "Ore effettive", tipo: "numero" },
+    ],
+    righe: (d) =>
+      d.compiti.map((c) => ({
+        id: c.id,
+        titolo: c.titolo,
+        assegnato: c.assegnatoNome ?? "",
+        cliente: c.cliente ?? "",
+        area: c.area ?? "",
+        entro: c.entroData,
+        fatto: c.fatto ? "Sì" : "No",
+        oreStimate: c.oreStimate ?? null,
+        oreEffettive: c.oreEffettive ?? null,
+      })),
+  },
+];
+
+export function fonteDi(id: string): FonteReport | undefined {
+  return FONTI.find((f) => f.id === id);
+}
+
+// ── IL MOTORE ───────────────────────────────────────────────────────────
+export type OperatoreFiltro =
+  | "uguale"
+  | "diverso"
+  | "contiene"
+  | "maggiore"
+  | "minore"
+  | "vuoto"
+  | "non_vuoto";
+
+export const OPERATORI: OperatoreFiltro[] = [
+  "uguale",
+  "diverso",
+  "contiene",
+  "maggiore",
+  "minore",
+  "vuoto",
+  "non_vuoto",
+];
+
+export const OPERATORE_LABELS: Record<OperatoreFiltro, string> = {
+  uguale: "è uguale a",
+  diverso: "è diverso da",
+  contiene: "contiene",
+  maggiore: "è maggiore di",
+  minore: "è minore di",
+  vuoto: "è vuoto",
+  non_vuoto: "non è vuoto",
+};
+
+export type FiltroReport = {
+  campo: string;
+  operatore: OperatoreFiltro;
+  valore?: string;
+};
+
+/** La definizione che il motore sa eseguire (il Report salvato la contiene). */
+export type DefinizioneReport = {
+  fonte: string;
+  filtri: FiltroReport[];
+  raggruppa?: string;
+  metrica?: "conteggio" | "somma";
+  campoSomma?: string;
+  colonne: string[];
+};
+
+export type RisultatoReport = {
+  fonte: FonteReport;
+  /** le colonne davvero mostrate (già senza i campi gated, se non li vedi) */
+  campi: CampoFonte[];
+  /** le righe filtrate, nella forma { campoId: valore } */
+  righe: Record<string, unknown>[];
+  /** i totali delle colonne numeriche (per la riga in fondo alla tabella) */
+  totali: Record<string, number>;
+  /** se il report raggruppa: le fette, già ordinate per valore */
+  gruppi?: { nome: string; valore: number }[];
+  /** quante righe hanno passato i filtri (anche se raggruppate) */
+  conteggio: number;
+};
+
+const numero = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+function passaFiltro(v: unknown, f: FiltroReport): boolean {
+  const testo = v == null ? "" : String(v).toLowerCase();
+  const atteso = (f.valore ?? "").toLowerCase();
+  switch (f.operatore) {
+    case "vuoto":
+      return testo === "";
+    case "non_vuoto":
+      return testo !== "";
+    case "uguale":
+      return testo === atteso;
+    case "diverso":
+      return testo !== atteso;
+    case "contiene":
+      return testo.includes(atteso);
+    case "maggiore": {
+      const a = numero(v);
+      const b = numero(f.valore);
+      return a != null && b != null ? a > b : testo > atteso;
+    }
+    case "minore": {
+      const a = numero(v);
+      const b = numero(f.valore);
+      return a != null && b != null ? a < b : testo < atteso && testo !== "";
+    }
+  }
+}
+
+/**
+ * Esegue un report sui dati vivi. `vedeSoldi` = Proprietà/Amministrazione:
+ * per gli altri i campi gated spariscono da colonne, filtri e totali.
+ */
+export function eseguiReport(
+  def: DefinizioneReport,
+  dati: DatiFonti,
+  vedeSoldi: boolean,
+): RisultatoReport | null {
+  const fonte = fonteDi(def.fonte);
+  if (!fonte) return null;
+  if (fonte.gated && !vedeSoldi) return null;
+
+  const campiVisibili = fonte.campi.filter((c) => vedeSoldi || !c.gated);
+  const visibile = (id: string) => campiVisibili.some((c) => c.id === id);
+
+  let righe = fonte.righe(dati);
+  // i filtri sui campi che non puoi vedere non esistono per te
+  def.filtri
+    .filter((f) => visibile(f.campo))
+    .forEach((f) => {
+      righe = righe.filter((r) => passaFiltro(r[f.campo], f));
+    });
+
+  const conteggio = righe.length;
+
+  // ── raggruppato: le fette ──
+  if (def.raggruppa && visibile(def.raggruppa)) {
+    const somme = new Map<string, number>();
+    const sommaCampo =
+      def.metrica === "somma" && def.campoSomma && visibile(def.campoSomma)
+        ? def.campoSomma
+        : null;
+    righe.forEach((r) => {
+      const chiave = String(r[def.raggruppa!] ?? "—") || "—";
+      const peso = sommaCampo ? (numero(r[sommaCampo]) ?? 0) : 1;
+      somme.set(chiave, (somme.get(chiave) ?? 0) + peso);
+    });
+    const gruppi = [...somme.entries()]
+      .map(([nome, valore]) => ({
+        nome,
+        valore: Math.round(valore * 100) / 100,
+      }))
+      .sort((a, b) => b.valore - a.valore);
+    return { fonte, campi: campiVisibili, righe: [], totali: {}, gruppi, conteggio };
+  }
+
+  // ── piatto: le colonne scelte (o le prime 6 di fabbrica) ──
+  const colonneIds = (
+    def.colonne.length > 0
+      ? def.colonne.filter(visibile)
+      : campiVisibili.slice(0, 6).map((c) => c.id)
+  );
+  const campi = colonneIds
+    .map((id) => campiVisibili.find((c) => c.id === id))
+    .filter((c): c is CampoFonte => !!c);
+
+  const totali: Record<string, number> = {};
+  campi
+    .filter((c) => c.tipo === "numero" || c.tipo === "euro")
+    .forEach((c) => {
+      totali[c.id] =
+        Math.round(
+          righe.reduce((s, r) => s + (numero(r[c.id]) ?? 0), 0) * 100,
+        ) / 100;
+    });
+
+  return { fonte, campi, righe, totali, conteggio };
+}
+
+// ── FORMATTAZIONE dei valori a video ────────────────────────────────────
+export function formattaValore(v: unknown, tipo: TipoCampo): string {
+  if (v == null || v === "") return "—";
+  switch (tipo) {
+    case "euro": {
+      const n = numero(v);
+      return n == null
+        ? String(v)
+        : n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+    }
+    case "percento": {
+      const n = numero(v);
+      return n == null
+        ? String(v)
+        : `${(n * 100).toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
+    }
+    case "numero": {
+      const n = numero(v);
+      return n == null ? String(v) : n.toLocaleString("it-IT");
+    }
+    case "data": {
+      const s = String(v);
+      const d = new Date(s);
+      return Number.isNaN(d.getTime())
+        ? s
+        : d.toLocaleDateString("it-IT");
+    }
+    case "mese": {
+      const s = String(v);
+      return /^\d{4}-\d{2}$/.test(s) ? etichettaMese(s) : s;
+    }
+    default:
+      return String(v);
+  }
+}

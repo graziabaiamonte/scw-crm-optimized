@@ -24,6 +24,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
+import {
+  DatiCampagnaBox,
+  progettoECampagna,
+} from "@/components/dati-campagna";
 import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
@@ -531,6 +535,9 @@ function RigaProgetto({
               Apri il piano di {etichettaMese(l.mese)}
             </Link>
           )}
+          {/* DATI CAMPAGNA: solo se il servizio è marcato campagna a catalogo.
+              I numeri del mese si scrivono qui (poi arriveranno dall'API). */}
+          {progettoECampagna(l) && <DatiCampagnaBox l={l} />}
           {(l.sezioni ?? []).map((sez) => {
             const chiusa = !sez.bloccante && !avvio;
             return (

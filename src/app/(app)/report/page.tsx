@@ -1,39 +1,890 @@
 "use client";
 
-// REPORT — pagina SVUOTATA il 17/08/2026 su richiesta dell'utente.
-// I due menù "Produzione" e "Report" sono diventati questa voce sola: il
-// vecchio contenuto (schede avanzamento mensili, consuntivi per operatore,
-// margini) è stato cancellato perché si basava su concetti superati — le ore
-// stanno sugli STEP dei progetti, non sui compiti.
-// Da qui nasceranno i report e le statistiche veri, e ognuno potrà scegliere
-// quali tenersi sotto controllo nella propria dashboard "Oggi".
-import { BarChart3 } from "lucide-react";
+// 📊 REPORT — costruito il 19/08/2026 sulla specifica dell'utente:
+//   · si creano N report pescando dai contenitori del CRM (le FONTI);
+//   · costruttore visivo: fonte → campi da vedere → filtri → raggruppamento;
+//   · ogni report ha nome/etichetta e una TIPOLOGIA libera: l'elenco è una
+//     lista a cascata raggruppata per tipologia;
+//   · ognuno vede i suoi, può CONDIVIDERLI con colleghi; l'amministratore
+//     li vede tutti e può crearne per un utente specifico;
+//   · il risultato si guarda come GRAFICO, TABELLA o LISTA, e ogni report
+//     si aggancia alla dashboard «Oggi» come widget.
+// I campi coi soldi restano nascosti a chi non è Proprietà/Amministrazione.
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  Plus,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Trash2,
+  X,
+  Check,
+  LayoutDashboard,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
+import { useChiSei, useTeam } from "@/lib/team-store";
+import { BottoneSalva } from "@/components/bottone-salva";
+import {
+  useReport,
+  addReport,
+  updateReport,
+  removeReport,
+  visibiliA,
+  tipologieDi,
+  FORME_REPORT,
+  FORMA_LABELS,
+  type Report,
+  type FormaReport,
+} from "@/lib/report-store";
+import {
+  FONTI,
+  fonteDi,
+  useDatiFonti,
+  eseguiReport,
+  OPERATORI,
+  OPERATORE_LABELS,
+  type FiltroReport,
+  type OperatoreFiltro,
+} from "@/lib/fonti-report";
+import {
+  GraficoReport,
+  TabellaReport,
+  ListaReport,
+} from "@/components/risultato-report";
+import { addWidget, FORME_WIDGET, FORMA_WIDGET_LABELS, type FormaWidget } from "@/lib/widget-store";
+import { MODELLI_REPORT } from "@/lib/modelli-report";
 
 export default function PaginaReport() {
   return (
+    <Suspense fallback={null}>
+      <Pagina />
+    </Suspense>
+  );
+}
+
+const SENZA_TIPOLOGIA = "Senza tipologia";
+
+function Pagina() {
+  const { role } = useRole();
+  const chiSei = useChiSei();
+  const tutti = useReport();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const apri = searchParams.get("apri");
+  const [nuovo, setNuovo] = useState(false);
+
+  const isAdmin = role === "admin";
+  const vedeSoldi = role === "admin" || role === "responsabile";
+  const visibili = visibiliA(tutti, chiSei?.id ?? null, isAdmin);
+  const aperto = apri ? visibili.find((r) => r.id === apri) : undefined;
+
+  // elenco a cascata: tipologia → report (le tipologie in ordine alfabetico)
+  const gruppi = useMemo(() => {
+    const m = new Map<string, Report[]>();
+    visibili.forEach((r) => {
+      const t = r.tipologia?.trim() || SENZA_TIPOLOGIA;
+      m.set(t, [...(m.get(t) ?? []), r]);
+    });
+    return [...m.entries()].sort((a, b) =>
+      a[0] === SENZA_TIPOLOGIA ? 1 : b[0] === SENZA_TIPOLOGIA ? -1 : a[0].localeCompare(b[0]),
+    );
+  }, [visibili]);
+
+  const vai = (id: string | null) => {
+    setNuovo(false);
+    router.push(id ? `/report?apri=${id}` : "/report");
+  };
+
+  // scheda aperta o maschera nuova ⇒ l'elenco sparisce (convenzione CRM)
+  const schedaAperta = !!aperto || nuovo;
+
+  return (
     <div className="space-y-4">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
-          <BarChart3 className="h-6 w-6" />
-          Report
-        </h1>
-        <p className="text-sm text-slate-500">
-          Report e statistiche del CRM.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <BarChart3 className="h-6 w-6" /> Report
+          </h1>
+          <p className="text-sm text-slate-500">
+            {schedaAperta
+              ? aperto
+                ? `Report — ${aperto.nome}`
+                : "Nuovo report"
+              : "I tuoi report e quelli condivisi con te, raggruppati per tipologia."}
+          </p>
+        </div>
+        {!schedaAperta && chiSei && (
+          <button
+            type="button"
+            onClick={() => setNuovo(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            <Plus className="h-4 w-4" /> Nuovo report
+          </button>
+        )}
       </div>
 
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-        <p className="text-sm font-medium text-slate-600">
-          Da costruire.
+      {!chiSei && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          Per creare report serve sapere chi sei: entra col tuo account.
         </p>
-        <p className="mx-auto mt-2 max-w-xl text-sm text-slate-400">
-          Qui si comporranno i report e le statistiche che servono davvero, sui
-          dati veri: ore per operatore prese dagli step conclusi, preventivi e
-          margini, piani mensili consegnati in tempo e risposte dei clienti.
-          Ognuno potrà poi scegliere quali tenersi in vista nella propria
-          pagina «Oggi».
-        </p>
+      )}
+
+      {schedaAperta ? (
+        <SchedaReport
+          report={aperto ?? null}
+          onChiudi={() => vai(null)}
+          vedeSoldi={vedeSoldi}
+          isAdmin={isAdmin}
+        />
+      ) : (
+        <>
+          {/* LA LISTA A CASCATA per tipologia */}
+          {visibili.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
+              <p className="text-sm font-medium text-slate-600">
+                Ancora nessun report.
+              </p>
+              <p className="mx-auto mt-1 max-w-xl text-sm text-slate-400">
+                Parti da un modello pronto qui sotto, oppure crea il tuo con
+                «Nuovo report».
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {gruppi.map(([tipologia, report]) => (
+                <GruppoTipologia
+                  key={tipologia}
+                  tipologia={tipologia}
+                  report={report}
+                  chiSeiId={chiSei?.id}
+                  onApri={(id) => vai(id)}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* MODELLI PRONTI: i report degli Excel aziendali, già configurati */}
+          {chiSei && (
+            <ModelliPronti vedeSoldi={vedeSoldi} onCreato={(id) => vai(id)} />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ── Un gruppo della cascata ─────────────────────────────────────────────
+function GruppoTipologia({
+  tipologia,
+  report,
+  chiSeiId,
+  onApri,
+}: {
+  tipologia: string;
+  report: Report[];
+  chiSeiId?: string;
+  onApri: (id: string) => void;
+}) {
+  const [aperto, setAperto] = useState(true);
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setAperto(!aperto)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50"
+      >
+        {aperto ? (
+          <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" />
+        ) : (
+          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+        )}
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
+          {tipologia}
+        </span>
+        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
+          {report.length}
+        </span>
+      </button>
+      {aperto && (
+        <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {report.map((r) => {
+            const fonte = fonteDi(r.fonte);
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => onApri(r.id)}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-blue-700">
+                      {r.nome}
+                    </span>
+                    <span className="block truncate text-[11px] text-slate-400">
+                      {fonte?.nome ?? r.fonte}
+                      {r.raggruppa ? " · raggruppato" : ""}
+                      {r.proprietario !== chiSeiId
+                        ? " · condiviso con te"
+                        : r.condivisoCon.length > 0
+                          ? ` · condiviso con ${r.condivisoCon.length}`
+                          : ""}
+                    </span>
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ── I MODELLI PRONTI (dagli Excel aziendali) ────────────────────────────
+function ModelliPronti({
+  vedeSoldi,
+  onCreato,
+}: {
+  vedeSoldi: boolean;
+  onCreato: (id: string) => void;
+}) {
+  const chiSei = useChiSei();
+  const disponibili = MODELLI_REPORT.filter(
+    (m) => vedeSoldi || !fonteDi(m.fonte)?.gated,
+  );
+  if (!chiSei || disponibili.length === 0) return null;
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+        <Sparkles className="h-4 w-4 text-amber-500" /> Modelli pronti
+      </p>
+      <p className="mb-2 text-xs text-slate-500">
+        I report dei vecchi Excel, già configurati: un click e sono tuoi (poi
+        li ritocchi come vuoi).
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {disponibili.map((m) => (
+          <button
+            key={m.nome}
+            type="button"
+            onClick={() => {
+              const creato = addReport({
+                ...m,
+                condivisoCon: [],
+                proprietario: chiSei.id,
+              });
+              onCreato(creato.id);
+            }}
+            className="rounded-lg border border-slate-200 bg-white p-2.5 text-left hover:border-slate-300 hover:bg-slate-50"
+          >
+            <span className="block text-sm font-medium text-slate-800">
+              {m.nome}
+            </span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
+              {m.descrizione}
+            </span>
+          </button>
+        ))}
       </div>
+    </div>
+  );
+}
+
+// ── LA SCHEDA DEL REPORT: costruttore + anteprima ───────────────────────
+function SchedaReport({
+  report,
+  onChiudi,
+  vedeSoldi,
+  isAdmin,
+}: {
+  report: Report | null; // null = nuovo
+  onChiudi: () => void;
+  vedeSoldi: boolean;
+  isAdmin: boolean;
+}) {
+  const chiSei = useChiSei();
+  const team = useTeam();
+  const tutti = useReport();
+  const dati = useDatiFonti();
+
+  // la bozza: si salva col pulsante, come in tutte le anagrafiche
+  const [bozza, setBozza] = useState<Omit<Report, "id" | "createdAt">>(() =>
+    report
+      ? { ...report }
+      : {
+          nome: "",
+          tipologia: "",
+          fonte: FONTI.find((f) => vedeSoldi || !f.gated)?.id ?? "aziende",
+          filtri: [],
+          colonne: [],
+          forme: ["tabella"],
+          condivisoCon: [],
+          proprietario: chiSei?.id ?? "",
+        },
+  );
+  const [salvatoOra, setSalvatoOra] = useState(false);
+  const [daSalvare, setDaSalvare] = useState(!report);
+  // se cambia il report aperto (navigazione), la bozza si riallinea
+  useEffect(() => {
+    if (report) {
+      setBozza({ ...report });
+      setDaSalvare(false);
+    }
+  }, [report]);
+
+  const set = (patch: Partial<Omit<Report, "id" | "createdAt">>) => {
+    setBozza((b) => ({ ...b, ...patch }));
+    setDaSalvare(true);
+    setSalvatoOra(false);
+  };
+
+  const fonte = fonteDi(bozza.fonte);
+  const campiVisibili = (fonte?.campi ?? []).filter(
+    (c) => vedeSoldi || !c.gated,
+  );
+  const campiNumerici = campiVisibili.filter(
+    (c) => c.tipo === "numero" || c.tipo === "euro",
+  );
+
+  const proprietario = report?.proprietario ?? chiSei?.id;
+  const mio = proprietario === chiSei?.id;
+  const puoModificare = mio || isAdmin;
+
+  const risultato = useMemo(
+    () => eseguiReport(bozza, dati, vedeSoldi),
+    [bozza, dati, vedeSoldi],
+  );
+
+  const salva = () => {
+    if (!bozza.nome.trim() || !chiSei) return;
+    const pulita = {
+      ...bozza,
+      nome: bozza.nome.trim(),
+      tipologia: bozza.tipologia?.trim() || undefined,
+      proprietario: bozza.proprietario || chiSei.id,
+    };
+    if (report) updateReport(report.id, pulita);
+    else {
+      const creato = addReport(pulita);
+      // si resta sulla scheda appena creata
+      window.history.replaceState(null, "", `/report?apri=${creato.id}`);
+    }
+    setDaSalvare(false);
+    setSalvatoOra(true);
+    window.setTimeout(() => setSalvatoOra(false), 2500);
+  };
+
+  // aggancio rapido alla dashboard
+  const [formaWidget, setFormaWidget] = useState<FormaWidget>("tabella");
+  const [widgetFatto, setWidgetFatto] = useState(false);
+
+  return (
+    <div className="space-y-3">
+      <button
+        type="button"
+        onClick={onChiudi}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+      >
+        <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+      </button>
+
+      <div className="grid gap-3 xl:grid-cols-[minmax(0,26rem)_1fr]">
+        {/* ── IL COSTRUTTORE ── */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Nome / etichetta *
+              </span>
+              <input
+                value={bozza.nome}
+                onChange={(e) => set({ nome: e.target.value })}
+                placeholder="Es. Margine clienti 2026"
+                disabled={!puoModificare}
+                className="input"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Tipologia <span className="text-slate-400">(raggruppa l&apos;elenco)</span>
+              </span>
+              <input
+                value={bozza.tipologia ?? ""}
+                onChange={(e) => set({ tipologia: e.target.value })}
+                placeholder="Es. Statistiche economiche"
+                list="tipologie-report"
+                disabled={!puoModificare}
+                className="input"
+              />
+              <datalist id="tipologie-report">
+                {tipologieDi(tutti).map((t) => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Fonte dei dati
+              </span>
+              <select
+                value={bozza.fonte}
+                onChange={(e) =>
+                  // fonte nuova ⇒ campi e filtri ripartono puliti
+                  set({
+                    fonte: e.target.value,
+                    colonne: [],
+                    filtri: [],
+                    raggruppa: undefined,
+                    metrica: undefined,
+                    campoSomma: undefined,
+                  })
+                }
+                disabled={!puoModificare}
+                className="input"
+              >
+                {FONTI.filter((f) => vedeSoldi || !f.gated).map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {fonte && (
+            <p className="rounded-md bg-slate-50 px-2 py-1.5 text-[11px] text-slate-500">
+              {fonte.descrizione}
+            </p>
+          )}
+
+          {/* CAMPI da vedere come colonne */}
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Campi da vedere{" "}
+              <span className="text-slate-400">
+                (vuoto = i primi di fabbrica)
+              </span>
+            </span>
+            <div className="flex flex-wrap gap-1">
+              {campiVisibili.map((c) => {
+                const attivo = bozza.colonne.includes(c.id);
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={!puoModificare}
+                    onClick={() =>
+                      set({
+                        colonne: attivo
+                          ? bozza.colonne.filter((x) => x !== c.id)
+                          : [...bozza.colonne, c.id],
+                      })
+                    }
+                    className={cn(
+                      "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                      attivo
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                    )}
+                  >
+                    {c.nome}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* FILTRI */}
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Filtri
+            </span>
+            <div className="space-y-1.5">
+              {bozza.filtri.map((f, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-1.5">
+                  <select
+                    value={f.campo}
+                    onChange={(e) =>
+                      set({
+                        filtri: bozza.filtri.map((x, j) =>
+                          j === i ? { ...x, campo: e.target.value } : x,
+                        ),
+                      })
+                    }
+                    disabled={!puoModificare}
+                    className="input max-w-[11rem] py-1 text-xs"
+                    aria-label="Campo del filtro"
+                  >
+                    {campiVisibili.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nome}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={f.operatore}
+                    onChange={(e) =>
+                      set({
+                        filtri: bozza.filtri.map((x, j) =>
+                          j === i
+                            ? { ...x, operatore: e.target.value as OperatoreFiltro }
+                            : x,
+                        ),
+                      })
+                    }
+                    disabled={!puoModificare}
+                    className="input max-w-[9rem] py-1 text-xs"
+                    aria-label="Operatore del filtro"
+                  >
+                    {OPERATORI.map((o) => (
+                      <option key={o} value={o}>
+                        {OPERATORE_LABELS[o]}
+                      </option>
+                    ))}
+                  </select>
+                  {f.operatore !== "vuoto" && f.operatore !== "non_vuoto" && (
+                    <input
+                      value={f.valore ?? ""}
+                      onChange={(e) =>
+                        set({
+                          filtri: bozza.filtri.map((x, j) =>
+                            j === i ? { ...x, valore: e.target.value } : x,
+                          ),
+                        })
+                      }
+                      disabled={!puoModificare}
+                      placeholder="valore"
+                      className="input max-w-[9rem] py-1 text-xs"
+                    />
+                  )}
+                  {puoModificare && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        set({ filtri: bozza.filtri.filter((_, j) => j !== i) })
+                      }
+                      aria-label="Togli il filtro"
+                      className="grid h-6 w-6 place-items-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {puoModificare && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({
+                      filtri: [
+                        ...bozza.filtri,
+                        {
+                          campo: campiVisibili[0]?.id ?? "",
+                          operatore: "contiene",
+                          valore: "",
+                        } satisfies FiltroReport,
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline"
+                >
+                  <Plus className="h-3 w-3" /> Aggiungi filtro
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* RAGGRUPPAMENTO */}
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Raggruppa per{" "}
+                <span className="text-slate-400">(per grafico e totali)</span>
+              </span>
+              <select
+                value={bozza.raggruppa ?? ""}
+                onChange={(e) =>
+                  set({ raggruppa: e.target.value || undefined })
+                }
+                disabled={!puoModificare}
+                className="input"
+              >
+                <option value="">— nessuno: righe una per una —</option>
+                {campiVisibili.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {bozza.raggruppa && (
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-500">
+                  Cosa contare
+                </span>
+                <select
+                  value={
+                    bozza.metrica === "somma" && bozza.campoSomma
+                      ? `somma:${bozza.campoSomma}`
+                      : "conteggio"
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === "conteggio")
+                      set({ metrica: "conteggio", campoSomma: undefined });
+                    else
+                      set({
+                        metrica: "somma",
+                        campoSomma: v.slice("somma:".length),
+                      });
+                  }}
+                  disabled={!puoModificare}
+                  className="input"
+                >
+                  <option value="conteggio">Conteggio righe</option>
+                  {campiNumerici.map((c) => (
+                    <option key={c.id} value={`somma:${c.id}`}>
+                      Somma di {c.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          {/* FORME */}
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Come si vede il risultato
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {FORME_REPORT.map((f) => {
+                const attiva = bozza.forme.includes(f);
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    disabled={!puoModificare}
+                    onClick={() =>
+                      set({
+                        forme: attiva
+                          ? bozza.forme.filter((x) => x !== f)
+                          : [...bozza.forme, f],
+                      })
+                    }
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-xs font-medium",
+                      attiva
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                    )}
+                  >
+                    {FORMA_LABELS[f]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* CONDIVISIONE + PROPRIETARIO */}
+          {puoModificare && (
+            <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+              <span className="block text-xs font-medium text-slate-600">
+                Chi lo vede
+              </span>
+              <span className="mb-1.5 block text-[11px] text-slate-400">
+                Di fabbrica solo tu{isAdmin ? " (e gli amministratori)" : ""}.
+                Spunta i colleghi con cui condividerlo.
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {team
+                  .filter((p) => p.id !== (bozza.proprietario || chiSei?.id))
+                  .map((p) => {
+                    const attivo = bozza.condivisoCon.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() =>
+                          set({
+                            condivisoCon: attivo
+                              ? bozza.condivisoCon.filter((x) => x !== p.id)
+                              : [...bozza.condivisoCon, p.id],
+                          })
+                        }
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                          attivo
+                            ? "border-emerald-600 bg-emerald-600 text-white"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                        )}
+                      >
+                        {p.nome}
+                      </button>
+                    );
+                  })}
+              </div>
+              {isAdmin && (
+                <label className="mt-2 block">
+                  <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                    Di chi è questo report (solo amministratore)
+                  </span>
+                  <select
+                    value={bozza.proprietario || chiSei?.id || ""}
+                    onChange={(e) => set({ proprietario: e.target.value })}
+                    className="input max-w-xs py-1 text-xs"
+                  >
+                    {team.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+
+          {/* SALVA / ELIMINA */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
+            <p className="text-[11px] text-slate-400">
+              {daSalvare
+                ? "Ci sono modifiche da salvare."
+                : "Nessuna modifica in sospeso."}
+            </p>
+            <div className="flex items-center gap-2">
+              {report && puoModificare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeReport(report.id);
+                    onChiudi();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" /> Elimina
+                </button>
+              )}
+              {salvatoOra && (
+                <span className="text-xs font-medium text-emerald-700">
+                  Salvato.
+                </span>
+              )}
+              {puoModificare && (
+                <BottoneSalva onSalva={salva} disabled={!daSalvare || !bozza.nome.trim()}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Check className="h-4 w-4" /> Salva report
+                  </span>
+                </BottoneSalva>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ── L'ANTEPRIMA: il risultato vero, sui dati vivi ── */}
+        <div className="space-y-3">
+          {report && chiSei && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
+              <LayoutDashboard className="h-4 w-4 shrink-0 text-slate-400" />
+              <span className="text-xs font-medium text-slate-600">
+                Sulla tua dashboard «Oggi»:
+              </span>
+              <select
+                value={formaWidget}
+                onChange={(e) => setFormaWidget(e.target.value as FormaWidget)}
+                aria-label="Forma del widget"
+                className="input max-w-[11rem] py-1 text-xs"
+              >
+                {FORME_WIDGET.map((f) => (
+                  <option key={f} value={f}>
+                    {FORMA_WIDGET_LABELS[f]}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  addWidget({
+                    nome: report.nome,
+                    reportId: report.id,
+                    forma: formaWidget,
+                    proprietario: chiSei.id,
+                  });
+                  setWidgetFatto(true);
+                  window.setTimeout(() => setWidgetFatto(false), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
+              >
+                <Plus className="h-3.5 w-3.5" /> Aggiungi widget
+              </button>
+              {widgetFatto && (
+                <span className="text-xs font-medium text-emerald-700">
+                  Aggiunto: lo trovi in «Oggi».
+                </span>
+              )}
+            </div>
+          )}
+
+          {!risultato ? (
+            <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-400">
+              Questa fonte è riservata alla Proprietà/Amministrazione.
+            </p>
+          ) : (
+            <>
+              {bozza.forme.includes("grafico") && (
+                <Riquadro titolo={`Grafico — ${risultato.conteggio} righe`}>
+                  <GraficoReport
+                    risultato={risultato}
+                    tipoValore={
+                      bozza.metrica === "somma" && bozza.campoSomma
+                        ? (fonte?.campi.find((c) => c.id === bozza.campoSomma)
+                            ?.tipo ?? "numero")
+                        : "numero"
+                    }
+                  />
+                </Riquadro>
+              )}
+              {bozza.forme.includes("tabella") && (
+                <Riquadro titolo={`Tabella — ${risultato.conteggio} righe`}>
+                  <TabellaReport risultato={risultato} />
+                </Riquadro>
+              )}
+              {bozza.forme.includes("lista") && (
+                <Riquadro titolo="Lista">
+                  <ListaReport risultato={risultato} />
+                </Riquadro>
+              )}
+              {bozza.forme.length === 0 && (
+                <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-400">
+                  Scegli almeno una forma (grafico, tabella o lista).
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Riquadro({
+  titolo,
+  children,
+}: {
+  titolo: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        {titolo}
+      </p>
+      {children}
     </div>
   );
 }

@@ -39,6 +39,9 @@ export type Notifica = {
   perIds: string[]; // destinatari (persone del team)
   gruppoNome?: string; // se assegnata via gruppo
   href?: string; // dove porta "Dettagli"
+  /** Impronta anti-doppione per le notifiche AUTOMATICHE (es. la ricorrenza
+   *  di un contatto: una all'anno e basta). Le notifiche a mano non la hanno. */
+  chiave?: string;
   lettoDa: string[]; // chi l'ha letta
   createdAt: string;
 };
@@ -79,6 +82,19 @@ export function addNotifica(
   };
   // Le più recenti in cima; teniamo al massimo 200 voci.
   write([item, ...read()].slice(0, 200));
+}
+
+/**
+ * Aggiunge la notifica SOLO se non esiste già una voce con la stessa chiave:
+ * è il lucchetto delle notifiche automatiche (ricorrenze), che altrimenti
+ * rispunterebbero a ogni apertura del CRM.
+ */
+export function addNotificaSeNuova(
+  chiave: string,
+  n: Omit<Notifica, "id" | "createdAt" | "lettoDa" | "chiave">,
+) {
+  if (read().some((x) => x.chiave === chiave)) return;
+  addNotifica({ ...n, chiave } as Omit<Notifica, "id" | "createdAt" | "lettoDa">);
 }
 
 export function segnaNotificaLetta(id: string, personaId: string) {

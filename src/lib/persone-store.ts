@@ -17,6 +17,13 @@ export type PersonaContatto = {
   telefono?: string;
   email?: string;
   note?: string;
+  /**
+   * LA RICORRENZA COMMERCIALE (19/08/2026): compleanno, onomastico o
+   * un'altra data cara al contatto. Ogni anno, quando si avvicina, la
+   * campanella la ricorda: una telefonata di auguri tiene legato il cliente.
+   */
+  ricorrenzaData?: string; // ISO data (l'anno conta solo come partenza)
+  ricorrenzaTipo?: TipoRicorrenza;
   assegnatoA?: string; // id persona del team che lo gestisce
   assegnatiA?: string[]; // persone del CRM da tenere informate (Alert)
   // Chi ha inserito il contatto: firmato dallo store, serve ai report
@@ -24,6 +31,48 @@ export type PersonaContatto = {
   creatoDaNome?: string;
   createdAt: string;
 };
+
+export type TipoRicorrenza =
+  | "compleanno"
+  | "onomastico"
+  | "anniversario"
+  | "altro";
+export const TIPI_RICORRENZA: TipoRicorrenza[] = [
+  "compleanno",
+  "onomastico",
+  "anniversario",
+  "altro",
+];
+export const TIPO_RICORRENZA_LABELS: Record<TipoRicorrenza, string> = {
+  compleanno: "🎂 Compleanno",
+  onomastico: "Onomastico",
+  anniversario: "Anniversario",
+  altro: "Ricorrenza",
+};
+
+/**
+ * Quanti giorni mancano alla PROSSIMA volta che la ricorrenza cade
+ * (giorno e mese contano, l'anno no). null = nessuna ricorrenza.
+ */
+export function giorniAllaRicorrenza(p: PersonaContatto): number | null {
+  if (!p.ricorrenzaData) return null;
+  const base = new Date(p.ricorrenzaData);
+  if (Number.isNaN(base.getTime())) return null;
+  const oggi = new Date();
+  oggi.setHours(0, 0, 0, 0);
+  const prossima = new Date(
+    oggi.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+  );
+  if (prossima < oggi) prossima.setFullYear(oggi.getFullYear() + 1);
+  return Math.round((prossima.getTime() - oggi.getTime()) / 86400000);
+}
+
+/** Lettura secca per moduli non-React (campanella, report). */
+export function personeTutte(): PersonaContatto[] {
+  return read();
+}
 
 const KEY = "crm-persone";
 const EMPTY: PersonaContatto[] = [];

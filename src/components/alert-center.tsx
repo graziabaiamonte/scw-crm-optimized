@@ -19,6 +19,9 @@ import {
 } from "@/lib/notifiche-store";
 import { ProgettiAlert } from "@/components/progetti-alert";
 import { useTickets } from "@/lib/tickets-store";
+import { usePersone } from "@/lib/persone-store";
+import { useRole } from "@/components/role-context";
+import { generaNotificheRicorrenze } from "@/lib/ricorrenze-notifiche";
 import {
   PRIORITA_TESTO,
   PRIORITA_BADGE,
@@ -44,6 +47,18 @@ export function AlertCenter() {
   useEffect(() => {
     setAperto("");
   }, [pathname]);
+
+  // 🎂 RICORRENZE DEI CONTATTI: se una data di ricordo è vicina, qui nasce
+  // la notifica (una all'anno, chiave anti-doppione). La vedono i ruoli
+  // commerciali, come gli avvisi sui contratti in scadenza.
+  const persone = usePersone();
+  const { role } = useRole();
+  useEffect(() => {
+    if (!chiSei) return;
+    if (role !== "venditore" && role !== "responsabile" && role !== "admin")
+      return;
+    generaNotificheRicorrenze(persone, chiSei.id);
+  }, [persone, chiSei, role]);
   const nonLette = chiSei
     ? feed.filter((n) => !n.lettoDa.includes(chiSei.id)).length
     : 0;

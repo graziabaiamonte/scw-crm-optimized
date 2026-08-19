@@ -5,6 +5,10 @@
 // maschera di ricerca dei documenti.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import {
+  SOGLIE_CAMPAGNE_DEFAULT,
+  type SoglieCampagne,
+} from "@/lib/campagne";
 
 export type Impostazioni = {
   /** es. https://azienda.sharepoint.com/sites/Documenti */
@@ -23,7 +27,33 @@ export type Impostazioni = {
   msTenantId?: string;
   /** ID dell'applicazione registrata per il CRM (Application / client ID). */
   msClientId?: string;
+  // ── Parametri economici (Rendiconto clienti: ore × costo orario) ──
+  /** €/h del personale (il "30" del Rendiconto). */
+  costoOrarioMedio?: number;
+  /** €/h di costi fissi spalmati sulle ore (il "5" del Rendiconto). */
+  costiFissiOrari?: number;
+  // ── Soglie campagne (semafori della diagnosi KPI) ──
+  /** CTR minimo accettabile (frazione: 0,01 = 1%). */
+  ctrMinimo?: number;
+  /** Conversion rate minimo (frazione: 0,05 = 5%). */
+  convRateMinimo?: number;
+  /** Allarme quando il CPL supera il target × questa tolleranza (1,3). */
+  tolleranzaCpl?: number;
+  /** CPM sopra il quale il pubblico è "caro" (€). */
+  cpmSoglia?: number;
 };
+
+// I valori di fabbrica dei parametri economici (dal Rendiconto aziendale).
+export const COSTO_ORARIO_MEDIO_DEFAULT = 30;
+export const COSTI_FISSI_ORARI_DEFAULT = 5;
+
+/** Costo orario pieno: personale + fissi (35 €/h di fabbrica). */
+export function costoOrarioPieno(imp: Impostazioni): number {
+  return (
+    (imp.costoOrarioMedio ?? COSTO_ORARIO_MEDIO_DEFAULT) +
+    (imp.costiFissiOrari ?? COSTI_FISSI_ORARI_DEFAULT)
+  );
+}
 
 /** Cartella e nomi dei contratti indicati dall'utente: valgono finché non li
  *  cambia (così sono già compilati su ogni browser, non solo dove li ha
@@ -73,6 +103,16 @@ export function useImpostazioni(): Impostazioni {
     () => read(),
     () => VUOTE,
   );
+}
+
+// Le soglie campagne lette dalle impostazioni, coi default di fabbrica.
+export function soglieCampagneDa(imp: Impostazioni): SoglieCampagne {
+  return {
+    ctrMinimo: imp.ctrMinimo ?? SOGLIE_CAMPAGNE_DEFAULT.ctrMinimo,
+    convRateMinimo: imp.convRateMinimo ?? SOGLIE_CAMPAGNE_DEFAULT.convRateMinimo,
+    tolleranzaCpl: imp.tolleranzaCpl ?? SOGLIE_CAMPAGNE_DEFAULT.tolleranzaCpl,
+    cpmSoglia: imp.cpmSoglia ?? SOGLIE_CAMPAGNE_DEFAULT.cpmSoglia,
+  };
 }
 
 /**

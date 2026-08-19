@@ -212,6 +212,16 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           <p className="text-sm text-slate-500">
             {p.clienteNome} · {p.servizioNome}
           </p>
+          {/* L'OBIETTIVO (dal PED aziendale): perché si pubblica quello che
+              c'è nelle righe. Si scrive una volta e resta sul piano. */}
+          <input
+            defaultValue={p.obiettivo ?? ""}
+            onBlur={(e) =>
+              updatePiano(p.id, { obiettivo: e.target.value.trim() || undefined })
+            }
+            placeholder="Obiettivo: lead generation, visibilità…"
+            className="mt-1 w-full max-w-md rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+          />
         </div>
         <Link
           href="/piani"

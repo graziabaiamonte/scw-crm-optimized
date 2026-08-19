@@ -179,7 +179,11 @@ export function aggiornaRiga(codice: string, patch: Partial<RigaPreventivo>) {
  */
 export function addRigaLibera(): string {
   const d = read();
-  const codice = `LIB-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+  let codice = `LIB-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
+  // il codice è chiave insieme al preventivo: se per sfortuna esce uguale
+  // a una riga già presente, se ne pesca un altro
+  while (d.righe.some((x) => x.codice === codice))
+    codice = `LIB-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
   write({
     ...d,
     righe: [

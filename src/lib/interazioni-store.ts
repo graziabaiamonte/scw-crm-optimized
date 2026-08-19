@@ -76,3 +76,12 @@ export function useInterazioni(contattoId: string): Interazione[] {
   );
   return all.filter((i) => i.contattoId === contattoId);
 }
+
+/** TUTTE le interazioni, senza filtro: le leggono i Report. */
+export function useTutteInterazioni(): Interazione[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}

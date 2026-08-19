@@ -16,6 +16,8 @@ import {
   tipoContrattoDi,
   TIPO_CONTRATTO_LABELS,
   ricorrenteMensileDi,
+  eCampagna,
+  PIATTAFORME_CAMPAGNA,
   giorniPreparazioneDi,
   giorniOkClienteDi,
   GIORNI_PREPARAZIONE_DEFAULT,
@@ -384,6 +386,10 @@ function SchedaServizio({
           giri mensili dal preventivo accettato. Interruttore a sé: niente
           deduzioni da categoria o descrizione. */}
       <RicorrenteMensile s={s} aggiorna={aggiorna} />
+
+      {/* CAMPAGNA PUBBLICITARIA — interruttore vero anche questo: se acceso,
+          i progetti/giri nati da qui portano il riquadro «Dati campagna». */}
+      <CampagnaPubblicitaria s={s} aggiorna={aggiorna} />
 
       {/* Prezzi: prima l'acquisto (quanto costa a noi), poi la vendita al cliente */}
       {vedePrezzi && (
@@ -761,6 +767,70 @@ function RicorrenteMensile({
   );
 }
 
+// ── CAMPAGNA PUBBLICITARIA ──────────────────────────────────────────────
+// Interruttore vero sulla scheda, mai dedotto da nome o descrizione (stessa
+// regola delle figure, 19/08/2026). Acceso, ogni progetto/giro nato da
+// questo servizio porta il riquadro «Dati campagna»: obiettivo, periodo,
+// budget e risultati (spesa, impression, click, conversioni), coi KPI
+// calcolati dal CRM e i semafori del report campagne.
+function CampagnaPubblicitaria({
+  s,
+  aggiorna,
+}: {
+  s: Servizio;
+  aggiorna: (patch: Partial<Servizio>) => void;
+}) {
+  const acceso = eCampagna(s);
+  return (
+    <div
+      className={cn(
+        "rounded-lg border p-3",
+        acceso ? "border-sky-200 bg-sky-50/60" : "border-slate-200 bg-white",
+      )}
+    >
+      <label className="flex cursor-pointer items-start gap-2">
+        <input
+          type="checkbox"
+          checked={acceso}
+          onChange={(e) => aggiorna({ campagna: e.target.checked })}
+          className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-slate-800">
+            È una campagna pubblicitaria
+          </span>
+          <span className="block text-xs text-slate-500">
+            I progetti e i giri nati da questo servizio chiederanno i dati
+            della campagna (periodo, budget, spesa, impression, click,
+            conversioni) e finiranno nel report KPI con i semafori.
+          </span>
+        </span>
+      </label>
+      {acceso && (
+        <label className="mt-2 block border-t border-sky-200/70 pt-2">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Piattaforma
+          </span>
+          <select
+            value={s.piattaforma ?? ""}
+            onChange={(e) =>
+              aggiorna({ piattaforma: e.target.value || undefined })
+            }
+            className="input max-w-xs"
+          >
+            <option value="">—</option>
+            {PIATTAFORME_CAMPAGNA.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+}
+
 // ── Nuovo servizio a mano (solo Admin) ──────────────────────────────────
 function CreaServizio({ onDone }: { onDone: () => void }) {
   const [codice, setCodice] = useState("");
@@ -775,6 +845,8 @@ function CreaServizio({ onDone }: { onDone: () => void }) {
   // i giorni di anticipo si tarano poi nella scheda: qui basta dire SE si
   // ripete, per non allungare una maschera che deve restare rapida
   const [ricorrente, setRicorrente] = useState(false);
+  const [campagna, setCampagna] = useState(false);
+  const [piattaforma, setPiattaforma] = useState("");
   const chiSei = useChiSei();
   const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
   const gruppi = useGruppi();
@@ -793,6 +865,8 @@ function CreaServizio({ onDone }: { onDone: () => void }) {
         : undefined,
       ricorrenza: pagamento,
       ricorrenteMensile: ricorrente || undefined,
+      campagna: campagna || undefined,
+      piattaforma: campagna ? piattaforma || undefined : undefined,
       assegnatiA: assegnati,
     });
     avvisaAssegnati({
@@ -903,6 +977,39 @@ function CreaServizio({ onDone }: { onDone: () => void }) {
           </span>
         </span>
       </label>
+      <div className="flex flex-wrap items-start gap-3 sm:col-span-2">
+        <label className="flex cursor-pointer items-start gap-2">
+          <input
+            type="checkbox"
+            checked={campagna}
+            onChange={(e) => setCampagna(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300"
+          />
+          <span className="min-w-0">
+            <span className="block text-xs font-medium text-slate-600">
+              È una campagna pubblicitaria
+            </span>
+            <span className="block text-[11px] text-slate-400">
+              I suoi progetti/giri chiederanno budget, periodo e risultati.
+            </span>
+          </span>
+        </label>
+        {campagna && (
+          <select
+            value={piattaforma}
+            onChange={(e) => setPiattaforma(e.target.value)}
+            className="input max-w-[10rem]"
+            aria-label="Piattaforma della campagna"
+          >
+            <option value="">Piattaforma…</option>
+            {PIATTAFORME_CAMPAGNA.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
       <label className="block sm:col-span-2 lg:col-span-4">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Descrizione (la legge il cliente sotto la voce del preventivo)

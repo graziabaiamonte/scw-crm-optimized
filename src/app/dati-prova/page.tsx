@@ -32,10 +32,22 @@ import {
   updateLavoro,
   titoloProgetto,
   stepDi,
+  aggiornaStep,
+  aggiornaCampagna,
 } from "@/lib/lavori-store";
-// contratti/eventi/compiti non si creano più: servono solo per ripulire
-// quelli generati dalle versioni precedenti di questa pagina.
-import { useContratti, removeContratto } from "@/lib/contratti-store";
+import { useCosti, addCosto, removeCosto } from "@/lib/costi-store";
+import {
+  useTutteInterazioni,
+  addInterazione,
+  removeInterazione,
+} from "@/lib/interazioni-store";
+// eventi/compiti non si creano: il calendario di prova resta vuoto apposta.
+// Il CONTRATTO invece serve: è la fonte dei RICAVI del report Rendiconto.
+import {
+  useContratti,
+  addContratto,
+  removeContratto,
+} from "@/lib/contratti-store";
 import { useTickets, addTicket, removeTicket } from "@/lib/tickets-store";
 import { useEventi, removeEvento } from "@/lib/eventi-store";
 import { useCompiti, removeCompito } from "@/lib/compiti-store";
@@ -78,6 +90,8 @@ export default function DatiProvaPage() {
   const team = useTeam();
   const gruppi = useGruppi();
   const chiSei = useChiSei();
+  const costi = useCosti();
+  const interazioni = useTutteInterazioni();
   const [esito, setEsito] = useState<string[]>([]);
 
   // ── Quanti dati di prova ci sono adesso ────────────────────────────────
@@ -96,6 +110,8 @@ export default function DatiProvaPage() {
     "piani mensili": piani.filter(
       (x) => eDiProva(x.clienteNome) || eDiProva(x.servizioNome),
     ).length,
+    costi: costi.filter((c) => eDiProva(c.aziendaNome)).length,
+    interazioni: interazioni.filter((i) => eDiProva(i.testo)).length,
   };
   const totale = Object.values(conteggio).reduce((a, b) => a + b, 0);
 
@@ -117,6 +133,10 @@ export default function DatiProvaPage() {
     tickets.filter((t) => eDiProva(t.titolo)).forEach((t) => removeTicket(t.id));
     eventi.filter((e) => eDiProva(e.titolo)).forEach((e) => removeEvento(e.id));
     compiti.filter((c) => eDiProva(c.titolo)).forEach((c) => removeCompito(c.id));
+    costi.filter((c) => eDiProva(c.aziendaNome)).forEach((c) => removeCosto(c.id));
+    interazioni
+      .filter((i) => eDiProva(i.testo))
+      .forEach((i) => removeInterazione(i.id));
     // Le notifiche non hanno una funzione di cancellazione: si filtrano qui.
     try {
       const raw = leggiLocale("crm-notifiche");
@@ -168,6 +188,10 @@ export default function DatiProvaPage() {
     righe.push("2 aziende (Alfa cliente, Beta lead da richiamare oggi)");
 
     // 2) CONTATTI — le persone dentro le due aziende
+    // le RICORRENZE: una tra 3 giorni e una oggi, così si vede subito il
+    // promemoria nella campana (arriva entro una settimana dalla data)
+    const traTreGiorni = new Date(giorno(3));
+    const oggiStesso = new Date();
     addPersonaContatto({
       nome: `${M} Marco Rossi`,
       aziendaId: alfa.id,
@@ -175,6 +199,8 @@ export default function DatiProvaPage() {
       ruolo: "Titolare",
       telefono: "333 1111111",
       email: "marco@prova-alfa.it",
+      ricorrenzaData: `1980-${String(traTreGiorni.getMonth() + 1).padStart(2, "0")}-${String(traTreGiorni.getDate()).padStart(2, "0")}`,
+      ricorrenzaTipo: "compleanno",
     });
     addPersonaContatto({
       nome: `${M} Giulia Bianchi`,
@@ -183,8 +209,12 @@ export default function DatiProvaPage() {
       ruolo: "Responsabile marketing",
       telefono: "333 2222222",
       email: "giulia@prova-beta.it",
+      ricorrenzaData: `2015-${String(oggiStesso.getMonth() + 1).padStart(2, "0")}-${String(oggiStesso.getDate()).padStart(2, "0")}`,
+      ricorrenzaTipo: "anniversario",
     });
-    righe.push("2 contatti (uno per azienda)");
+    righe.push(
+      "2 contatti con ricorrenze (compleanno tra 3 giorni, anniversario oggi → campana 🔔)",
+    );
 
     // 3) PRODOTTI/SERVIZI — due servizi finti CON le sezioni di step, così i
     //    progetti che nascono dal preventivo hanno davvero qualcosa da fare.
@@ -486,6 +516,208 @@ export default function DatiProvaPage() {
     righe.push(
       `1 canone da 12 mesi: mese di avvio + ${conPiano.length} piani mensili (il primo approvato, il secondo con modifiche chieste)`,
     );
+
+    // 5-ter) STEP FATTI — qualche spunta con persone e tempi diversi, così
+    // i report «Ore per operatore» e «Rendiconto» hanno numeri veri.
+    // NB: si spuntano solo step di prova, dei progetti appena creati.
+    const spunte: [string, string, number, number][] = [
+      // [chi, nome, minuti, giorni fa]
+      ["diletta", "Diletta", 90, 1],
+      ["diletta", "Diletta", 120, 3],
+      ["kristal", "Kristal", 60, 2],
+      ["kristal", "Kristal", 90, 6],
+      ["simone", "Simone", 30, 1],
+      ["diletta", "Diletta", 60, 8],
+    ];
+    let daSpuntare = [...spunte];
+    for (const l of tuttiCreati) {
+      for (const s of stepDi(l)) {
+        const prossima = daSpuntare.shift();
+        if (!prossima) break;
+        const [pid, pnome, minuti, giorniFa] = prossima;
+        aggiornaStep(l.id, s.id, {
+          fatto: true,
+          fattoAt: giorno(-giorniFa, 15, 0),
+          fattoDaId: pid,
+          fattoDaNome: pnome,
+          quando: giorno(-giorniFa, 14, 0),
+          minuti,
+          assegnatoA: pid,
+          assegnatoNome: pnome,
+        });
+      }
+      if (daSpuntare.length === 0) break;
+    }
+    righe.push(
+      `${spunte.length - daSpuntare.length} step spuntati (Diletta/Kristal/Simone, tempi diversi → report ore)`,
+    );
+
+    // 5-quater) CAMPAGNA — un servizio di prova marcato «campagna» (il
+    // catalogo vero NON si tocca), venduto ad Alfa, coi numeri del mese già
+    // scritti: KPI calcolati e semaforo nel riquadro «Dati campagna».
+    const campMeta =
+      getServizioByCodice("PROVACAMPMETA") ??
+      addServizio({
+        codice: "PROVACAMPMETA",
+        nome: `${M} Campagna Meta`,
+        categoria: "Marketing",
+        ricorrenza: "una_tantum",
+        descrizione:
+          "Campagna sponsorizzata su Meta: testi, grafiche, pubblicazione e monitoraggio.",
+        prezzoNetto: 350,
+        campagna: true,
+        piattaforma: "Meta",
+        sezioni: [
+          {
+            id: crypto.randomUUID(),
+            nome: "Check-list di AVVIO",
+            bloccante: true,
+            step: ["Accesso all'account pubblicitario ricevuto"],
+          },
+          {
+            id: crypto.randomUUID(),
+            nome: "Lavorazione",
+            step: ["Testi", "Grafiche", "Pubblicazione"],
+          },
+        ],
+      });
+    updateServizio(campMeta.id, { campagna: true, piattaforma: "Meta" });
+    const p4 = archiviaPreventivo({
+      cliente: alfa.azienda!,
+      contattoId: alfa.id,
+      destinazione: "cliente",
+      stato: "accettato",
+      scontoPct: 0,
+      scadenza: giorno(25, 18, 0),
+      righe: [
+        {
+          codice: campMeta.codice,
+          nome: campMeta.nome,
+          ricorrenza: "una_tantum",
+          prezzoNetto: 350,
+          quantita: 1,
+          descrizione: campMeta.descrizione,
+        },
+      ],
+    });
+    const progettiCampagna = generaTaskDaPreventivo({
+      preventivoId: p4.id,
+      clienteNome: alfa.azienda!,
+      clienteId: alfa.id,
+      scadenza: giorno(25, 18, 0),
+      righe: [{ codice: campMeta.codice, nome: campMeta.nome, quantita: 1 }],
+      team: squadra,
+      creatoDaId: chiSei?.id,
+      creatoDaNome: chiSei?.nome ?? "Dati di prova",
+    });
+    const giroCampagna = progettiCampagna[0];
+    if (giroCampagna) {
+      // numeri pensati per accendere il semaforo GIALLO (CPM caro): si vede
+      // la diagnosi al lavoro senza inventare un disastro
+      aggiornaCampagna(giroCampagna.id, {
+        obiettivo: "Lead generation",
+        dal: giorno(-14).slice(0, 10),
+        al: giorno(0).slice(0, 10),
+        budget: 150,
+        spesa: 148,
+        impression: 4000,
+        click: 80,
+        conversioni: 6,
+        valoreConv: 600,
+        cplTarget: 20,
+      });
+    }
+    righe.push(
+      "1 campagna Meta coi numeri del mese (KPI e semaforo nella sveglia ⏰ e nel report Campagne)",
+    );
+
+    // 5-quinquies) COSTI — le uscite del Rendiconto, mesi diversi
+    addCosto({
+      aziendaId: alfa.id,
+      aziendaNome: alfa.azienda,
+      data: giorno(-35).slice(0, 10),
+      importo: 432,
+      descrizione: "50% ft n. 12/2026 grafico esterno",
+      tipo: "fornitore",
+    });
+    addCosto({
+      aziendaId: alfa.id,
+      aziendaNome: alfa.azienda,
+      data: giorno(-2).slice(0, 10),
+      importo: 150,
+      descrizione: "Rimborso trasferta shooting",
+      tipo: "varie",
+    });
+    addCosto({
+      aziendaId: alfa.id,
+      aziendaNome: alfa.azienda,
+      data: giorno(-5).slice(0, 10),
+      importo: 148,
+      descrizione: "Budget campagna Meta del mese",
+      tipo: "campagna",
+      progettoId: giroCampagna?.id,
+    });
+    addCosto({
+      aziendaId: beta.id,
+      aziendaNome: beta.azienda,
+      data: giorno(-10).slice(0, 10),
+      importo: 200,
+      descrizione: "Ft n. 7/2026 sviluppatore esterno",
+      tipo: "fornitore",
+    });
+    righe.push(
+      "4 costi esterni (fornitori/varie/campagna → Relazioni dell'azienda e report Rendiconto)",
+    );
+
+    // 5-septies) CONTRATTO — il canone attivo che dà i RICAVI al Rendiconto
+    // (mensile 400 € + una tantum nel mese d'inizio, partito due mesi fa)
+    addContratto({
+      contattoId: alfa.id,
+      clienteNome: alfa.azienda!,
+      oggetto: `${M} Canone social + logo`,
+      righe: [
+        {
+          codice: "PROVASOCIAL",
+          nome: `${M} Gestione social mensile`,
+          ricorrenza: "mensile",
+          prezzoNetto: 400,
+          quantita: 1,
+        },
+        {
+          codice: `${M}LOGO`,
+          nome: `${M} Logo aziendale`,
+          ricorrenza: "una_tantum",
+          prezzoNetto: 650,
+          quantita: 2,
+        },
+      ],
+      scontoPct: 0,
+      dataInizio: giorno(-65).slice(0, 10),
+      durataMesi: 12,
+      rinnovoAutomatico: false,
+      stato: "attivo",
+    });
+    righe.push(
+      "1 contratto attivo (canone 400 €/mese + una tantum → ricavi nel Rendiconto)",
+    );
+
+    // 5-sexies) INTERAZIONI — il registro dei contatti avuti
+    addInterazione({
+      contattoId: alfa.id,
+      tipo: "chiamata",
+      testo: `${M}: sentito Marco, ok alla variante del logo`,
+    });
+    addInterazione({
+      contattoId: beta.id,
+      tipo: "email",
+      testo: `${M}: mandato il piano editoriale in approvazione`,
+    });
+    addInterazione({
+      contattoId: beta.id,
+      tipo: "whatsapp",
+      testo: `${M}: Giulia conferma la call di venerdì`,
+    });
+    righe.push("3 interazioni (chiamata, email, WhatsApp → report Interazioni)");
 
     // 6) COMUNICAZIONI — due notifiche collegate alle aziende
     const tk1 = addTicket({

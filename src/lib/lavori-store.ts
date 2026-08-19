@@ -20,6 +20,7 @@ import {
   GIORNI_OK_CLIENTE_DEFAULT,
 } from "@/lib/servizi-store";
 import { areaDiServizio } from "@/lib/roles";
+import type { DatiCampagna } from "@/lib/campagne";
 // per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
 // (senso unico: piani-store non importa questo file, nessun giro)
 import { pianoDiLavoro, updateRigaPiano } from "@/lib/piani-store";
@@ -155,9 +156,25 @@ export type Lavoro = {
    *  che il mese cominci. Diversa da `scadenza`, che è la fine del mese in
    *  cui il lavoro va eseguito. */
   scadenzaPiano?: string;
+  /**
+   * DATI CAMPAGNA — solo per i progetti/giri di un servizio marcato «È una
+   * campagna» a catalogo: obiettivo, periodo, budget e risultati del mese
+   * (spesa, impression, click, conversioni). I KPI non si salvano: li
+   * calcola sempre il CRM da questi numeri (src/lib/campagne.ts).
+   */
+  campagna?: DatiCampagna;
   fatto: boolean;
   createdAt: string;
 };
+
+/** Aggiorna i dati campagna di un progetto/giro (fusione campo per campo). */
+export function aggiornaCampagna(lavoroId: string, patch: Partial<DatiCampagna>) {
+  write(
+    read().map((l) =>
+      l.id === lavoroId ? { ...l, campagna: { ...l.campagna, ...patch } } : l,
+    ),
+  );
+}
 
 // Stato effettivo (retro-compatibile con i lavori vecchi che hanno solo `fatto`).
 export function statoDi(l: Lavoro): StatoLavoro {

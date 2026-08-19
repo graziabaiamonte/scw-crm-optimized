@@ -152,6 +152,26 @@ export type Contatto = {
    */
   giorniPreparazione?: number;
   giorniOkCliente?: number;
+  /**
+   * MONTE ORE MENSILE pattuito col cliente (la colonna «Ore/mese» della
+   * check-list aziendale): serve al Residuo dei report — ore pattuite meno
+   * ore fatte (step spuntati) nel mese.
+   */
+  oreMese?: number | null;
+  // ── DATI DI FATTURAZIONE (19/08/2026: serviranno alle fatture) ──
+  partitaIva?: string;
+  codiceFiscale?: string; // se diverso dalla P.IVA
+  codiceSdi?: string; // codice destinatario per la fatturazione elettronica
+  pecFatturazione?: string;
+  // Sede legale, separata dall'indirizzo operativo qui sopra
+  sedeVia?: string;
+  sedeCap?: string;
+  sedeCitta?: string;
+  sedeProvincia?: string;
+  sedeNazione?: string;
+  iban?: string;
+  condizioniPagamento?: string; // es. "Bonifico 30gg df", "SDD mensile"
+  ivaDefault?: string; // aliquota o regime: "22", "esente art. 10"…
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;

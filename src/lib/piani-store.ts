@@ -156,6 +156,10 @@ export type Piano = {
   mese: string;
   righe: RigaPiano[];
   stato: StatoPiano;
+  /** L'OBIETTIVO del piano (19/08/2026, dal PED aziendale): lead generation,
+   *  visibilità, nuovi rivenditori… Dice al cliente e a chi lavora PERCHÉ
+   *  si pubblica quello che c'è nelle righe. */
+  obiettivo?: string;
   /** Nota generale del cliente (oltre a quelle riga per riga). */
   noteCliente?: string;
   // Le tappe, copiate dal giro così restano anche se il servizio cambia

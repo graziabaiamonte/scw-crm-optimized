@@ -13,12 +13,19 @@ alla volta nel SQL Editor di Supabase, controllando ogni volta.
 
 | # | Blocco | Da quali store | Stato |
 |---|---|---|---|
-| 01 | Persone e accessi | team, specializzazioni, gruppi | pronto |
-| 02 | Aziende e contatti | contatti, persone, interazioni, note, documenti | da fare |
-| 03 | Catalogo e vendita | servizi, sconti, preventivi, archivio preventivi, contratti | da fare |
-| 04 | Lavoro | lavori (progetti, sezioni, step, giri mensili), eventi, compiti, progressivi | da fare |
-| 05 | Piani mensili | piani (e le righe del piano) | da fare |
-| 06 | Contorno | notifiche, comunicazioni/ticket, impostazioni, cassaforte | da fare |
+| 01 | Persone e accessi | team, specializzazioni, gruppi | lanciato |
+| 02 | Aziende e contatti | contatti, persone, interazioni, note, documenti | lanciato |
+| 03 | Catalogo e vendita | servizi, sconti, preventivi, archivio preventivi, contratti | lanciato |
+| 04 | Lavoro | lavori (progetti, sezioni, step, giri mensili), eventi, compiti, progressivi | lanciato |
+| 05 | Piani mensili | piani (e le righe del piano) | lanciato |
+| 06 | Contorno | notifiche, comunicazioni/ticket, impostazioni, cassaforte | lanciato |
+| 07 | Accessi e login | trigger su auth.users, `mio_profilo()` | lanciato |
+| 08 | Livello dei gruppi | gruppi → ruolo | lanciato |
+| 09 | Scrittura degli attivi | regole di scrittura sui dati operativi | lanciato |
+| 10 | Step ↔ righe piano | `progetto_step.riga_piano_id` | lanciato |
+| 11 | Live e regole fini | canale realtime + fornitori/note/notifiche/cassaforte | lanciato |
+| 12 | Assegnatari e governo | colonne assegnati + governo nel canale live | lanciato |
+| 13 | Fondamenta dei report | campagne, costi, fatturazione, ricorrenze, report+widget | **da lanciare** |
 
 ## Due regole che ci siamo dati
 

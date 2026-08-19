@@ -19,9 +19,19 @@ import {
   ExternalLink,
   Link2,
   X,
+  Euro,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
 import { useContesto, TIPO_CONTESTO_LABELS } from "@/lib/contesto-store";
+import {
+  useCosti,
+  addCosto,
+  removeCosto,
+  TIPI_COSTO,
+  TIPO_COSTO_LABELS,
+  type TipoCosto,
+} from "@/lib/costi-store";
 import { usePersone } from "@/lib/persone-store";
 import { useTickets, STATO_TICKET_LABELS } from "@/lib/tickets-store";
 import {
@@ -49,7 +59,8 @@ type ChiaveVoce =
   | "aziende"
   | "assistenza"
   | "preventivi"
-  | "documenti";
+  | "documenti"
+  | "costi";
 
 const fmtData = (q: string) => new Date(q).toLocaleDateString("it-IT");
 
@@ -57,16 +68,22 @@ export function PannelloRelazioni() {
   const contesto = useContesto();
   const router = useRouter();
   const chiSei = useChiSei();
+  const { role } = useRole();
   const persone = usePersone();
   const tickets = useTickets();
   const preventivi = useArchivioPreventivi();
   const documenti = useDocumenti();
   const piani = usePiani();
+  const costi = useCosti();
   const [aperta, setAperta] = useState<ChiaveVoce | null>(null);
   const [suMobile, setSuMobile] = useState(false);
   const [collega, setCollega] = useState(false);
 
   if (!contesto) return null;
+
+  // I COSTI sono soldi: li vede solo la Proprietà/Amministrazione, come i
+  // prezzi. E vivono sulla scheda AZIENDA, dove il Rendiconto li attribuisce.
+  const vedeCosti = role === "admin" || role === "responsabile";
 
   // Contatti, ticket e preventivi vivono sull'AZIENDA: se sto guardando un
   // preventivo o un ticket, valgono quelli della sua azienda.
@@ -132,6 +149,13 @@ export function PannelloRelazioni() {
     documenti: documenti.filter(
       (d) => d.tipo === contesto.tipo && d.contestoId === contesto.id,
     ),
+    // le uscite attribuite all'azienda (fatture fornitori, varie, campagne)
+    costi:
+      vedeCosti && contesto.tipo === "azienda"
+        ? costi
+            .filter((c) => c.aziendaId === contesto.id)
+            .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
+        : [],
   };
 
   type Voce = {
@@ -189,6 +213,13 @@ export function PannelloRelazioni() {
         icon: FolderOpen,
         n: dati.documenti.length,
         mostra: true,
+      },
+      {
+        key: "costi",
+        label: "Costi",
+        icon: Euro,
+        n: dati.costi.length,
+        mostra: vedeCosti && contesto.tipo === "azienda",
       },
     ] as Voce[]
   ).filter((v) => v.mostra);
@@ -351,6 +382,14 @@ export function PannelloRelazioni() {
             </Elenco>
           )}
 
+          {aperta === "costi" && (
+            <PannelloCosti
+              aziendaId={contesto.id}
+              aziendaNome={contesto.titolo}
+              costi={dati.costi}
+            />
+          )}
+
           {aperta === "documenti" && (
             <div className="space-y-2 p-2">
               {collega ? (
@@ -477,6 +516,154 @@ function Voce({
         )}
       </button>
     </li>
+  );
+}
+
+// 💸 I COSTI dell'azienda: fatture fornitori, varie, budget campagne.
+// Sono l'ingrediente del Rendiconto (profitto = ricavi − ore − QUESTI).
+function PannelloCosti({
+  aziendaId,
+  aziendaNome,
+  costi,
+}: {
+  aziendaId: string;
+  aziendaNome?: string;
+  costi: ReturnType<typeof useCosti>;
+}) {
+  const oggi = new Date().toISOString().slice(0, 10);
+  const [aggiungi, setAggiungi] = useState(false);
+  const [data, setData] = useState(oggi);
+  const [importo, setImporto] = useState("");
+  const [tipo, setTipo] = useState<TipoCosto>("fornitore");
+  const [descrizione, setDescrizione] = useState("");
+
+  const euro = (v: number) =>
+    v.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+  const totale = costi.reduce((s, c) => s + (c.importo || 0), 0);
+
+  const salva = () => {
+    const n = Number(importo.replace(/\./g, "").replace(",", "."));
+    if (!data || !Number.isFinite(n) || n === 0) return;
+    addCosto({
+      aziendaId,
+      aziendaNome,
+      data,
+      importo: n,
+      tipo,
+      descrizione: descrizione.trim() || undefined,
+    });
+    setImporto("");
+    setDescrizione("");
+    setAggiungi(false);
+  };
+
+  return (
+    <div className="space-y-2 p-2">
+      {aggiungi ? (
+        <div className="space-y-1.5 rounded-lg border border-slate-200 p-2">
+          <input
+            type="date"
+            value={data}
+            onChange={(e) => setData(e.target.value)}
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+          />
+          <input
+            value={importo}
+            onChange={(e) => setImporto(e.target.value)}
+            inputMode="decimal"
+            placeholder="Importo € *"
+            autoFocus
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs tabular-nums"
+          />
+          <select
+            value={tipo}
+            onChange={(e) => setTipo(e.target.value as TipoCosto)}
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+          >
+            {TIPI_COSTO.map((t) => (
+              <option key={t} value={t}>
+                {TIPO_COSTO_LABELS[t]}
+              </option>
+            ))}
+          </select>
+          <input
+            value={descrizione}
+            onChange={(e) => setDescrizione(e.target.value)}
+            placeholder="Descrizione (es. 50% ft n. 0001/2026…)"
+            className="w-full rounded-md border border-slate-300 px-2 py-1 text-xs"
+          />
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={salva}
+              className="flex-1 rounded-md bg-slate-900 px-2 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              Salva costo
+            </button>
+            <button
+              type="button"
+              onClick={() => setAggiungi(false)}
+              className="rounded-md border border-slate-200 px-2 py-1.5 text-xs text-slate-500 hover:bg-slate-50"
+            >
+              Annulla
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAggiungi(true)}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+        >
+          <Plus className="h-4 w-4" /> Aggiungi costo
+        </button>
+      )}
+
+      {costi.length === 0 && !aggiungi ? (
+        <p className="px-1 py-2 text-xs text-slate-400">
+          Nessun costo attribuito a questa azienda.
+        </p>
+      ) : (
+        <>
+          {costi.length > 0 && (
+            <p className="px-1 text-[11px] text-slate-500">
+              Totale: <strong className="font-semibold">{euro(totale)}</strong>
+            </p>
+          )}
+          <ul className="space-y-1.5">
+            {costi.map((c) => (
+              <li key={c.id} className="rounded-lg border border-slate-200 p-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">
+                    {euro(c.importo)}
+                    <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                      {TIPO_COSTO_LABELS[c.tipo]}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeCosto(c.id)}
+                    aria-label="Elimina costo"
+                    className="grid h-6 w-6 shrink-0 place-items-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {c.descrizione && (
+                  <p className="mt-0.5 break-words text-[11px] text-slate-500">
+                    {c.descrizione}
+                  </p>
+                )}
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  {fmtData(c.data)}
+                  {c.creatoDaNome ? ` · ${c.creatoDaNome}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 

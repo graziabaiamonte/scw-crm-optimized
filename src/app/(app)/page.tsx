@@ -25,6 +25,7 @@ import {
   type TipoContatto,
 } from "@/lib/contatti-store";
 import { useLavori, progettoConcluso } from "@/lib/lavori-store";
+import { WidgetDashboard } from "@/components/widget-dashboard";
 
 // ---- helper date -----------------------------------------------------------
 function endOfToday() {
@@ -65,7 +66,7 @@ export default function OggiPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Oggi</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
           <p className="text-sm text-slate-500">
             {chiSei ? `Ciao ${chiSei.nome}. ` : ""}
             Il riepilogo della giornata.
@@ -95,6 +96,10 @@ export default function OggiPage() {
           nota="li lavori dalla sveglia ⏰"
         />
       </div>
+
+      {/* 🧩 I WIDGET PERSONALI (19/08/2026): i report che ognuno si aggancia
+          dal menù Report, col nome e nella forma che preferisce. */}
+      <WidgetDashboard />
 
       <Section title="Le mie azioni di oggi" count={azioni.length}>
         {azioni.length === 0 ? (

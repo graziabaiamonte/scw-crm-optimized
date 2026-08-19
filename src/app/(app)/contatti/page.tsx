@@ -27,6 +27,9 @@ import {
   addPersonaContatto,
   updatePersonaContatto,
   removePersonaContatto,
+  TIPI_RICORRENZA,
+  TIPO_RICORRENZA_LABELS,
+  type TipoRicorrenza,
   type PersonaContatto,
 } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
@@ -224,6 +227,13 @@ function FormPersona({
   const [telefono, setTelefono] = useState(persona?.telefono ?? "");
   const [email, setEmail] = useState(persona?.email ?? "");
   const [note, setNote] = useState(persona?.note ?? "");
+  // La ricorrenza commerciale: una data cara al contatto, ricordata ogni anno
+  const [ricorrenzaData, setRicorrenzaData] = useState(
+    persona?.ricorrenzaData?.slice(0, 10) ?? "",
+  );
+  const [ricorrenzaTipo, setRicorrenzaTipo] = useState<TipoRicorrenza>(
+    persona?.ricorrenzaTipo ?? "compleanno",
+  );
   const [errore, setErrore] = useState("");
   const chiSei = useChiSei();
   const gruppi = useGruppi();
@@ -247,6 +257,8 @@ function FormPersona({
       telefono: telefono.trim() || undefined,
       email: email.trim() || undefined,
       note: note.trim() || undefined,
+      ricorrenzaData: ricorrenzaData || undefined,
+      ricorrenzaTipo: ricorrenzaData ? ricorrenzaTipo : undefined,
       assegnatiA: assegnati,
     };
     const prima = persona?.assegnatiA ?? [];
@@ -390,6 +402,39 @@ function FormPersona({
         </span>
         <input value={note} onChange={(e) => setNote(e.target.value)} className="input" />
       </label>
+      {/* LA RICORRENZA (19/08/2026): data + tipo. Quando si avvicina, la
+          campanella la ricorda ogni anno: un augurio tiene legato il cliente. */}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block min-w-0 flex-1">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Data di ricordo
+          </span>
+          <input
+            type="date"
+            value={ricorrenzaData}
+            onChange={(e) => setRicorrenzaData(e.target.value)}
+            className="input"
+          />
+        </label>
+        <label className="block min-w-0 flex-1">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Tipo di ricorrenza
+          </span>
+          <select
+            value={ricorrenzaTipo}
+            onChange={(e) =>
+              setRicorrenzaTipo(e.target.value as TipoRicorrenza)
+            }
+            className="input"
+          >
+            {TIPI_RICORRENZA.map((t) => (
+              <option key={t} value={t}>
+                {TIPO_RICORRENZA_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       {/* Chi va informato di questo contatto */}
       <div className="sm:col-span-2 lg:col-span-3">
         <AssegnatoA value={assegnati} onChange={setAssegnati} />

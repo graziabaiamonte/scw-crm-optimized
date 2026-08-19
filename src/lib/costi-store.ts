@@ -1,0 +1,103 @@
+"use client";
+
+// 💸 COSTI ESTERNI — le uscite attaccate a un'azienda (cliente o progetto
+// interno): fatture dei fornitori, spese varie, budget delle campagne.
+// Nato il 19/08/2026 dal Rendiconto Excel: è l'ingrediente che mancava per
+// calcolare il profitto per cliente (ore × costo orario + QUESTI costi,
+// contro i ricavi dei contratti). Li vede e li scrive solo la Proprietà/
+// Amministrazione — sono soldi, valgono le stesse regole dei prezzi.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { firma } from "@/lib/team-store";
+
+export type TipoCosto = "fornitore" | "varie" | "campagna";
+
+export const TIPI_COSTO: TipoCosto[] = ["fornitore", "varie", "campagna"];
+export const TIPO_COSTO_LABELS: Record<TipoCosto, string> = {
+  fornitore: "Fornitore esterno",
+  varie: "Varie",
+  campagna: "Budget campagna",
+};
+
+export type Costo = {
+  id: string;
+  aziendaId: string; // a chi è attribuito (Contatto.id dell'azienda)
+  aziendaNome?: string; // snapshot leggibile
+  data: string; // ISO data: dà anche il mese del Rendiconto
+  importo: number; // € (netto)
+  descrizione?: string; // "50% ft n. 0001/2026 Gabriele Mortara"
+  tipo: TipoCosto;
+  progettoId?: string; // aggancio facoltativo al progetto
+  creatoDaId?: string;
+  creatoDaNome?: string;
+  createdAt: string;
+};
+
+const KEY = "crm-costi";
+const EMPTY: Costo[] = [];
+let cache: Costo[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Costo[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Costo[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Costo[]) {
+  cache = next;
+  if (typeof window !== "undefined") salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+export function addCosto(
+  c: Omit<Costo, "id" | "createdAt" | "creatoDaId" | "creatoDaNome">,
+): Costo {
+  const item: Costo = {
+    ...firma(),
+    ...c,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function updateCosto(id: string, patch: Partial<Costo>) {
+  write(read().map((c) => (c.id === id ? { ...c, ...patch } : c)));
+}
+
+export function removeCosto(id: string) {
+  write(read().filter((c) => c.id !== id));
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+/** Tutti i costi, oppure solo quelli di un'azienda. */
+export function useCosti(aziendaId?: string): Costo[] {
+  const tutti = useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+  if (!aziendaId) return tutti;
+  return tutti.filter((c) => c.aziendaId === aziendaId);
+}
+
+/** Lettura secca per i moduli (report), non per i componenti. */
+export function costiDi(aziendaId?: string): Costo[] {
+  return aziendaId ? read().filter((c) => c.aziendaId === aziendaId) : read();
+}
+
+/** "2026-03" del costo: il mese del Rendiconto. */
+export function meseDiCosto(c: Costo): string {
+  return (c.data || c.createdAt).slice(0, 7);
+}

@@ -1,0 +1,118 @@
+"use client";
+
+// 📊 REPORT SALVATI — le definizioni, non i risultati: i numeri escono
+// sempre dai dati vivi (fonti-report.ts) al momento in cui si guarda.
+// Ogni report ha un PROPRIETARIO: lo vede lui, chi ce l'ha in condivisione
+// e l'amministratore (che può anche crearne per un utente specifico).
+// Raggruppati per TIPOLOGIA libera ("Statistiche economiche", "Avanzamento
+// progetti"…): la lista a cascata del menù Report.
+import { useSyncExternalStore } from "react";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import type { FiltroReport } from "@/lib/fonti-report";
+
+export type FormaReport = "grafico" | "tabella" | "lista";
+export const FORME_REPORT: FormaReport[] = ["grafico", "tabella", "lista"];
+export const FORMA_LABELS: Record<FormaReport, string> = {
+  grafico: "Grafico",
+  tabella: "Tabella",
+  lista: "Lista",
+};
+
+export type Report = {
+  id: string;
+  nome: string;
+  /** il raggruppamento libero della lista a cascata */
+  tipologia?: string;
+  fonte: string;
+  filtri: FiltroReport[];
+  raggruppa?: string;
+  metrica?: "conteggio" | "somma";
+  campoSomma?: string;
+  colonne: string[];
+  forme: FormaReport[];
+  /** con chi è condiviso (id del team) */
+  condivisoCon: string[];
+  /** di chi è (id del team) */
+  proprietario: string;
+  createdAt: string;
+};
+
+const KEY = "crm-report";
+const EMPTY: Report[] = [];
+let cache: Report[] | null = null;
+const listeners = new Set<() => void>();
+
+function read(): Report[] {
+  if (cache) return cache;
+  if (typeof window === "undefined") return EMPTY;
+  try {
+    cache = JSON.parse(leggiLocale(KEY) || "[]") as Report[];
+  } catch {
+    cache = [];
+  }
+  return cache;
+}
+
+function write(next: Report[]) {
+  cache = next;
+  if (typeof window !== "undefined") salvaLocale(KEY, JSON.stringify(next));
+  listeners.forEach((l) => l());
+}
+
+export function addReport(r: Omit<Report, "id" | "createdAt">): Report {
+  const item: Report = {
+    ...r,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+  };
+  write([item, ...read()]);
+  return item;
+}
+
+export function updateReport(id: string, patch: Partial<Report>) {
+  write(read().map((r) => (r.id === id ? { ...r, ...patch } : r)));
+}
+
+export function removeReport(id: string) {
+  write(read().filter((r) => r.id !== id));
+}
+
+export function getReport(id: string): Report | undefined {
+  return read().find((r) => r.id === id);
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
+export function useReport(): Report[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(),
+    () => EMPTY,
+  );
+}
+
+/** I report che QUESTA persona può vedere: i suoi, i condivisi con lei,
+ *  e tutti se è amministratore (le regole del database dicono lo stesso). */
+export function visibiliA(
+  tutti: Report[],
+  personaId: string | null,
+  isAdmin: boolean,
+): Report[] {
+  if (isAdmin) return tutti;
+  if (!personaId) return [];
+  return tutti.filter(
+    (r) => r.proprietario === personaId || r.condivisoCon.includes(personaId),
+  );
+}
+
+/** Le tipologie in uso (per la lista a cascata e i suggerimenti). */
+export function tipologieDi(report: Report[]): string[] {
+  const set = new Set<string>();
+  report.forEach((r) => {
+    if (r.tipologia?.trim()) set.add(r.tipologia.trim());
+  });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
