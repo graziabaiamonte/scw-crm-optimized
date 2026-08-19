@@ -44,7 +44,7 @@ function isActive(pathname: string, href: string) {
 
 // Versione visibile in fondo al menu: serve a capire al volo se il browser
 // sta usando l'ultima versione dell'app o una vecchia copia in cache.
-export const VERSIONE_APP = "13/08/2026 · 12";
+export const VERSIONE_APP = "20/08/2026 · 13";
 
 // Navigazione a prova di app rimasta aperta: se il tap non cambia pagina
 // entro mezzo secondo (succede quando i file dell'app sono stati aggiornati
