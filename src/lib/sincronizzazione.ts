@@ -63,6 +63,11 @@ type Tabella = {
    *  (le regole del database rifiuterebbero comunque: qui si evita il
    *  tentativo e la spia rossa inutile) */
   soloAdmin?: boolean;
+  /** archivio RISERVATO a certi ruoli (es. costi → admin+responsabile):
+   *  chi non c'è nell'elenco non lo spinge — il database lo rifiuterebbe
+   *  comunque e la spia resterebbe rossa per niente (successo con Kristal
+   *  e i costi del capo rimasti nella cache del browser, 20/08/2026) */
+  soloRuoli?: string[];
   /** lo store salva un OGGETTO (impostazioni, progressivi), non un elenco:
    *  qui si spezza in righe {id, …} e si rimonta al contrario */
   oggetto?: boolean;
@@ -750,6 +755,8 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-costi",
     tabella: "costi",
+    // sono soldi: li spinge (e li vede) solo Proprietà/Amministrazione
+    soloRuoli: ["admin", "responsabile"],
     colonne: [
       ...BASE,
       ["aziendaId", "azienda_id"],
@@ -1141,6 +1148,11 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   if (t.soloAdmin) {
     const p = getProfiloVero();
     if (!p || (p.ruolo !== "admin" && !p.accessoTotale)) return;
+  }
+  // gli archivi riservati a certi ruoli: stessi criteri, elenco esplicito
+  if (t.soloRuoli) {
+    const p = getProfiloVero();
+    if (!p || (!t.soloRuoli.includes(p.ruolo) && !p.accessoTotale)) return;
   }
   const supabase = createClient();
   const foto = fotografie.get(t.chiave) ?? new Map<string, string>();
