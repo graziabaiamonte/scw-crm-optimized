@@ -32,7 +32,7 @@ export function riparaOrfaniReportWidget(): boolean {
   const report = leggi("crm-report");
   const reportPuliti = report
     .filter((r) => !r.proprietario || teamIds.has(String(r.proprietario)))
-    .map((r) => {
+    .map((r): Record_ => {
       const condivisi = Array.isArray(r.condivisoCon)
         ? (r.condivisoCon as string[]).filter((x) => teamIds.has(x))
         : [];
