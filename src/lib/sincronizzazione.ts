@@ -824,6 +824,7 @@ const TABELLE: Tabella[] = [
     colonne: [
       ...BASE,
       ["nome", "nome"],
+      ["tipologia", "tipologia"],
       ["oggetto", "oggetto"],
       ["mittenteNome", "mittente_nome"],
       ["mittenteEmail", "mittente_email"],

@@ -67,6 +67,13 @@ create table if not exists public.newsletter_campagne (
   creato_at         timestamptz not null default now()
 );
 
+-- (aggiunta della stessa sera) LA TIPOLOGIA: raggruppamento libero
+-- dell'elenco, come nei Report — «Mensile», «Auguri», «Promozioni»…
+-- Chi ha già lanciato il blocco può rilanciare TUTTO il blocco (è
+-- rieseguibile) o solo questa riga.
+alter table public.newsletter_campagne
+  add column if not exists tipologia text;
+
 -- ── I DESTINATARI (fotografati al salvataggio, de-duplicati per email) ─
 -- Snapshot volutamente senza vincoli verso contatti/aziende: lo storico
 -- di una campagna spedita non deve sbriciolarsi se una scheda si cancella.

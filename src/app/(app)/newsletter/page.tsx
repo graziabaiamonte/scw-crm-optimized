@@ -80,6 +80,17 @@ export default function NewsletterPage() {
   const [confermaEliminaId, setConfermaEliminaId] = useState<string | null>(
     null,
   );
+  // Il raggruppamento per TIPOLOGIA (chiesto il 21/08: «per non vedere
+  // nel tempo tutto il listone»): tendina sopra l'elenco + colonna.
+  const [tipologiaFiltro, setTipologiaFiltro] = useState("");
+  const tipologie = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of campagne) if (c.tipologia?.trim()) s.add(c.tipologia.trim());
+    return [...s].sort((a, b) => a.localeCompare(b));
+  }, [campagne]);
+  const campagneVisibili = tipologiaFiltro
+    ? campagne.filter((c) => (c.tipologia ?? "").trim() === tipologiaFiltro)
+    : campagne;
   const inModifica = campagne.find((c) => c.id === apertaId) ?? null;
 
   const [brevo, setBrevo] = useState<StatoBrevo>({
@@ -146,6 +157,19 @@ export default function NewsletterPage() {
           {r.nome}
         </button>
       ),
+    },
+    {
+      key: "tipologia",
+      label: "Tipologia",
+      filtro: (r) => r.tipologia ?? "",
+      render: (r) =>
+        r.tipologia ? (
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+            {r.tipologia}
+          </span>
+        ) : (
+          <span className="text-slate-300">—</span>
+        ),
     },
     {
       key: "oggetto",
@@ -261,6 +285,35 @@ export default function NewsletterPage() {
         />
       ) : (
         <>
+          {tipologie.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={tipologiaFiltro}
+                onChange={(e) => setTipologiaFiltro(e.target.value)}
+                aria-label="Filtra per tipologia"
+                className="input max-w-[16rem] py-1.5 text-sm"
+              >
+                <option value="">— tutte le tipologie —</option>
+                {tipologie.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              {tipologiaFiltro && (
+                <span className="text-xs text-slate-400">
+                  {campagneVisibili.length} campagne in «{tipologiaFiltro}» ·{" "}
+                  <button
+                    type="button"
+                    onClick={() => setTipologiaFiltro("")}
+                    className="text-blue-600 hover:underline"
+                  >
+                    vedi tutte
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
           {confermaEliminaId && (
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               La campagna «
@@ -279,7 +332,7 @@ export default function NewsletterPage() {
             </div>
           )}
           <ListaTabella
-            righe={campagne}
+            righe={campagneVisibili}
             colonne={colonne}
             onApri={apriScheda}
             onElimina={(r) => {
@@ -318,7 +371,16 @@ function FormCampagna({
 }) {
   const inviata = campagna?.stato === "inviata";
   const [nome, setNome] = useState(campagna?.nome ?? "");
+  const [tipologia, setTipologia] = useState(campagna?.tipologia ?? "");
   const [oggetto, setOggetto] = useState(campagna?.oggetto ?? "");
+  // Le tipologie già usate, per suggerirle mentre si scrive.
+  const tutteLeCampagne = useCampagneNewsletter();
+  const tipologieEsistenti = useMemo(() => {
+    const s = new Set<string>();
+    for (const c of tutteLeCampagne)
+      if (c.tipologia?.trim()) s.add(c.tipologia.trim());
+    return [...s].sort((a, b) => a.localeCompare(b));
+  }, [tutteLeCampagne]);
   const [mittenteNome, setMittenteNome] = useState(
     campagna?.mittenteNome ?? brevo.mittenti[0]?.nome ?? "Scalaweb",
   );
@@ -466,6 +528,7 @@ function FormCampagna({
     setErrore("");
     const dati = {
       nome: nome.trim(),
+      tipologia: tipologia.trim() || undefined,
       oggetto: oggetto.trim() || undefined,
       mittenteNome: mittenteNome.trim() || undefined,
       mittenteEmail: mittenteEmail.trim().toLowerCase() || undefined,
@@ -805,6 +868,32 @@ function FormCampagna({
           </p>
         )}
       </div>
+
+      {/* LA TIPOLOGIA: raggruppa l'elenco (si può dare anche a campagna
+          già inviata, per riordinare lo storico: salva da sola). */}
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Tipologia (raggruppa l&apos;elenco)
+        </span>
+        <input
+          value={tipologia}
+          onChange={(e) => setTipologia(e.target.value)}
+          onBlur={() => {
+            if (inviata && campagna)
+              updateCampagna(campagna.id, {
+                tipologia: tipologia.trim() || undefined,
+              });
+          }}
+          list="tipologie-newsletter"
+          placeholder="es. Mensile, Auguri, Promozioni"
+          className="input"
+        />
+        <datalist id="tipologie-newsletter">
+          {tipologieEsistenti.map((t) => (
+            <option key={t} value={t} />
+          ))}
+        </datalist>
+      </label>
 
       {/* ── I DESTINATARI ─────────────────────────────────────────────── */}
       <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">

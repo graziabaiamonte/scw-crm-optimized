@@ -52,6 +52,9 @@ export type StatoCampagna = "bozza" | "inviata";
 export type CampagnaNewsletter = {
   id: string;
   nome: string;
+  /** Raggruppamento libero dell'elenco (come nei Report): «Mensile»,
+   *  «Auguri», «Promozioni»… Serve a non vedere il listone unico. */
+  tipologia?: string;
   oggetto?: string;
   mittenteNome?: string;
   mittenteEmail?: string;
