@@ -5,7 +5,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Building2, KeyRound, X, Check } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
   updateContatto,
   relazioneDi,
@@ -252,68 +251,10 @@ export function SchedaAzienda({
             Lo stadio lo decide il PREVENTIVO (accettato ⇒ vinto + cliente) e
             i numeri si tirano fuori dai Report. Il dato resta nel record. */}
 
-        {/* PROSSIMA AZIONE COMMERCIALE (20/08/2026): prima si impostava solo
-            alla creazione dalla pagina Vendita e non si vedeva più da nessuna
-            parte. Con una data di oggi (o in ritardo) compare nella giornata
-            della Dashboard, in agenda e in campana; la spunta la chiude. */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
-          <span className="block text-xs font-medium text-slate-600">
-            Prossima azione commerciale
-          </span>
-          <span className="mb-2 block text-[11px] text-slate-400">
-            Cosa c&apos;è da fare con questa azienda: con la data compare nella
-            giornata della Dashboard e in agenda, la spunta la chiude.
-          </span>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">
-                Azione
-              </span>
-              <select
-                value={c.tipo === "lead" ? "da_fare" : c.tipo}
-                onChange={(e) =>
-                  set({ tipo: e.target.value as Contatto["tipo"], fatto: false })
-                }
-                className="input max-w-[11rem]"
-              >
-                <option value="chiamare">Da chiamare</option>
-                <option value="incontrare">Da incontrare</option>
-                <option value="da_fare">Da fare</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">
-                Quando
-              </span>
-              <input
-                type="datetime-local"
-                value={c.quando ? c.quando.slice(0, 16) : ""}
-                onChange={(e) =>
-                  set({
-                    quando: e.target.value
-                      ? new Date(e.target.value).toISOString()
-                      : undefined,
-                    fatto: false,
-                  })
-                }
-                className="input max-w-[13rem]"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() => set({ fatto: !c.fatto })}
-              className={cn(
-                "rounded-full px-2.5 py-1 text-xs font-medium",
-                c.fatto
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-red-100 text-red-700",
-              )}
-              title="Fatta = non compare più tra le cose di oggi"
-            >
-              {c.fatto ? "Fatta ✓" : "Da fare"}
-            </button>
-          </div>
-        </div>
+        {/* La «prossima azione commerciale» (da chiamare/incontrare/da fare
+            + quando) è stata TOLTA il 20/08/2026 con tutta la vecchia
+            gestione: i promemoria si mettono a CALENDARIO, non in
+            anagrafica. I campi tipo/quando/fatto restano nel dato. */}
 
         {/* TAPPE DEI PIANI MENSILI SU MISURA: vuote valgono quelle del
             prodotto/servizio. Servono per i clienti che rispondono in due

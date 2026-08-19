@@ -10,10 +10,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  Phone,
-  CalendarClock,
   ListTodo,
-  Check,
   AlarmClock,
   CalendarDays,
   ChevronDown,
@@ -24,11 +21,6 @@ import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
 import { useRole } from "@/components/role-context";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
-import {
-  useContatti,
-  toggleFatto,
-  type TipoContatto,
-} from "@/lib/contatti-store";
 import {
   useLavori,
   progettoConcluso,
@@ -68,13 +60,6 @@ const fmtOra = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-const fmt = (q: string) =>
-  new Date(q).toLocaleString("it-IT", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 const fmtData = (q?: string) =>
   q
     ? new Date(q).toLocaleDateString("it-IT", {
@@ -83,12 +68,6 @@ const fmtData = (q?: string) =>
       })
     : "—";
 
-const TIPO_LABEL: Record<TipoContatto, string> = {
-  lead: "Lead",
-  chiamare: "Da chiamare",
-  incontrare: "Da incontrare",
-  da_fare: "Da fare",
-};
 
 // Una voce della giornata: cosa, quando, dove si entra cliccando.
 type VoceGiornata = {
@@ -107,7 +86,6 @@ export default function DashboardPage() {
   const chiSei = useChiSei();
   const { role } = useRole();
   const gruppi = useGruppi();
-  const contatti = useContatti();
   const lavori = useLavori();
   const eventi = useEventi();
   const compiti = useCompiti();
@@ -187,15 +165,10 @@ export default function DashboardPage() {
           : a.titolo.localeCompare(b.titolo),
   );
 
-  // le AZIONI sui clienti (il campo «da chiamare/incontrare/da fare»
-  // dell'azienda): in giornata SOLO quelle con una data, di oggi o in
-  // ritardo — quelle senza data vivono nella scheda e in agenda, non qui
-  // (19/08/2026: prima il "senza data" contava come oggi e non tornava)
-  const azioni = contatti
-    .filter((c) => !c.fatto && c.tipo !== "lead" && !!c.quando && isDue(c.quando))
-    .sort((a, b) => (a.quando || "").localeCompare(b.quando || ""));
-
-  const totaleGiornata = voci.length + azioni.length;
+  // le vecchie «azioni sui clienti» (da chiamare/incontrare/da fare) sono
+  // state TOLTE il 20/08/2026: i promemoria si mettono a CALENDARIO, non
+  // in anagrafica (parola dell'utente). I campi restano solo nel dato.
+  const totaleGiornata = voci.length;
 
   // ── PROGETTI APERTI (gli stessi della sveglia) ─────────────────────────
   const progettiAperti = lavori
@@ -227,7 +200,7 @@ export default function DashboardPage() {
           label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
           value={totaleGiornata}
           icon={Sun}
-          nota="step a calendario, eventi, compiti, aziende da chiamare o incontrare"
+          nota="step a calendario, eventi e compiti di oggi"
           aperto={aperto === "giornata"}
           onToggle={() =>
             setAperto(aperto === "giornata" ? "" : "giornata")
@@ -284,56 +257,6 @@ export default function DashboardPage() {
                       <button type="button" onClick={v.apri} className={classe}>
                         {dentro}
                       </button>
-                    )}
-                  </li>
-                );
-              })}
-              {azioni.map((c) => {
-                const Icon =
-                  c.tipo === "chiamare"
-                    ? Phone
-                    : c.tipo === "incontrare"
-                      ? CalendarClock
-                      : ListTodo;
-                return (
-                  <li key={c.id} className="flex items-center gap-2 px-3 py-1 leading-tight hover:bg-slate-50">
-                    {/* la spunta «fatto» resta, in piccolo */}
-                    <button
-                      type="button"
-                      onClick={() => toggleFatto(c.id)}
-                      aria-label="Segna come fatto"
-                      className={cn(
-                        "grid h-4 w-4 shrink-0 place-items-center rounded-full border",
-                        c.fatto
-                          ? "border-slate-900 bg-slate-900 text-white"
-                          : "border-slate-300 text-transparent",
-                      )}
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                    <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                    <Link
-                      href={`/vendita/${c.id}`}
-                      className="min-w-0 flex-1 truncate text-xs font-medium text-blue-700 hover:underline"
-                    >
-                      {c.azienda || c.nome}
-                      <span className="ml-1.5 font-normal text-slate-400 no-underline">
-                        · {TIPO_LABEL[c.tipo]}
-                      </span>
-                    </Link>
-                    {c.quando && (
-                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
-                        {fmt(c.quando)}
-                      </span>
-                    )}
-                    {c.telefono && (
-                      <a
-                        href={`tel:${c.telefono}`}
-                        className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                        aria-label="Chiama"
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                      </a>
                     )}
                   </li>
                 );
