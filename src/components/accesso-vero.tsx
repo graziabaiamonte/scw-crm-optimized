@@ -72,6 +72,12 @@ export function AccessoVero() {
       // il browser la cache. Se la fusione iniziale ha cambiato i dati
       // locali, una ricarica sola per rileggerli (il segnalibro evita il
       // giro a vuoto: alla seconda passata la fusione non cambia niente).
+      // PRIMA della sincronizzazione: via gli eventuali orfani locali
+      // (report/widget di persone eliminate) che il database rifiuterebbe
+      // a ogni spinta — la cascata vale anche per il passato.
+      const { riparaOrfaniReportWidget } = await import("@/lib/riparazioni");
+      riparaOrfaniReportWidget();
+
       const { avviaSincronizzazione } = await import("@/lib/sincronizzazione");
       const cambiato = await avviaSincronizzazione();
       if (cambiato && !sessionStorage.getItem("crm-sync-ricaricato")) {
