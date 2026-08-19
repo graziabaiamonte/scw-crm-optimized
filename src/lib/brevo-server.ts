@@ -248,22 +248,40 @@ export type StatisticheCampagna = {
   bounce?: number;
 };
 
+type NumeriBrevo = {
+  sent?: number;
+  delivered?: number;
+  uniqueViews?: number;
+  uniqueClicks?: number;
+  unsubscriptions?: number;
+  softBounces?: number;
+  hardBounces?: number;
+};
+
 export async function statistiche(
   campagnaId: number,
 ): Promise<StatisticheCampagna> {
   const r = await brevo<{
-    statistics?: {
-      globalStats?: {
-        sent?: number;
-        delivered?: number;
-        uniqueViews?: number;
-        uniqueClicks?: number;
-        unsubscriptions?: number;
-        softBounces?: number;
-        hardBounces?: number;
-      };
-    };
+    statistics?: { globalStats?: NumeriBrevo; campaignStats?: NumeriBrevo[] };
   }>(`/emailCampaigns/${campagnaId}`);
+  // I numeri VERI stanno nelle statistiche PER LISTA (campaignStats):
+  // il riquadro "globale" per le campagne appena spedite resta a zero
+  // (visto dal vivo il 21/08/2026: globalStats tutto 0, campaignStats
+  // con sent/delivered/uniqueViews giusti). Si sommano le liste; il
+  // globale resta solo come riserva.
+  const liste = r.statistics?.campaignStats ?? [];
+  if (liste.length > 0) {
+    const somma = (campo: keyof NumeriBrevo) =>
+      liste.reduce((tot, x) => tot + (x[campo] ?? 0), 0);
+    return {
+      inviate: somma("sent"),
+      consegnate: somma("delivered"),
+      aperture: somma("uniqueViews"),
+      click: somma("uniqueClicks"),
+      disiscrizioni: somma("unsubscriptions"),
+      bounce: somma("softBounces") + somma("hardBounces"),
+    };
+  }
   const g = r.statistics?.globalStats;
   if (!g) return {};
   return {
