@@ -8,6 +8,7 @@
 // progetti"…): la lista a cascata del menù Report.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { rimuoviWidgetDiReport, rimuoviWidgetDiPersona } from "@/lib/widget-store";
 import type { FiltroReport } from "@/lib/fonti-report";
 
 export type FormaReport = "grafico" | "tabella" | "lista";
@@ -75,6 +76,31 @@ export function updateReport(id: string, patch: Partial<Report>) {
 
 export function removeReport(id: string) {
   write(read().filter((r) => r.id !== id));
+  // come nel database (on delete cascade): senza report, via i suoi widget —
+  // se restassero, la sincronizzazione li vedrebbe rifiutati (chiave esterna)
+  rimuoviWidgetDiReport(id);
+}
+
+/**
+ * CASCATA DELL'UTENTE ELIMINATO (lezione del 19/08: il database cancella a
+ * cascata i report di chi sparisce, e il browser deve fare lo stesso, sennò
+ * gli orfani locali vengono rifiutati a ogni spinta). Via i report di cui
+ * era proprietario (coi loro widget), via il suo nome dalle condivisioni.
+ */
+export function rimuoviReportDiPersona(personaId: string) {
+  const tutti = read();
+  const suoi = tutti.filter((r) => r.proprietario === personaId);
+  suoi.forEach((r) => rimuoviWidgetDiReport(r.id));
+  rimuoviWidgetDiPersona(personaId);
+  write(
+    tutti
+      .filter((r) => r.proprietario !== personaId)
+      .map((r) =>
+        r.condivisoCon.includes(personaId)
+          ? { ...r, condivisoCon: r.condivisoCon.filter((x) => x !== personaId) }
+          : r,
+      ),
+  );
 }
 
 export function getReport(id: string): Report | undefined {

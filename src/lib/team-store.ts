@@ -5,6 +5,7 @@
 // utenti veri con accessi propri e "chi sei" sparirà (lo dirà il login).
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { rimuoviReportDiPersona } from "@/lib/report-store";
 import type { Capability, Role } from "@/lib/roles";
 
 export type Persona = {
@@ -149,6 +150,10 @@ export function updatePersona(id: string, patch: Partial<Persona>) {
 
 export function removePersona(id: string) {
   write(read().filter((p) => p.id !== id));
+  // La CASCATA come nel database (19/08/2026): chi sparisce si porta via i
+  // suoi report e widget anche in locale, sennò restano orfani che il
+  // database rifiuta a ogni spinta (violazione di chiave esterna).
+  rimuoviReportDiPersona(id);
   if (readChiSei() === id) setChiSei(null);
 }
 

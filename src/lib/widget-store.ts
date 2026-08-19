@@ -73,6 +73,18 @@ export function removeWidget(id: string) {
   write(read().filter((w) => w.id !== id));
 }
 
+/** Via tutti i widget di un report (cascata: come fa il database). */
+export function rimuoviWidgetDiReport(reportId: string) {
+  const next = read().filter((w) => w.reportId !== reportId);
+  if (next.length !== read().length) write(next);
+}
+
+/** Via tutti i widget di una persona eliminata (cascata dell'utente). */
+export function rimuoviWidgetDiPersona(personaId: string) {
+  const next = read().filter((w) => w.proprietario !== personaId);
+  if (next.length !== read().length) write(next);
+}
+
 /** Scambia l'ordine col vicino (frecce ▲▼ nella dashboard). */
 export function spostaWidget(id: string, direzione: -1 | 1) {
   const tutti = read();
