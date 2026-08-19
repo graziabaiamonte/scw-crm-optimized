@@ -100,12 +100,16 @@ export function WidgetDashboard() {
                 ? -1
                 : a.titolo.localeCompare(b.titolo),
           );
-          const unaSola = elenco.length === 1;
+          // l'intestazione si vede SEMPRE quando la tipologia ha un nome
+          // (sennò il raggruppamento non si nota); sparisce solo per i
+          // widget senza tipologia, quando sono gli unici
+          const senzaNomeUnica =
+            elenco.length === 1 && elenco[0].titolo === "Senza tipologia";
           return (
             <div className="space-y-3">
               {elenco.map((sez) => (
                 <div key={sez.titolo}>
-                  {!unaSola && (
+                  {!senzaNomeUnica && (
                     <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                       {sez.titolo}
                       <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 font-medium normal-case text-slate-500">
