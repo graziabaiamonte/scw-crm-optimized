@@ -516,6 +516,18 @@ function RoleSwitcher({
         </Link>
       )}
 
+      {/* USCITA DI SICUREZZA (20/08/2026): se compare la tendina finta con
+          gli accessi ACCESI, c'è una sessione a metà (login sì, profilo no)
+          e senza questo link non si esce — successo al capo. */}
+      {process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" && (
+        <Link
+          href="/esci"
+          className="block text-[11px] font-medium text-slate-500 underline hover:text-slate-900"
+        >
+          Problemi con l&apos;account? Esci e rientra
+        </Link>
+      )}
+
       <span className="block text-[10px] text-slate-400">
         versione {VERSIONE_APP}
       </span>

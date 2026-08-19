@@ -43,9 +43,18 @@ export function AccessoVero() {
         return;
       }
 
-      const { data } = await supabase.rpc("mio_profilo");
+      const { data, error } = await supabase.rpc("mio_profilo");
+      if (!vivo) return;
+      // errore di rete/servizio: non si decide niente su un dato mancante
+      if (error) return;
       const p = (data as Profilo[] | null)?.[0];
-      if (!p || !vivo) return;
+      if (!p) {
+        // SESSIONE VERA MA NESSUNA SCHEDA COLLEGATA (20/08/2026: successo
+        // al capo — tendina finta e nessun Esci, «non mi permette di
+        // uscire»): meglio dirlo chiaro che restare a metà.
+        if (!percorso.startsWith("/in-attesa")) router.replace("/in-attesa");
+        return;
+      }
 
       setProfiloVero({
         id: p.id,
