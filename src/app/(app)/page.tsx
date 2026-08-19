@@ -227,7 +227,7 @@ export default function DashboardPage() {
           label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
           value={totaleGiornata}
           icon={Sun}
-          nota="step, eventi, compiti e clienti di oggi"
+          nota="step, eventi, compiti e aziende di oggi"
           aperto={aperto === "giornata"}
           onToggle={() =>
             setAperto(aperto === "giornata" ? "" : "giornata")

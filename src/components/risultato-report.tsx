@@ -116,10 +116,27 @@ function Barre({
         <div
           key={g.nome}
           title={`${g.nome}: ${formattaValore(g.valore, risultato.metricaTipo)}`}
-          className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-2"
+          className={cn(
+            "grid items-center gap-2",
+            compatto
+              ? "grid-cols-[minmax(0,6.5rem)_1fr_auto]"
+              : "grid-cols-[minmax(0,10rem)_1fr_auto]",
+          )}
         >
-          <span className="truncate text-[11px] text-slate-600">{g.nome}</span>
-          <div className="h-3.5 rounded-r-[4px] bg-slate-100">
+          <span
+            className={cn(
+              "truncate text-slate-600",
+              compatto ? "text-[10px]" : "text-[11px]",
+            )}
+          >
+            {g.nome}
+          </span>
+          <div
+            className={cn(
+              "rounded-r-[4px] bg-slate-100",
+              compatto ? "h-2.5" : "h-3.5",
+            )}
+          >
             <div
               className={cn(
                 "h-full rounded-r-[4px]",
@@ -128,7 +145,12 @@ function Barre({
               style={{ width: `${(Math.abs(g.valore) / massimo) * 100}%` }}
             />
           </div>
-          <span className="text-[11px] font-medium tabular-nums text-slate-700">
+          <span
+            className={cn(
+              "font-medium tabular-nums text-slate-700",
+              compatto ? "text-[10px]" : "text-[11px]",
+            )}
+          >
             {formattaValore(g.valore, risultato.metricaTipo)}
           </span>
         </div>
@@ -188,7 +210,7 @@ function Torta({
         viewBox="0 0 42 42"
         role="img"
         aria-label="Grafico a torta"
-        className={cn("shrink-0", compatto ? "h-20 w-20" : "h-32 w-32")}
+        className={cn("shrink-0", compatto ? "h-16 w-16" : "h-32 w-32")}
       >
         {fetteSvg}
       </svg>
@@ -244,8 +266,18 @@ export function TabellaReport({
     const totaleValore =
       Math.round(gruppi.reduce((s, g) => s + g.valore, 0) * 100) / 100;
     return (
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
+      <div
+        className={cn(
+          "overflow-x-auto",
+          compatta && "[&_td]:!py-0.5 [&_th]:!py-0.5",
+        )}
+      >
+        <table
+          className={cn(
+            "w-full text-left",
+            compatta ? "text-[11px]" : "text-xs",
+          )}
+        >
           <thead>
             <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-400">
               <th className="px-1.5 py-1 font-medium">Gruppo</th>
@@ -340,8 +372,18 @@ export function TabellaReport({
         : righe.slice(0, RIGHE_ANTEPRIMA);
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs">
+    <div
+      className={cn(
+        "overflow-x-auto",
+        compatta && "[&_td]:!py-0.5 [&_th]:!py-0.5",
+      )}
+    >
+      <table
+        className={cn(
+          "w-full text-left",
+          compatta ? "text-[11px]" : "text-xs",
+        )}
+      >
         <thead>
           <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-400">
             {campi.map((c) => (
@@ -440,7 +482,7 @@ export function ListaReport({
     return (
       <ul className="divide-y divide-slate-100">
         {gruppi.slice(0, compatta ? 6 : undefined).map((g) => (
-          <li key={g.nome} className="flex items-center justify-between gap-2 px-1 py-1">
+          <li key={g.nome} className={cn("flex items-center justify-between gap-2 px-1", compatta ? "py-0.5" : "py-1")}>
             <span className="min-w-0 truncate text-xs text-slate-700">
               {g.nome}
             </span>
@@ -459,7 +501,7 @@ export function ListaReport({
   return (
     <ul className="divide-y divide-slate-100">
       {daMostrare.map((r, i) => (
-        <li key={String(r.id ?? i)} className="px-1 py-1">
+        <li key={String(r.id ?? i)} className={cn("px-1", compatta ? "py-0.5" : "py-1")}>
           <span className="block truncate text-xs font-medium text-slate-800">
             {formattaValore(r[primo.id], primo.tipo)}
           </span>
@@ -494,8 +536,8 @@ export function TotaleReport({ risultato }: { risultato: RisultatoReport }) {
       Math.round(risultato.gruppi.reduce((s, g) => s + g.valore, 0) * 100) /
       100;
     return (
-      <div className="py-1">
-        <span className="block text-2xl font-semibold tabular-nums text-slate-900">
+      <div className="py-0.5">
+        <span className="block text-xl font-semibold tabular-nums text-slate-900">
           {formattaValore(valore, risultato.metricaTipo)}
         </span>
         <span className="block text-[11px] text-slate-400">
@@ -507,8 +549,8 @@ export function TotaleReport({ risultato }: { risultato: RisultatoReport }) {
   }
   const primoTotale = risultato.campi.find((c) => c.id in risultato.totali);
   return (
-    <div className="py-1">
-      <span className="block text-2xl font-semibold tabular-nums text-slate-900">
+    <div className="py-0.5">
+      <span className="block text-xl font-semibold tabular-nums text-slate-900">
         {primoTotale
           ? formattaValore(risultato.totali[primoTotale.id], primoTotale.tipo)
           : risultato.conteggio.toLocaleString("it-IT")}

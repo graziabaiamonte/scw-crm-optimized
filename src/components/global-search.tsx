@@ -1,17 +1,61 @@
 "use client";
 
+// 🔎 RICERCA GLOBALE (Ctrl/⌘+K) — dal 20/08/2026 cerca IN TUTTO IL CRM:
+// aziende, contatti, prodotti/servizi, preventivi, progetti, piani,
+// comunicazioni, eventi, compiti, report (e costi, per chi vede i soldi).
+// Ogni risultato porta DENTRO la sua scheda; i progetti aprono la sveglia ⏰
+// già posizionata. Le zone riservate restano riservate anche qui
+// (fornitori e costi solo per Proprietà/Amministrazione).
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Search, Users, Wrench } from "lucide-react";
-import { useContatti } from "@/lib/contatti-store";
-import { useLavori, DEST_LABELS } from "@/lib/lavori-store";
+import {
+  Search,
+  Building2,
+  Contact,
+  Package,
+  FileText,
+  AlarmClock,
+  CalendarRange,
+  LifeBuoy,
+  CalendarDays,
+  ListTodo,
+  BarChart3,
+  Euro,
+} from "lucide-react";
+import { useRole } from "@/components/role-context";
+import { useChiSei } from "@/lib/team-store";
+import { useContatti, zoneVisibili, relazioneDi } from "@/lib/contatti-store";
+import { usePersone } from "@/lib/persone-store";
+import { useServizi } from "@/lib/servizi-store";
+import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useLavori, etichettaMese } from "@/lib/lavori-store";
+import { usePiani } from "@/lib/piani-store";
+import { useTickets } from "@/lib/tickets-store";
+import { useEventi } from "@/lib/eventi-store";
+import { useCompiti } from "@/lib/compiti-store";
+import { useCosti } from "@/lib/costi-store";
+import { useReport, visibiliA } from "@/lib/report-store";
+import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+
+const PER_GRUPPO = 5; // risultati per contenitore: la lista resta leggibile
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const contatti = useContatti();
+  const { role } = useRole();
+  const chiSei = useChiSei();
+  const aziende = useContatti();
+  const persone = usePersone();
+  const servizi = useServizi();
+  const preventivi = useArchivioPreventivi();
   const lavori = useLavori();
+  const piani = usePiani();
+  const tickets = useTickets();
+  const eventi = useEventi();
+  const compiti = useCompiti();
+  const costi = useCosti();
+  const report = useReport();
 
   // Scorciatoia Ctrl/⌘+K per aprire, Esc per chiudere.
   useEffect(() => {
@@ -36,18 +80,105 @@ export function GlobalSearch() {
   }, [open]);
 
   const query = q.trim().toLowerCase();
-  const match = (...parts: (string | undefined)[]) =>
+  const match = (...parts: (string | undefined | null)[]) =>
     parts.filter(Boolean).join(" ").toLowerCase().includes(query);
 
-  const contattiRes = query
-    ? contatti
-        .filter((c) => match(c.azienda, c.nome, c.settore, c.telefono, c.email))
-        .slice(0, 6)
+  const vedeSoldi = role === "admin" || role === "responsabile";
+  const zone = zoneVisibili(role);
+
+  // ── ogni contenitore, filtrato dalla stessa domanda ────────────────────
+  const aziendeRes = query
+    ? aziende
+        .filter((c) => zone.includes(relazioneDi(c)))
+        .filter((c) =>
+          match(
+            c.azienda,
+            c.nome,
+            c.settore,
+            ...(c.settori ?? []),
+            c.telefono,
+            c.email,
+            c.citta,
+            c.partitaIva,
+          ),
+        )
+        .slice(0, PER_GRUPPO)
     : [];
-  const lavoriRes = query
-    ? lavori.filter((l) => match(l.titolo, l.cliente)).slice(0, 6)
+  const personeRes = query
+    ? persone
+        .filter((p) => match(p.nome, p.aziendaNome, p.ruolo, p.email, p.telefono))
+        .slice(0, PER_GRUPPO)
     : [];
-  const nessuno = query && contattiRes.length === 0 && lavoriRes.length === 0;
+  const serviziRes = query
+    ? servizi
+        .filter((s) => match(s.codice, s.nome, s.categoria))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const preventiviRes = query
+    ? preventivi
+        .filter((p) =>
+          match(p.cliente, ...p.righe.map((r) => r.nome), ...p.righe.map((r) => r.codice)),
+        )
+        .slice(0, PER_GRUPPO)
+    : [];
+  const progettiRes = query
+    ? lavori
+        .filter((l) => match(l.titolo, l.cliente, l.servizioCodice))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const pianiRes = query
+    ? piani
+        .filter((x) =>
+          match(x.clienteNome, x.servizioNome, x.obiettivo, etichettaMese(x.mese)),
+        )
+        .slice(0, PER_GRUPPO)
+    : [];
+  const ticketRes = query
+    ? tickets
+        .filter((t) => match(t.titolo, t.aziendaNome, t.descrizione))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const eventiRes = query
+    ? eventi
+        .filter((e) => match(e.titolo, e.contattoNome, ...(e.personaNomi ?? [])))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const compitiRes = query
+    ? compiti
+        .filter((c) => match(c.titolo, c.cliente, c.assegnatoNome))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const reportRes = query
+    ? visibiliA(report, chiSei?.id ?? null, role === "admin")
+        .filter((r) => match(r.nome, r.tipologia))
+        .slice(0, PER_GRUPPO)
+    : [];
+  const costiRes =
+    query && vedeSoldi
+      ? costi
+          .filter((c) => match(c.descrizione, c.aziendaNome, c.tipo))
+          .slice(0, PER_GRUPPO)
+      : [];
+
+  const nessuno =
+    query &&
+    [
+      aziendeRes,
+      personeRes,
+      serviziRes,
+      preventiviRes,
+      progettiRes,
+      pianiRes,
+      ticketRes,
+      eventiRes,
+      compitiRes,
+      reportRes,
+      costiRes,
+    ].every((r) => r.length === 0);
+
+  const chiudi = () => setOpen(false);
+  const euro = (v: number) =>
+    v.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
 
   return (
     <>
@@ -57,7 +188,7 @@ export function GlobalSearch() {
         className="ml-auto flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-400 hover:bg-slate-50 md:ml-0 md:w-full md:max-w-sm"
       >
         <Search className="h-4 w-4" />
-        <span className="hidden md:inline">Cerca cliente, lavoro…</span>
+        <span className="hidden md:inline">Cerca in tutto il CRM…</span>
         <kbd className="ml-auto hidden rounded border border-slate-200 px-1.5 text-xs md:inline">
           Ctrl K
         </kbd>
@@ -66,7 +197,7 @@ export function GlobalSearch() {
       {open && (
         <div
           className="fixed inset-0 z-50 flex justify-center bg-black/30 p-4 pt-[12vh]"
-          onClick={() => setOpen(false)}
+          onClick={chiudi}
         >
           <div
             className="h-fit w-full max-w-lg overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
@@ -78,7 +209,7 @@ export function GlobalSearch() {
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder="Cerca cliente, lead, lavoro…"
+                placeholder="Cerca azienda, contatto, preventivo, progetto…"
                 className="w-full py-3 text-sm outline-none"
               />
             </div>
@@ -86,7 +217,9 @@ export function GlobalSearch() {
             <div className="max-h-[60vh] overflow-y-auto">
               {!query && (
                 <p className="px-4 py-8 text-center text-sm text-slate-400">
-                  Scrivi per cercare tra contatti e lavori.
+                  Scrivi per cercare in tutto il CRM: aziende, contatti,
+                  prodotti, preventivi, progetti, piani, comunicazioni,
+                  calendario e report.
                 </p>
               )}
               {nessuno && (
@@ -95,35 +228,203 @@ export function GlobalSearch() {
                 </p>
               )}
 
-              {contattiRes.length > 0 && (
-                <Group label="Contatti">
-                  {contattiRes.map((c) => (
+              {aziendeRes.length > 0 && (
+                <Group label="Aziende">
+                  {aziendeRes.map((c) => (
                     <Row
                       key={c.id}
                       href={`/vendita/${c.id}`}
-                      icon={Users}
+                      icon={Building2}
                       title={c.azienda || c.nome}
-                      subtitle={[c.nome !== (c.azienda || c.nome) ? c.nome : null, c.settore, c.telefono]
+                      subtitle={[
+                        c.nome !== (c.azienda || c.nome) ? c.nome : null,
+                        (c.settori ?? []).join(", ") || c.settore,
+                        c.citta,
+                        c.telefono,
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
-                      onGo={() => setOpen(false)}
+                      onGo={chiudi}
                     />
                   ))}
                 </Group>
               )}
 
-              {lavoriRes.length > 0 && (
-                <Group label="Lavori">
-                  {lavoriRes.map((l) => (
+              {personeRes.length > 0 && (
+                <Group label="Contatti">
+                  {personeRes.map((p) => (
                     <Row
-                      key={l.id}
-                      href="/"
-                      icon={Wrench}
-                      title={l.titolo}
-                      subtitle={[DEST_LABELS[l.capability], l.cliente]
+                      key={p.id}
+                      href={`/contatti?apri=${p.id}`}
+                      icon={Contact}
+                      title={p.nome}
+                      subtitle={[p.aziendaNome, p.ruolo, p.telefono]
                         .filter(Boolean)
                         .join(" · ")}
-                      onGo={() => setOpen(false)}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {serviziRes.length > 0 && (
+                <Group label="Prodotti/Servizi">
+                  {serviziRes.map((s) => (
+                    <Row
+                      key={s.id}
+                      href={`/prodotti?apri=${s.id}`}
+                      icon={Package}
+                      title={s.nome}
+                      subtitle={[s.codice, s.categoria].filter(Boolean).join(" · ")}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {preventiviRes.length > 0 && (
+                <Group label="Preventivi">
+                  {preventiviRes.map((p) => (
+                    <Row
+                      key={p.id}
+                      href={`/preventivi?apri=${p.id}`}
+                      icon={FileText}
+                      title={p.cliente}
+                      subtitle={`${p.righe.length} voci · ${new Date(p.data).toLocaleDateString("it-IT")}`}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {progettiRes.length > 0 && (
+                <Group label="Progetti">
+                  {progettiRes.map((l) => (
+                    <Row
+                      key={l.id}
+                      icon={AlarmClock}
+                      title={
+                        l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : "")
+                      }
+                      subtitle={[l.cliente, l.assegnatiNomi?.join(", ")]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onGo={() => {
+                        chiudi();
+                        // la sveglia si apre già posizionata sul progetto
+                        if ((l.sezioni?.length ?? 0) > 0)
+                          apriProgettoNellaSveglia(l.id);
+                      }}
+                      href={(l.sezioni?.length ?? 0) > 0 ? undefined : "/"}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {pianiRes.length > 0 && (
+                <Group label="Piani mensili">
+                  {pianiRes.map((x) => (
+                    <Row
+                      key={x.id}
+                      href={`/piani?apri=${x.id}`}
+                      icon={CalendarRange}
+                      title={`${etichettaMese(x.mese)} · ${x.clienteNome}`}
+                      subtitle={[x.servizioNome, x.obiettivo]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {ticketRes.length > 0 && (
+                <Group label="Comunicazioni">
+                  {ticketRes.map((t) => (
+                    <Row
+                      key={t.id}
+                      href={`/assistenza?apri=${t.id}`}
+                      icon={LifeBuoy}
+                      title={t.titolo}
+                      subtitle={t.aziendaNome}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {eventiRes.length > 0 && (
+                <Group label="Eventi">
+                  {eventiRes.map((e) => (
+                    <Row
+                      key={e.id}
+                      href="/calendario"
+                      icon={CalendarDays}
+                      title={e.titolo}
+                      subtitle={[
+                        new Date(e.quando).toLocaleString("it-IT", {
+                          day: "2-digit",
+                          month: "2-digit",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                        e.contattoNome,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {compitiRes.length > 0 && (
+                <Group label="Compiti">
+                  {compitiRes.map((c) => (
+                    <Row
+                      key={c.id}
+                      href="/calendario"
+                      icon={ListTodo}
+                      title={c.titolo}
+                      subtitle={[c.cliente, c.assegnatoNome]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {reportRes.length > 0 && (
+                <Group label="Report">
+                  {reportRes.map((r) => (
+                    <Row
+                      key={r.id}
+                      href={`/report?apri=${r.id}`}
+                      icon={BarChart3}
+                      title={r.nome}
+                      subtitle={r.tipologia}
+                      onGo={chiudi}
+                    />
+                  ))}
+                </Group>
+              )}
+
+              {costiRes.length > 0 && (
+                <Group label="Costi">
+                  {costiRes.map((c) => (
+                    <Row
+                      key={c.id}
+                      href={`/vendita/${c.aziendaId}`}
+                      icon={Euro}
+                      title={`${euro(c.importo)}${c.descrizione ? ` — ${c.descrizione}` : ""}`}
+                      subtitle={[
+                        c.aziendaNome,
+                        new Date(c.data).toLocaleDateString("it-IT"),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      onGo={chiudi}
                     />
                   ))}
                 </Group>
@@ -160,31 +461,40 @@ function Row({
   subtitle,
   onGo,
 }: {
-  href: string;
+  /** senza indirizzo la riga è un'azione (es. aprire la sveglia) */
+  href?: string;
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   subtitle?: string;
   onGo: () => void;
 }) {
+  const dentro = (
+    <>
+      <Icon className="h-4 w-4 shrink-0 text-slate-400" />
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium text-slate-800">
+          {title}
+        </span>
+        {subtitle && (
+          <span className="block truncate text-xs text-slate-400">
+            {subtitle}
+          </span>
+        )}
+      </span>
+    </>
+  );
+  const classe = "flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50";
   return (
     <li>
-      <Link
-        href={href}
-        onClick={onGo}
-        className="flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50"
-      >
-        <Icon className="h-4 w-4 shrink-0 text-slate-400" />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-medium text-slate-800">
-            {title}
-          </span>
-          {subtitle && (
-            <span className="block truncate text-xs text-slate-400">
-              {subtitle}
-            </span>
-          )}
-        </span>
-      </Link>
+      {href ? (
+        <Link href={href} onClick={onGo} className={classe}>
+          {dentro}
+        </Link>
+      ) : (
+        <button type="button" onClick={onGo} className={classe}>
+          {dentro}
+        </button>
+      )}
     </li>
   );
 }

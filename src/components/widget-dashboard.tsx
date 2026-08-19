@@ -147,7 +147,7 @@ export function WidgetDashboard() {
                         </span>
                       </p>
                     )}
-                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                    <div className="grid gap-1.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                       {sez.voci.map((w) => {
                         const i = widget.findIndex((x) => x.id === w.id);
                         return (
@@ -196,7 +196,7 @@ function CardWidget({
   );
 
   return (
-    <div className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white p-2">
+    <div className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white p-1.5">
       <div className="mb-1 flex items-center gap-0.5">
         {rinomina ? (
           <input
