@@ -807,7 +807,9 @@ function FormUtente({ onDone }: { onDone: () => void }) {
   const [gruppoId, setGruppoId] = useState("");
   const [caps, setCaps] = useState<Capability[]>([]);
 
-  const salva = () => {
+  const [erroreAccesso, setErroreAccesso] = useState("");
+
+  const salva = async () => {
     if (!nome.trim()) return;
     const g = gruppi.find((x) => x.id === gruppoId);
     const creata = addPersona({
@@ -819,6 +821,37 @@ function FormUtente({ onDone }: { onDone: () => void }) {
     });
     // entra subito nel gruppo scelto
     if (g && creata) impostaMembri(g.id, [...g.membri, creata.id]);
+    // CON EMAIL E PASSWORD L'ACCESSO SI CREA QUI (20/08/2026): un giro solo,
+    // niente pulsanti a parte. Se il server dice no, l'utente resta creato
+    // e l'errore si legge — l'accesso si ritenta dalla sua scheda.
+    if (creata && email.trim() && password) {
+      try {
+        const r = await fetch("/api/accessi/imposta", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            utenteId: creata.id,
+            nome: nome.trim(),
+            email: email.trim(),
+            password,
+            ruolo: g ? livelloDiGruppo(g) : "operativo",
+          }),
+        });
+        const d = await r.json();
+        if (!d.ok) {
+          setErroreAccesso(
+            (d.errore ?? "Accesso non creato.") +
+              " L'utente è stato creato: sistemalo dalla sua scheda.",
+          );
+          return;
+        }
+      } catch {
+        setErroreAccesso(
+          "Il server non risponde: l'utente è creato ma l'accesso no. Riprova dalla sua scheda.",
+        );
+        return;
+      }
+    }
     onDone();
   };
 
@@ -917,6 +950,11 @@ function FormUtente({ onDone }: { onDone: () => void }) {
         </div>
       )}
 
+      {erroreAccesso && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          {erroreAccesso}
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <button
           type="button"
@@ -1020,6 +1058,15 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
       accessoTotale: eProprieta && bozza.accessoTotale ? true : undefined,
       colore: bozza.colore || undefined,
     });
+    // SALVA FA TUTTO (20/08/2026): se c'è la mail e una password scritta —
+    // o la mail è cambiata su un accesso già attivo — l'account vero si
+    // crea/aggiorna qui, senza pulsanti a parte (il doppio passaggio
+    // «Salva + Attiva accesso» aveva già fregato l'utente).
+    const emailCambiata =
+      bozza.email.trim() !== (p.email ?? "") && !!bozza.email.trim();
+    if (bozza.email.trim() && (bozza.password || emailCambiata)) {
+      void attivaAccesso();
+    }
   };
 
   return (
@@ -1175,38 +1222,32 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
             </div>
           </div>
 
-          {/* L'ACCESSO VERO: la mail e la password qui sopra diventano il
-              login. Il pulsante scrive l'account su Supabase (via server):
-              per una persona nuova servono tutti e due; per una già attiva
-              la password si può lasciare vuota (resta quella che ha). */}
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 sm:col-span-2 lg:col-span-4">
-            <KeyRound className="h-4 w-4 shrink-0 text-slate-400" />
-            <span className="min-w-0 flex-1 text-[11px] text-slate-500">
-              <strong className="text-slate-700">Accesso al CRM:</strong> con
-              email e password scritte qui sopra. Password vuota = resta
-              quella che la persona ha già.
-            </span>
-            <button
-              type="button"
-              onClick={attivaAccesso}
-              disabled={accesso.stato === "attesa" || !bozza.email.trim()}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
-            >
-              {accesso.stato === "attesa" ? "Un attimo…" : "Attiva accesso"}
-            </button>
+          {/* L'ACCESSO VERO lo fa SALVA: mail + password scritte qui sopra
+              diventano il login (password vuota = resta quella che ha).
+              Il vecchio pulsante «Attiva accesso» separato è stato tolto il
+              20/08/2026: due passaggi per un'azione sola confondevano. */}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <p className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-400">
+              <KeyRound className="h-3.5 w-3.5 shrink-0" />
+              Salvando, email e password diventano l&apos;accesso al CRM
+              (password vuota: resta quella che la persona ha già).
+            </p>
+            {accesso.stato === "attesa" && (
+              <p className="mb-1 text-xs font-medium text-slate-500">
+                Sto scrivendo l&apos;accesso…
+              </p>
+            )}
             {accesso.stato === "ok" && (
-              <span className="text-xs font-medium text-emerald-700">
-                Accesso attivo: può entrare da /login.
-              </span>
+              <p className="mb-1 text-xs font-medium text-emerald-700">
+                Accesso attivo: può entrare da /login con questa email e
+                password.
+              </p>
             )}
             {accesso.stato === "errore" && (
-              <span className="w-full text-xs font-medium text-red-700">
-                {accesso.testo}
-              </span>
+              <p className="mb-1 text-xs font-medium text-red-700">
+                Scheda salvata, ma l&apos;accesso no: {accesso.testo}
+              </p>
             )}
-          </div>
-
-          <div className="sm:col-span-2 lg:col-span-4">
             <BarraSalva
               cambiato={cambiato}
               onSalva={salva}
