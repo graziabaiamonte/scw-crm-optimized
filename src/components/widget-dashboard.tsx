@@ -76,19 +76,64 @@ export function WidgetDashboard() {
           appena entri.
         </p>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {widget.map((w, i) => (
-            <CardWidget
-              key={w.id}
-              w={w}
-              report={visibili.find((r) => r.id === w.reportId)}
-              dati={dati}
-              vedeSoldi={vedeSoldi}
-              primo={i === 0}
-              ultimo={i === widget.length - 1}
-            />
-          ))}
-        </div>
+        // I widget stanno insieme per TIPOLOGIA del loro report (20/08/2026,
+        // richiesta dell'utente): «Statistiche economiche» fa da intestazione
+        // ai suoi widget, come nell'elenco del menù Report. Con una sola
+        // sezione senza nome, l'intestazione non serve e non si vede.
+        (() => {
+          const sezioni = new Map<
+            string,
+            { titolo: string; voci: typeof widget }
+          >();
+          widget.forEach((w) => {
+            const r = visibili.find((x) => x.id === w.reportId);
+            const titolo = r?.tipologia?.trim() || "Senza tipologia";
+            const chiave = titolo.toLowerCase();
+            const s = sezioni.get(chiave) ?? { titolo, voci: [] };
+            s.voci.push(w);
+            sezioni.set(chiave, s);
+          });
+          const elenco = [...sezioni.values()].sort((a, b) =>
+            a.titolo === "Senza tipologia"
+              ? 1
+              : b.titolo === "Senza tipologia"
+                ? -1
+                : a.titolo.localeCompare(b.titolo),
+          );
+          const unaSola = elenco.length === 1;
+          return (
+            <div className="space-y-3">
+              {elenco.map((sez) => (
+                <div key={sez.titolo}>
+                  {!unaSola && (
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                      {sez.titolo}
+                      <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 font-medium normal-case text-slate-500">
+                        {sez.voci.length}
+                      </span>
+                    </p>
+                  )}
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {sez.voci.map((w) => {
+                      const i = widget.findIndex((x) => x.id === w.id);
+                      return (
+                        <CardWidget
+                          key={w.id}
+                          w={w}
+                          report={visibili.find((r) => r.id === w.reportId)}
+                          dati={dati}
+                          vedeSoldi={vedeSoldi}
+                          primo={i === 0}
+                          ultimo={i === widget.length - 1}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()
       )}
     </section>
   );

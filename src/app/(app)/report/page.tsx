@@ -85,16 +85,26 @@ function Pagina() {
   const visibili = visibiliA(tutti, chiSei?.id ?? null, isAdmin);
   const aperto = apri ? visibili.find((r) => r.id === apri) : undefined;
 
-  // elenco a cascata: tipologia → report (le tipologie in ordine alfabetico)
+  // elenco a cascata: tipologia → report (le tipologie in ordine alfabetico,
+  // maiuscole e minuscole non fanno tipologie diverse)
   const gruppi = useMemo(() => {
-    const m = new Map<string, Report[]>();
+    const m = new Map<string, { titolo: string; report: Report[] }>();
     visibili.forEach((r) => {
-      const t = r.tipologia?.trim() || SENZA_TIPOLOGIA;
-      m.set(t, [...(m.get(t) ?? []), r]);
+      const titolo = r.tipologia?.trim() || SENZA_TIPOLOGIA;
+      const chiave = titolo.toLowerCase();
+      const g = m.get(chiave) ?? { titolo, report: [] };
+      g.report.push(r);
+      m.set(chiave, g);
     });
-    return [...m.entries()].sort((a, b) =>
-      a[0] === SENZA_TIPOLOGIA ? 1 : b[0] === SENZA_TIPOLOGIA ? -1 : a[0].localeCompare(b[0]),
-    );
+    return [...m.values()]
+      .sort((a, b) =>
+        a.titolo === SENZA_TIPOLOGIA
+          ? 1
+          : b.titolo === SENZA_TIPOLOGIA
+            ? -1
+            : a.titolo.localeCompare(b.titolo),
+      )
+      .map((g) => [g.titolo, g.report] as const);
   }, [visibili]);
 
   const vai = (id: string | null) => {
