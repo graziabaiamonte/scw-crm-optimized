@@ -22,6 +22,39 @@ function leggi(chiave: string): Record_[] {
 }
 
 /**
+ * LA CACHE È DI CHI È ENTRATO (20/08/2026): se in questo browser prima ci
+ * lavorava un altro (successo: i widget del capo nel browser dove poi è
+ * entrata Kristal), i suoi report e widget locali NON sono di chi entra —
+ * il database li rifiuterebbe a ogni spinta (RLS, spia rossa fissa). Qui si
+ * tolgono dalla cache: nel database, quelli veri del proprietario restano.
+ * L'amministratore li tiene tutti (lui può vederli e spingerli).
+ */
+export function riparaPerUtente(utenteId: string, eAdmin: boolean): boolean {
+  if (eAdmin) return false;
+  let riparato = false;
+
+  const report = leggi("crm-report");
+  const miei = report.filter(
+    (r) =>
+      r.proprietario === utenteId ||
+      (Array.isArray(r.condivisoCon) &&
+        (r.condivisoCon as string[]).includes(utenteId)),
+  );
+  if (miei.length !== report.length) {
+    salvaLocale("crm-report", JSON.stringify(miei));
+    riparato = true;
+  }
+
+  const widget = leggi("crm-widget");
+  const mieiWidget = widget.filter((w) => w.proprietario === utenteId);
+  if (mieiWidget.length !== widget.length) {
+    salvaLocale("crm-widget", JSON.stringify(mieiWidget));
+    riparato = true;
+  }
+  return riparato;
+}
+
+/**
  * Via i report di proprietari che non esistono più e i widget rimasti senza
  * report (o senza proprietario). Torna true se ha buttato qualcosa.
  */

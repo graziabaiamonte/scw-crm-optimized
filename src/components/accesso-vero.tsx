@@ -73,10 +73,14 @@ export function AccessoVero() {
       // locali, una ricarica sola per rileggerli (il segnalibro evita il
       // giro a vuoto: alla seconda passata la fusione non cambia niente).
       // PRIMA della sincronizzazione: via gli eventuali orfani locali
-      // (report/widget di persone eliminate) che il database rifiuterebbe
-      // a ogni spinta — la cascata vale anche per il passato.
-      const { riparaOrfaniReportWidget } = await import("@/lib/riparazioni");
+      // (report/widget di persone eliminate) e i report/widget DI ALTRI
+      // rimasti in questo browser (cambio di utente sulla stessa macchina):
+      // il database li rifiuterebbe a ogni spinta, spia rossa fissa.
+      const { riparaOrfaniReportWidget, riparaPerUtente } = await import(
+        "@/lib/riparazioni"
+      );
       riparaOrfaniReportWidget();
+      riparaPerUtente(p.id, p.ruolo === "admin");
 
       const { avviaSincronizzazione } = await import("@/lib/sincronizzazione");
       const cambiato = await avviaSincronizzazione();

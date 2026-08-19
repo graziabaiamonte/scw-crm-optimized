@@ -102,8 +102,12 @@ const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon:
 
 // Il CALENDARIO non sta più nel menu laterale: si apre dall'icona dedicata
 // in alto a destra, accanto agli alert (vedi AppShell).
+// REPORT sta nel menù di TUTTI (20/08/2026): i report e i widget della
+// dashboard sono personali — «ogni utente si crea i suoi» — quindi ogni
+// livello deve poter entrare nel menù che li crea. I campi coi soldi
+// restano comunque nascosti a chi non deve vederli.
 const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
-  venditore: [OGGI, CONTATTI, AZIENDE, PREVENTIVI, ASSISTENZA],
+  venditore: [OGGI, CONTATTI, AZIENDE, PREVENTIVI, REPORT, ASSISTENZA],
   responsabile: [
     OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, ASSISTENZA,
   ],
@@ -120,7 +124,7 @@ export function navFor(role: Role, capabilities: Capability[]): NavItem[] {
   // di menù per la produzione, che non esiste.
   const items: NavItem[] = [OGGI];
   if (capabilities.includes("preventivista")) items.push(PRODOTTI, PREVENTIVI);
-  items.push(ASSISTENZA);
+  items.push(REPORT, ASSISTENZA);
   return items;
 }
 
