@@ -4,7 +4,6 @@
 // Fuori dalla cornice dell'app: niente menù, solo la porta.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -105,12 +104,10 @@ export default function PaginaLogin() {
           {inCorso ? "Un attimo…" : "Entra"}
         </button>
 
+        {/* Niente registrazione: il CRM è a gestione interna (19/08/2026).
+            Gli accessi li crea l'amministratore da Utenti e Gruppi. */}
         <p className="text-center text-xs text-slate-500">
-          Non hai ancora un account?{" "}
-          <Link href="/registrati" className="font-medium underline">
-            Registrati
-          </Link>{" "}
-          — poi l&apos;amministratore ti darà l&apos;accesso.
+          Email e password te le dà l&apos;amministratore del CRM.
         </p>
       </form>
     </main>

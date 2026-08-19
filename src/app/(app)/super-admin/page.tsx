@@ -18,7 +18,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
-import { PannelloAccessi } from "@/components/pannello-accessi";
 import {
   useSconti,
   addSconto,
@@ -70,8 +69,10 @@ import {
 } from "@/lib/roles";
 
 type Tab = { key: string; label: string };
+// La tab «Accessi» è stata tolta il 19/08/2026: la registrazione dall'esterno
+// è chiusa e gli account si creano da Utenti e Gruppi (mail + password +
+// pulsante «Attiva accesso»), quindi la coda di approvazione non serve più.
 const TABS: Tab[] = [
-  { key: "accessi", label: "Accessi" },
   { key: "utenti", label: "Utenti e Gruppi" },
   { key: "sconti", label: "Sconti" },
   { key: "parametri", label: "Parametri" },
@@ -123,7 +124,6 @@ export default function SuperAdminPage() {
         ))}
       </div>
 
-      {tab === "accessi" && <PannelloAccessi />}
       {tab === "utenti" && <PannelloUtenti />}
       {tab === "sconti" && <PannelloSconti />}
       {tab === "parametri" && <PannelloParametri />}
@@ -965,6 +965,40 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
     ? livelloDiGruppo(gruppoScelto) === "admin"
     : false;
 
+  // ── ACCESSO AL CRM (19/08/2026): mail e password di QUESTA scheda
+  // diventano il login vero. Niente più registrazione dall'esterno.
+  const [accesso, setAccesso] = useState<
+    | { stato: "fermo" }
+    | { stato: "attesa" }
+    | { stato: "ok" }
+    | { stato: "errore"; testo: string }
+  >({ stato: "fermo" });
+
+  const attivaAccesso = async () => {
+    setAccesso({ stato: "attesa" });
+    try {
+      const r = await fetch("/api/accessi/imposta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          utenteId: p.id,
+          nome: bozza.nome.trim() || p.nome,
+          email: bozza.email.trim(),
+          password: bozza.password,
+          ruolo: gruppoScelto ? livelloDiGruppo(gruppoScelto) : p.ruolo,
+        }),
+      });
+      const d = await r.json();
+      if (d.ok) setAccesso({ stato: "ok" });
+      else setAccesso({ stato: "errore", testo: d.errore ?? "Non riuscito." });
+    } catch {
+      setAccesso({
+        stato: "errore",
+        testo: "Il server non risponde: riprova tra un attimo.",
+      });
+    }
+  };
+
   const salva = () => {
     // il gruppo: dentro quello scelto, fuori dagli altri principali
     gruppiPrincipali(gruppi).forEach((g) => {
@@ -1139,6 +1173,37 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
                 );
               })}
             </div>
+          </div>
+
+          {/* L'ACCESSO VERO: la mail e la password qui sopra diventano il
+              login. Il pulsante scrive l'account su Supabase (via server):
+              per una persona nuova servono tutti e due; per una già attiva
+              la password si può lasciare vuota (resta quella che ha). */}
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 sm:col-span-2 lg:col-span-4">
+            <KeyRound className="h-4 w-4 shrink-0 text-slate-400" />
+            <span className="min-w-0 flex-1 text-[11px] text-slate-500">
+              <strong className="text-slate-700">Accesso al CRM:</strong> con
+              email e password scritte qui sopra. Password vuota = resta
+              quella che la persona ha già.
+            </span>
+            <button
+              type="button"
+              onClick={attivaAccesso}
+              disabled={accesso.stato === "attesa" || !bozza.email.trim()}
+              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+            >
+              {accesso.stato === "attesa" ? "Un attimo…" : "Attiva accesso"}
+            </button>
+            {accesso.stato === "ok" && (
+              <span className="text-xs font-medium text-emerald-700">
+                Accesso attivo: può entrare da /login.
+              </span>
+            )}
+            {accesso.stato === "errore" && (
+              <span className="w-full text-xs font-medium text-red-700">
+                {accesso.testo}
+              </span>
+            )}
           </div>
 
           <div className="sm:col-span-2 lg:col-span-4">

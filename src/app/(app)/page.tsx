@@ -57,7 +57,6 @@ export default function OggiPage() {
   const azioni = contatti
     .filter((c) => !c.fatto && c.tipo !== "lead" && isDue(c.quando))
     .sort((a, b) => (a.quando || "").localeCompare(b.quando || ""));
-  const leads = contatti.filter((c) => c.tipo === "lead" && !c.fatto);
   const progettiAperti = lavori.filter(
     (l) => (l.sezioni?.length ?? 0) > 0 && !progettoConcluso(l),
   );
@@ -81,9 +80,12 @@ export default function OggiPage() {
         </Link>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Contatti totali" value={contatti.length} icon={UserPlus} />
-        <Stat label="Lead aperti" value={leads.length} icon={UserPlus} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat
+          label="Aziende in anagrafica"
+          value={contatti.length}
+          icon={UserPlus}
+        />
         <Stat
           label="Azioni di oggi"
           value={azioni.length}
@@ -142,26 +144,11 @@ export default function OggiPage() {
         )}
       </Section>
 
-      <Section title="Lead da ricontattare" count={leads.length}>
-        {leads.length === 0 ? (
-          <Empty>Nessun lead in attesa.</Empty>
-        ) : (
-          leads.map((c) => (
-            <CheckRow
-              key={c.id}
-              done={c.fatto}
-              onToggle={() => toggleFatto(c.id)}
-              title={c.azienda || c.nome}
-              subtitle={
-                <>
-                  <UserPlus className="h-3 w-3" /> Lead
-                  {c.settore && <> · {c.settore}</>}
-                </>
-              }
-            />
-          ))
-        )}
-      </Section>
+      {/* «Lead da ricontattare» e il quadrotto «Lead aperti» sono stati
+          TOLTI il 19/08/2026 (richiesta dell'utente): erano rimasugli della
+          vecchia pipeline — qui non si gestiscono lead, ci sono contatti e
+          aziende, e lo stadio lo decide il preventivo. Le statistiche si
+          fanno coi Report e i widget qui sopra. */}
     </div>
   );
 }
