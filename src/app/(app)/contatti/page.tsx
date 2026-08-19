@@ -162,6 +162,12 @@ function PaginaContatti() {
     },
   ];
 
+  // SCHEDA APERTA ⇒ L'ELENCO SPARISCE (regola di casa, 14/08/2026: «se poi
+  // ci entro dentro devo vedere tutti i suoi dati ma non più la lista»).
+  // Contatti era rimasta l'ultima con la maschera sovrapposta: allineata
+  // il 19/08/2026 su segnalazione dell'utente.
+  const aperta = formAperto || !!inModifica;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -170,24 +176,30 @@ function PaginaContatti() {
             <Contact className="h-6 w-6" /> Contatti
           </h1>
           <p className="text-sm text-slate-500">
-            Le persone: referenti e interlocutori collegati alle aziende.
+            {inModifica
+              ? "Scheda del contatto."
+              : formAperto
+                ? "Nuovo contatto."
+                : "Le persone: referenti e interlocutori collegati alle aziende."}
           </p>
         </div>
-        {/* Il pulsante Password sta DENTRO la scheda del singolo contatto */}
-        <button
-          type="button"
-          onClick={() => {
-            setInModifica(null);
-            setFormAperto((v) => !v);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-        >
-          {formAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {formAperto ? "Chiudi" : "Crea"}
-        </button>
+        {/* Il pulsante Password sta DENTRO la scheda del singolo contatto;
+            con una scheda aperta il Crea si nasconde (si torna con la X). */}
+        {!aperta && (
+          <button
+            type="button"
+            onClick={() => {
+              setInModifica(null);
+              setFormAperto(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            <Plus className="h-4 w-4" /> Crea
+          </button>
+        )}
       </div>
 
-      {(formAperto || inModifica) && (
+      {aperta ? (
         <FormPersona
           persona={inModifica}
           aziende={aziendeVisibili.map((a) => ({
@@ -199,15 +211,15 @@ function PaginaContatti() {
             setInModifica(null);
           }}
         />
+      ) : (
+        <ListaTabella
+          righe={persone}
+          colonne={colonne}
+          onApri={apriScheda}
+          onElimina={(r) => removePersonaContatto(r.id)}
+          vuoto="Nessun contatto ancora. Tocca Crea per aggiungere una persona."
+        />
       )}
-
-      <ListaTabella
-        righe={persone}
-        colonne={colonne}
-        onApri={apriScheda}
-        onElimina={(r) => removePersonaContatto(r.id)}
-        vuoto="Nessun contatto ancora. Tocca Crea per aggiungere una persona."
-      />
     </div>
   );
 }
