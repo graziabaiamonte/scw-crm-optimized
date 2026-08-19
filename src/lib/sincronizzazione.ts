@@ -178,7 +178,7 @@ const TABELLE: Tabella[] = [
             .filter((s) =>
               [
                 "oggi","calendario","contatti","aziende","prodotti",
-                "preventivi","report","assistenza","super-admin",
+                "preventivi","report","assistenza","newsletter","super-admin",
               ].includes(s),
             )
             .map((s) => ({
@@ -394,6 +394,10 @@ const TABELLE: Tabella[] = [
       ["iban", "iban"],
       ["condizioniPagamento", "condizioni_pagamento"],
       ["ivaDefault", "iva_default"],
+      // 21/08/2026: il consenso newsletter della casella aziendale
+      ["consensoNewsletter", "consenso_newsletter"],
+      ["consensoData", "consenso_data"],
+      ["consensoOrigine", "consenso_origine"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],
@@ -413,6 +417,10 @@ const TABELLE: Tabella[] = [
       // 19/08/2026: la ricorrenza commerciale (compleanno…)
       ["ricorrenzaData", "ricorrenza_data"],
       ["ricorrenzaTipo", "ricorrenza_tipo"],
+      // 21/08/2026: il consenso newsletter della persona
+      ["consensoNewsletter", "consenso_newsletter"],
+      ["consensoData", "consenso_data"],
+      ["consensoOrigine", "consenso_origine"],
       ["assegnatoA", "assegnato_a"],
       ...FIRMA,
     ],
@@ -805,6 +813,61 @@ const TABELLE: Tabella[] = [
       ["proprietario", "proprietario"],
       ["createdAt", "creato_at"],
     ],
+  },
+
+  // ── LE NEWSLETTER DI SCALAWEB (21/08/2026) ────────────────────────────
+  // La campagna è il padre, i destinatari fotografati sono il figlio
+  // (stessa strategia dei membri dei gruppi: si cancellano e riscrivono).
+  {
+    chiave: "crm-newsletter",
+    tabella: "newsletter_campagne",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["oggetto", "oggetto"],
+      ["mittenteNome", "mittente_nome"],
+      ["mittenteEmail", "mittente_email"],
+      ["modelloId", "modello_id"],
+      ["modelloNome", "modello_nome"],
+      ["stato", "stato", "bozza"],
+      ["brevoCampagnaId", "brevo_campagna_id"],
+      ["brevoListaId", "brevo_lista_id"],
+      ["inviataAt", "inviata_at"],
+      ["risultati", "risultati"],
+      ...FIRMA,
+    ],
+    figli: [
+      {
+        tabella: "newsletter_destinatari",
+        cancellaPer: "campagna_id",
+        estrai: (c) =>
+          ((c.destinatari as Record_[]) ?? []).map((d) => ({
+            campagnaId: c.id,
+            email: d.email,
+            nome: d.nome,
+            fonte: d.fonte ?? "contatto",
+            refId: d.refId,
+          })),
+        colonne: [
+          ["campagnaId", "campagna_id"],
+          ["email", "email"],
+          ["nome", "nome"],
+          ["fonte", "fonte", "contatto"],
+          ["refId", "ref_id"],
+        ],
+      },
+    ],
+    monta: (locale, figli) => ({
+      ...locale,
+      destinatari: (figli.newsletter_destinatari ?? [])
+        .filter((d) => d.campagnaId === locale.id)
+        .map((d) => ({
+          email: String(d.email ?? ""),
+          nome: d.nome ? String(d.nome) : undefined,
+          fonte: d.fonte === "azienda" ? "azienda" : "contatto",
+          refId: d.refId ? String(d.refId) : undefined,
+        })),
+    }),
   },
 
   // ── CONTRATTI (dopo i preventivi, che citano) ─────────────────────────

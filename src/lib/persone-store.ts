@@ -24,6 +24,14 @@ export type PersonaContatto = {
    */
   ricorrenzaData?: string; // ISO data (l'anno conta solo come partenza)
   ricorrenzaTipo?: TipoRicorrenza;
+  /**
+   * IL CONSENSO NEWSLETTER (21/08/2026): riceve le newsletter di Scalaweb
+   * solo chi è 'si'. Nessun valore = mai chiesto. 'disiscritto' arriva
+   * anche da Brevo e non va riacceso a mano senza un nuovo consenso.
+   */
+  consensoNewsletter?: "si" | "no" | "disiscritto";
+  consensoData?: string; // ISO: quando è stato dato/tolto
+  consensoOrigine?: "sito" | "manuale" | "import";
   assegnatoA?: string; // id persona del team che lo gestisce
   assegnatiA?: string[]; // persone del CRM da tenere informate (Alert)
   // Chi ha inserito il contatto: firmato dallo store, serve ai report

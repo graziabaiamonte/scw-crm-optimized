@@ -172,6 +172,13 @@ export type Contatto = {
   iban?: string;
   condizioniPagamento?: string; // es. "Bonifico 30gg df", "SDD mensile"
   ivaDefault?: string; // aliquota o regime: "22", "esente art. 10"…
+  /**
+   * IL CONSENSO NEWSLETTER della CASELLA AZIENDALE (21/08/2026): vale per
+   * l'email generica dell'azienda (info@…). Riceve solo chi è 'si'.
+   */
+  consensoNewsletter?: "si" | "no" | "disiscritto";
+  consensoData?: string;
+  consensoOrigine?: "sito" | "manuale" | "import";
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;

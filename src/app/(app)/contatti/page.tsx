@@ -33,6 +33,14 @@ import {
   type PersonaContatto,
 } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
+import {
+  CONSENSI_NEWSLETTER,
+  CONSENSO_LABELS,
+  ORIGINE_CONSENSO_LABELS,
+  newsletterRicevute,
+  type ConsensoNewsletter,
+  type OrigineConsenso,
+} from "@/lib/newsletter-store";
 import { useRole } from "@/components/role-context";
 
 // I parametri dell'indirizzo (?apri=…) richiedono il contorno Suspense.
@@ -246,6 +254,13 @@ function FormPersona({
   const [ricorrenzaTipo, setRicorrenzaTipo] = useState<TipoRicorrenza>(
     persona?.ricorrenzaTipo ?? "compleanno",
   );
+  // Il consenso newsletter (21/08/2026): riceve solo chi è «Iscritto».
+  const [consenso, setConsenso] = useState<"" | ConsensoNewsletter>(
+    persona?.consensoNewsletter ?? "",
+  );
+  const [consensoOrigine, setConsensoOrigine] = useState<OrigineConsenso>(
+    persona?.consensoOrigine ?? "manuale",
+  );
   const [errore, setErrore] = useState("");
   const chiSei = useChiSei();
   const gruppi = useGruppi();
@@ -271,6 +286,14 @@ function FormPersona({
       note: note.trim() || undefined,
       ricorrenzaData: ricorrenzaData || undefined,
       ricorrenzaTipo: ricorrenzaData ? ricorrenzaTipo : undefined,
+      // il consenso: la data si aggiorna solo quando lo stato cambia
+      consensoNewsletter: consenso || undefined,
+      consensoData: !consenso
+        ? undefined
+        : consenso === persona?.consensoNewsletter
+          ? persona?.consensoData
+          : new Date().toISOString(),
+      consensoOrigine: consenso ? consensoOrigine : undefined,
       assegnatiA: assegnati,
     };
     const prima = persona?.assegnatiA ?? [];
@@ -447,6 +470,65 @@ function FormPersona({
           </select>
         </label>
       </div>
+      {/* LA NEWSLETTER (21/08/2026): riceve solo chi è «Iscritto». La data
+          si aggiorna da sola quando lo stato cambia; le disiscrizioni
+          arrivano anche da Brevo e non vanno riaccese senza nuovo consenso. */}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="block min-w-0 flex-1">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Newsletter
+          </span>
+          <select
+            value={consenso}
+            onChange={(e) =>
+              setConsenso(e.target.value as "" | ConsensoNewsletter)
+            }
+            className="input"
+          >
+            <option value="">— mai chiesto —</option>
+            {CONSENSI_NEWSLETTER.map((c) => (
+              <option key={c} value={c}>
+                {CONSENSO_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {consenso && (
+          <label className="block min-w-0 flex-1">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Origine del consenso
+            </span>
+            <select
+              value={consensoOrigine}
+              onChange={(e) =>
+                setConsensoOrigine(e.target.value as OrigineConsenso)
+              }
+              className="input"
+            >
+              {(Object.keys(ORIGINE_CONSENSO_LABELS) as OrigineConsenso[]).map(
+                (o) => (
+                  <option key={o} value={o}>
+                    {ORIGINE_CONSENSO_LABELS[o]}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        )}
+      </div>
+      {persona && (persona.consensoData || newsletterRicevute(email) > 0) && (
+        <p className="self-end pb-2 text-[11px] text-slate-400">
+          {persona.consensoData &&
+            `Consenso ${persona.consensoNewsletter === "si" ? "dato" : "aggiornato"} il ${new Date(persona.consensoData).toLocaleDateString("it-IT")}` +
+              (persona.consensoOrigine
+                ? ` (${ORIGINE_CONSENSO_LABELS[persona.consensoOrigine]})`
+                : "") +
+              ". "}
+          {newsletterRicevute(email) > 0 &&
+            `Newsletter ricevute: ${newsletterRicevute(email)}.`}
+        </p>
+      )}
+
       {/* Chi va informato di questo contatto */}
       <div className="sm:col-span-2 lg:col-span-3">
         <AssegnatoA value={assegnati} onChange={setAssegnati} />

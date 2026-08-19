@@ -10,6 +10,7 @@ import {
   Package,
   BarChart3,
   LifeBuoy,
+  Send,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -96,6 +97,11 @@ const PREVENTIVI: NavItem = { href: "/preventivi", label: "Preventivi", icon: Fi
 // PRODUZIONE non esiste più (17/08/2026): il modulo è stato cancellato e
 // resta una voce sola, REPORT, da cui nasceranno report e statistiche.
 const REPORT: NavItem = { href: "/report", label: "Report", icon: BarChart3 };
+// Le newsletter DI SCALAWEB ai propri contatti (21/08/2026): la grafica si
+// fa in Brevo, il CRM gestisce liste, consensi, invii e risultati. Nel menù
+// predefinito di Amministrazione e Proprietà; per gli altri si accende dal
+// gruppo (gruppo_sezioni).
+const NEWSLETTER: NavItem = { href: "/newsletter", label: "Newsletter", icon: Send };
 const ASSISTENZA: NavItem = { href: "/assistenza", label: "Comunicazioni", icon: LifeBuoy };
 // Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
 const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
@@ -109,11 +115,12 @@ const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon:
 const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
   venditore: [OGGI, CONTATTI, AZIENDE, PREVENTIVI, REPORT, ASSISTENZA],
   responsabile: [
-    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, ASSISTENZA,
+    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, NEWSLETTER,
+    ASSISTENZA,
   ],
   admin: [
-    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, ASSISTENZA,
-    SUPER_ADMIN,
+    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, NEWSLETTER,
+    ASSISTENZA, SUPER_ADMIN,
   ],
 };
 
@@ -139,6 +146,7 @@ export type SezioneCrm =
   | "prodotti"
   | "preventivi"
   | "report"
+  | "newsletter"
   | "assistenza"
   | "super-admin";
 
@@ -150,6 +158,7 @@ export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
   { key: "prodotti", nav: PRODOTTI },
   { key: "preventivi", nav: PREVENTIVI },
   { key: "report", nav: REPORT },
+  { key: "newsletter", nav: NEWSLETTER },
   { key: "assistenza", nav: ASSISTENZA },
   { key: "super-admin", nav: SUPER_ADMIN },
 ];

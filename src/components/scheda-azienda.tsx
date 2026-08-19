@@ -26,6 +26,14 @@ import { useChiSei } from "@/lib/team-store";
 import { BadgeNumero } from "@/components/numero-progressivo";
 import { numeroDi } from "@/lib/progressivi-store";
 import { BottoneSalva } from "@/components/bottone-salva";
+import {
+  CONSENSI_NEWSLETTER,
+  CONSENSO_LABELS,
+  ORIGINE_CONSENSO_LABELS,
+  newsletterRicevute,
+  type ConsensoNewsletter,
+  type OrigineConsenso,
+} from "@/lib/newsletter-store";
 
 const fmtData = (q: string) =>
   new Date(q).toLocaleDateString("it-IT", {
@@ -365,6 +373,79 @@ export function SchedaAzienda({
             <CampoFatt classe="sm:col-span-2" etichetta="IBAN" valore={c.iban} onChange={(v) => set({ iban: v })} placeholder="per SDD o rimborsi" />
             <CampoFatt etichetta="Condizioni di pagamento" valore={c.condizioniPagamento} onChange={(v) => set({ condizioniPagamento: v })} placeholder="es. bonifico 30gg df" />
             <CampoFatt etichetta="IVA / regime" valore={c.ivaDefault} onChange={(v) => set({ ivaDefault: v })} placeholder="es. 22, esente art. 10" />
+          </div>
+        </div>
+
+        {/* NEWSLETTER (21/08/2026): il consenso della CASELLA AZIENDALE
+            (l'email generica qui sopra). Riceve solo chi è «Iscritto»;
+            le disiscrizioni arrivano anche da Brevo. */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
+          <span className="block text-xs font-medium text-slate-600">
+            Newsletter di Scalaweb
+          </span>
+          <span className="mb-2 block text-[11px] text-slate-400">
+            Vale per la casella aziendale{c.email ? ` (${c.email})` : ""}: le
+            persone hanno il loro consenso nella scheda Contatti.
+          </span>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="block min-w-0 max-w-[14rem] flex-1">
+              <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                Consenso
+              </span>
+              <select
+                value={c.consensoNewsletter ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value as "" | ConsensoNewsletter;
+                  set({
+                    consensoNewsletter: v || undefined,
+                    consensoData: v ? new Date().toISOString() : undefined,
+                    consensoOrigine: v
+                      ? (c.consensoOrigine ?? "manuale")
+                      : undefined,
+                  });
+                }}
+                className="input"
+              >
+                <option value="">— mai chiesto —</option>
+                {CONSENSI_NEWSLETTER.map((x) => (
+                  <option key={x} value={x}>
+                    {CONSENSO_LABELS[x]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {c.consensoNewsletter && (
+              <label className="block min-w-0 max-w-[14rem] flex-1">
+                <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                  Origine
+                </span>
+                <select
+                  value={c.consensoOrigine ?? "manuale"}
+                  onChange={(e) =>
+                    set({
+                      consensoOrigine: e.target.value as OrigineConsenso,
+                    })
+                  }
+                  className="input"
+                >
+                  {(
+                    Object.keys(ORIGINE_CONSENSO_LABELS) as OrigineConsenso[]
+                  ).map((o) => (
+                    <option key={o} value={o}>
+                      {ORIGINE_CONSENSO_LABELS[o]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {(salvato.consensoData || newsletterRicevute(c.email) > 0) && (
+              <p className="pb-2 text-[11px] text-slate-400">
+                {salvato.consensoData &&
+                  `Aggiornato il ${fmtData(salvato.consensoData)}. `}
+                {newsletterRicevute(c.email) > 0 &&
+                  `Newsletter ricevute: ${newsletterRicevute(c.email)}.`}
+              </p>
+            )}
           </div>
         </div>
 
