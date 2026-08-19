@@ -85,6 +85,8 @@ export function GraficoReport({
   const negativi = gruppi.some((g) => g.valore < 0);
   if (tipoGrafico === "torta" && !negativi)
     return <Torta risultato={risultato} compatto={compatto} />;
+  if (tipoGrafico !== "torta" && compatto)
+    return <Barre risultato={risultato} compatto />;
 
   return (
     <div className={cn("space-y-1", compatto ? "" : "py-1")}>
@@ -93,13 +95,20 @@ export function GraficoReport({
           Ci sono valori negativi: la torta non li sa disegnare, ecco le barre.
         </p>
       )}
-      <Barre risultato={risultato} />
+      <Barre risultato={risultato} compatto={compatto} />
     </div>
   );
 }
 
-function Barre({ risultato }: { risultato: RisultatoReport }) {
-  const dati = fette(risultato, MAX_FETTE);
+function Barre({
+  risultato,
+  compatto,
+}: {
+  risultato: RisultatoReport;
+  compatto?: boolean;
+}) {
+  // nel widget lo spazio è poco: sei barre e il resto in «Altre»
+  const dati = fette(risultato, compatto ? 6 : MAX_FETTE);
   const massimo = Math.max(...dati.map((g) => Math.abs(g.valore)), 1);
   return (
     <>
@@ -179,7 +188,7 @@ function Torta({
         viewBox="0 0 42 42"
         role="img"
         aria-label="Grafico a torta"
-        className={cn("shrink-0", compatto ? "h-24 w-24" : "h-32 w-32")}
+        className={cn("shrink-0", compatto ? "h-20 w-20" : "h-32 w-32")}
       >
         {fetteSvg}
       </svg>
@@ -325,7 +334,7 @@ export function TabellaReport({
   const daMostrare = completa
     ? righe
     : compatta
-      ? righe.slice(0, 8)
+      ? righe.slice(0, 5)
       : tutte
         ? righe
         : righe.slice(0, RIGHE_ANTEPRIMA);
@@ -409,9 +418,9 @@ export function TabellaReport({
             : `Mostra tutte le ${righe.length} righe`}
         </button>
       )}
-      {compatta && righe.length > 8 && (
+      {compatta && righe.length > 5 && (
         <p className="mt-1 text-[10px] text-slate-400">
-          Prime 8 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
+          Prime 5 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
         </p>
       )}
     </div>
@@ -430,7 +439,7 @@ export function ListaReport({
   if (gruppi) {
     return (
       <ul className="divide-y divide-slate-100">
-        {gruppi.slice(0, compatta ? 8 : undefined).map((g) => (
+        {gruppi.slice(0, compatta ? 6 : undefined).map((g) => (
           <li key={g.nome} className="flex items-center justify-between gap-2 px-1 py-1">
             <span className="min-w-0 truncate text-xs text-slate-700">
               {g.nome}
@@ -444,7 +453,7 @@ export function ListaReport({
     );
   }
   const [primo, ...altri] = campi;
-  const daMostrare = compatta ? righe.slice(0, 8) : righe.slice(0, 100);
+  const daMostrare = compatta ? righe.slice(0, 5) : righe.slice(0, 100);
   if (!primo)
     return <p className="px-1 py-2 text-xs text-slate-400">Scegli almeno un campo.</p>;
   return (
@@ -468,9 +477,9 @@ export function ListaReport({
           Nessuna riga passa i filtri.
         </li>
       )}
-      {compatta && righe.length > 8 && (
+      {compatta && righe.length > 5 && (
         <li className="px-1 py-1 text-[10px] text-slate-400">
-          Prime 8 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
+          Prime 5 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
         </li>
       )}
     </ul>

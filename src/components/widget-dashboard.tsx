@@ -38,6 +38,21 @@ import {
   TotaleReport,
 } from "@/components/risultato-report";
 
+// Le tinte delle fasce, una per tipologia (ordine fisso: la stessa sezione
+// tiene il suo colore finché non cambiano le tipologie).
+const TINTE_SEZIONI = [
+  { sfondo: "border-emerald-200 bg-emerald-50/60", testo: "text-emerald-800" },
+  { sfondo: "border-sky-200 bg-sky-50/60", testo: "text-sky-800" },
+  { sfondo: "border-amber-200 bg-amber-50/60", testo: "text-amber-800" },
+  { sfondo: "border-violet-200 bg-violet-50/60", testo: "text-violet-800" },
+  { sfondo: "border-rose-200 bg-rose-50/60", testo: "text-rose-800" },
+  { sfondo: "border-teal-200 bg-teal-50/60", testo: "text-teal-800" },
+];
+const TINTA_NEUTRA = {
+  sfondo: "border-slate-200 bg-slate-50/60",
+  testo: "text-slate-500",
+};
+
 export function WidgetDashboard() {
   const chiSei = useChiSei();
   const { role } = useRole();
@@ -106,35 +121,51 @@ export function WidgetDashboard() {
           const senzaNomeUnica =
             elenco.length === 1 && elenco[0].titolo === "Senza tipologia";
           return (
-            <div className="space-y-3">
-              {elenco.map((sez) => (
-                <div key={sez.titolo}>
-                  {!senzaNomeUnica && (
-                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                      {sez.titolo}
-                      <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 font-medium normal-case text-slate-500">
-                        {sez.voci.length}
-                      </span>
-                    </p>
-                  )}
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {sez.voci.map((w) => {
-                      const i = widget.findIndex((x) => x.id === w.id);
-                      return (
-                        <CardWidget
-                          key={w.id}
-                          w={w}
-                          report={visibili.find((r) => r.id === w.reportId)}
-                          dati={dati}
-                          vedeSoldi={vedeSoldi}
-                          primo={i === 0}
-                          ultimo={i === widget.length - 1}
-                        />
-                      );
-                    })}
+            <div className="space-y-2.5">
+              {elenco.map((sez, n) => {
+                // ogni tipologia ha la sua tinta: fascia colorata tenue,
+                // widget bianchi dentro (20/08/2026, richiesta dell'utente)
+                const tinta =
+                  sez.titolo === "Senza tipologia"
+                    ? TINTA_NEUTRA
+                    : TINTE_SEZIONI[n % TINTE_SEZIONI.length];
+                return (
+                  <div
+                    key={sez.titolo}
+                    className={cn("rounded-xl border p-2", tinta.sfondo)}
+                  >
+                    {!senzaNomeUnica && (
+                      <p
+                        className={cn(
+                          "mb-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-wide",
+                          tinta.testo,
+                        )}
+                      >
+                        {sez.titolo}
+                        <span className="ml-1.5 rounded-full bg-white/70 px-1.5 font-medium normal-case">
+                          {sez.voci.length}
+                        </span>
+                      </p>
+                    )}
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                      {sez.voci.map((w) => {
+                        const i = widget.findIndex((x) => x.id === w.id);
+                        return (
+                          <CardWidget
+                            key={w.id}
+                            w={w}
+                            report={visibili.find((r) => r.id === w.reportId)}
+                            dati={dati}
+                            vedeSoldi={vedeSoldi}
+                            primo={i === 0}
+                            ultimo={i === widget.length - 1}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           );
         })()
@@ -165,8 +196,8 @@ function CardWidget({
   );
 
   return (
-    <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3">
-      <div className="mb-1.5 flex items-center gap-1">
+    <div className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white p-2">
+      <div className="mb-1 flex items-center gap-0.5">
         {rinomina ? (
           <input
             defaultValue={w.nome}
@@ -180,10 +211,10 @@ function CardWidget({
               if (e.key === "Enter") (e.target as HTMLInputElement).blur();
               if (e.key === "Escape") setRinomina(false);
             }}
-            className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-sm font-semibold text-slate-800"
+            className="min-w-0 flex-1 rounded-md border border-slate-300 px-1.5 py-0.5 text-xs font-semibold text-slate-800"
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800">
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-800">
             {w.nome}
           </span>
         )}
@@ -192,7 +223,7 @@ function CardWidget({
           onClick={() => setRinomina(true)}
           aria-label={`Rinomina ${w.nome}`}
           title="Rinomina"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600"
         >
           <Pencil className="h-3 w-3" />
         </button>
@@ -201,7 +232,7 @@ function CardWidget({
           onClick={() => spostaWidget(w.id, -1)}
           disabled={primo}
           aria-label="Sposta su"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-30"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-30"
         >
           <ChevronUp className="h-3.5 w-3.5" />
         </button>
@@ -210,7 +241,7 @@ function CardWidget({
           onClick={() => spostaWidget(w.id, 1)}
           disabled={ultimo}
           aria-label="Sposta giù"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-30"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-600 disabled:opacity-30"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
@@ -219,7 +250,7 @@ function CardWidget({
           onClick={() => removeWidget(w.id)}
           aria-label={`Togli ${w.nome}`}
           title="Togli dalla dashboard (il report resta nel menù Report)"
-          className="grid h-6 w-6 shrink-0 place-items-center rounded text-slate-300 hover:bg-red-50 hover:text-red-600"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-300 hover:bg-red-50 hover:text-red-600"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -254,7 +285,7 @@ function CardWidget({
       {report && (
         <Link
           href={`/report?apri=${report.id}`}
-          className="mt-auto pt-1.5 text-[11px] font-medium text-blue-700 hover:underline"
+          className="mt-auto pt-1 text-[10px] font-medium text-blue-700 hover:underline"
         >
           Apri il report →
         </Link>
