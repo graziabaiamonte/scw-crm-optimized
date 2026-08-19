@@ -75,6 +75,11 @@ export default function NewsletterPage() {
   const aziende = useContatti();
   const [formAperto, setFormAperto] = useState(false);
   const [apertaId, setApertaId] = useState<string | null>(null);
+  // Doppio click per eliminare una campagna GIÀ INVIATA (conferma in
+  // pagina: la finestrella del browser su certi browser non compare).
+  const [confermaEliminaId, setConfermaEliminaId] = useState<string | null>(
+    null,
+  );
   const inModifica = campagne.find((c) => c.id === apertaId) ?? null;
 
   const [brevo, setBrevo] = useState<StatoBrevo>({
@@ -255,21 +260,39 @@ export default function NewsletterPage() {
           }}
         />
       ) : (
-        <ListaTabella
-          righe={campagne}
-          colonne={colonne}
-          onApri={apriScheda}
-          onElimina={(r) => {
-            if (
-              r.stato !== "inviata" ||
-              window.confirm(
-                "Questa campagna è già stata inviata: eliminarla cancella solo lo storico nel CRM (non richiama le mail). Procedo?",
-              )
-            )
-              removeCampagna(r.id);
-          }}
-          vuoto="Nessuna campagna ancora. Tocca Crea per preparare la prima newsletter."
-        />
+        <>
+          {confermaEliminaId && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              La campagna «
+              {campagne.find((c) => c.id === confermaEliminaId)?.nome}» è già
+              stata inviata: eliminarla cancella solo lo storico nel CRM (le
+              mail non si richiamano). <strong>Premi di nuovo la X</strong> per
+              eliminarla davvero, o{" "}
+              <button
+                type="button"
+                onClick={() => setConfermaEliminaId(null)}
+                className="font-medium text-blue-700 hover:underline"
+              >
+                lascia perdere
+              </button>
+              .
+            </div>
+          )}
+          <ListaTabella
+            righe={campagne}
+            colonne={colonne}
+            onApri={apriScheda}
+            onElimina={(r) => {
+              if (r.stato !== "inviata" || confermaEliminaId === r.id) {
+                removeCampagna(r.id);
+                setConfermaEliminaId(null);
+              } else {
+                setConfermaEliminaId(r.id);
+              }
+            }}
+            vuoto="Nessuna campagna ancora. Tocca Crea per preparare la prima newsletter."
+          />
+        </>
       )}
     </div>
   );
@@ -309,6 +332,22 @@ function FormCampagna({
   const [esito, setEsito] = useState("");
   const [lavora, setLavora] = useState(false);
   const [emailProva, setEmailProva] = useState("");
+  // La conferma dell'invio vive DENTRO la pagina: la finestrella nativa
+  // del browser (window.confirm) su alcuni browser non compare e il
+  // pulsante sembrava morto (successo all'utente il 21/08/2026).
+  // Il «Sì» resta spento per un attimo quando compare: un doppio click
+  // sull'«Invia adesso» non deve MAI trasformarsi in un invio vero.
+  const [chiediConferma, setChiediConferma] = useState(false);
+  const [confermaPronta, setConfermaPronta] = useState(false);
+
+  // Se la scheda si apre prima che Brevo abbia risposto, i mittenti
+  // arrivano dopo: appena ci sono, si aggancia il primo verificato.
+  useEffect(() => {
+    if (!mittenteEmail && brevo.mittenti.length > 0) {
+      setMittenteEmail(brevo.mittenti[0].email);
+      setMittenteNome(brevo.mittenti[0].nome);
+    }
+  }, [brevo.mittenti, mittenteEmail]);
 
   // ── I FILTRI dei destinatari (solo per le bozze) ─────────────────────
   const [conContatti, setConContatti] = useState(true);
@@ -494,7 +533,9 @@ function FormCampagna({
     }
   };
 
-  const invia = async () => {
+  // Primo click su «Invia adesso»: si controlla che sia tutto pronto e si
+  // mostra la conferma in pagina. L'invio vero parte solo da «Sì, invia».
+  const chiediInvio = () => {
     const manca = campiPerInvio();
     if (manca) {
       setErrore(manca);
@@ -506,14 +547,15 @@ function FormCampagna({
       );
       return;
     }
-    if (
-      !window.confirm(
-        `Invio VERO a ${destinatari.length} destinatari con il modello «${
-          modelli.find((m) => m.id === Number(modelloId))?.nome ?? modelloId
-        }». Da qui non si torna indietro: procedo?`,
-      )
-    )
-      return;
+    setErrore("");
+    setEsito("");
+    setConfermaPronta(false);
+    setChiediConferma(true);
+    window.setTimeout(() => setConfermaPronta(true), 1500);
+  };
+
+  const invia = async () => {
+    setChiediConferma(false);
     setErrore("");
     setEsito("");
     setLavora(true);
@@ -989,7 +1031,35 @@ function FormCampagna({
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!inviata && (
+          {!inviata && chiediConferma && (
+            <>
+              {/* LA CONFERMA IN PAGINA: niente finestrella del browser */}
+              <span className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800">
+                Sto per spedire DAVVERO a {destinatari.length}{" "}
+                {destinatari.length === 1 ? "destinatario" : "destinatari"}
+                {modelloId !== "" &&
+                  ` col modello «${modelli.find((m) => m.id === Number(modelloId))?.nome ?? modelloId}»`}
+                . Confermi?
+              </span>
+              <button
+                type="button"
+                onClick={() => setChiediConferma(false)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                No, fermati
+              </button>
+              <button
+                type="button"
+                onClick={invia}
+                disabled={lavora || !confermaPronta}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                {lavora ? "Invio in corso…" : "Sì, invia adesso"}
+              </button>
+            </>
+          )}
+          {!inviata && !chiediConferma && (
             <>
               {/* La mail di prova: si guarda nella propria casella prima
                   di disturbare tutti */}
@@ -1024,11 +1094,11 @@ function FormCampagna({
               </BottoneSalva>
               <button
                 type="button"
-                onClick={invia}
+                onClick={chiediInvio}
                 disabled={lavora || !brevo.collegato}
                 title={
                   brevo.collegato
-                    ? "Crea la campagna su Brevo e spedisce subito"
+                    ? "Prima chiede conferma qui in pagina, poi spedisce via Brevo"
                     : "Serve il collegamento a Brevo"
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"

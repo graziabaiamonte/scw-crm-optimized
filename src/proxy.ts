@@ -13,7 +13,15 @@ import { NextResponse, type NextRequest } from "next/server";
 // Le porte che restano aperte anche con gli accessi accesi.
 // (/registrati non esiste più: la registrazione dall'esterno è chiusa,
 // gli account li crea l'amministratore da Utenti e Gruppi — 19/08/2026.)
-const APERTE = ["/login", "/in-attesa", "/esci", "/reimposta-password"];
+const APERTE = [
+  "/login",
+  "/in-attesa",
+  "/esci",
+  "/reimposta-password",
+  // La rotta PUBBLICA delle iscrizioni newsletter dal futuro sito: ha già
+  // il suo token condiviso, il login qui la strozzerebbe (21/08/2026).
+  "/api/newsletter/iscrizione",
+];
 
 export async function proxy(request: NextRequest) {
   let risposta = NextResponse.next({ request });
