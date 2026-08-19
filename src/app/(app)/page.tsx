@@ -1,23 +1,24 @@
 "use client";
 
-// DASHBOARD — la prima pagina del CRM (rifatta il 19/08/2026 su richiesta):
-//   · I TUOI WIDGET: i report agganciati da ognuno, nel formato che vuole;
-//   · LA MIA GIORNATA: cosa c'è da fare OGGI per chi è entrato — step
-//     programmati a calendario, compiti in scadenza, eventi, azioni sui
-//     clienti — ogni riga si clicca e porta DENTRO la cosa;
-//   · PROGETTI APERTI: cliccabili, il click apre la sveglia ⏰ già
-//     posizionata sul progetto (…?progetto=ID).
-// I quadrotti-statistica sono stati tolti: i numeri si fanno coi Report.
+// DASHBOARD — la prima pagina del CRM (assetto del 19/08/2026, deciso
+// dall'utente):
+//   · IN ALTO due riquadri col SOLO TOTALE, come i vecchi quadrotti:
+//     «La giornata di oggi» (le cose da fare oggi di chi è entrato) e
+//     «Progetti aperti». Cliccando il riquadro si apre l'elenco dei
+//     dettagli (stile sveglia ⏰) e ogni riga porta DENTRO la cosa;
+//   · SOTTO, i widget dei Report che ognuno si aggancia.
+import { useState } from "react";
 import Link from "next/link";
 import {
-  Plus,
   Phone,
   CalendarClock,
   ListTodo,
   Check,
   AlarmClock,
   CalendarDays,
-  Users,
+  ChevronDown,
+  ChevronRight,
+  Sun,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/lavori-store";
 import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
+import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { WidgetDashboard } from "@/components/widget-dashboard";
 
 // ---- helper date -----------------------------------------------------------
@@ -88,14 +90,17 @@ const TIPO_LABEL: Record<TipoContatto, string> = {
   da_fare: "Da fare",
 };
 
-// Una voce della giornata: cosa, quando, dove si va cliccando.
+// Una voce della giornata: cosa, quando, dove si entra cliccando.
 type VoceGiornata = {
   id: string;
   ora?: string; // ISO: le voci con l'ora vengono prima, in ordine
   titolo: string;
   sotto: string;
-  href: string;
   icona: React.ComponentType<{ className?: string }>;
+  /** o un indirizzo… */
+  href?: string;
+  /** …o un'azione (aprire la sveglia sul progetto) */
+  apri?: () => void;
 };
 
 export default function DashboardPage() {
@@ -106,14 +111,15 @@ export default function DashboardPage() {
   const lavori = useLavori();
   const eventi = useEventi();
   const compiti = useCompiti();
+  // quale riquadro è aperto sull'elenco dei dettagli
+  const [aperto, setAperto] = useState<"" | "giornata" | "progetti">("");
 
   const vedeTutto = role === "admin" || role === "responsabile";
 
-  // ── LA MIA GIORNATA ────────────────────────────────────────────────────
+  // ── LA GIORNATA DI OGGI: solo cose di OGGI, di chi è entrato ──────────
   const voci: VoceGiornata[] = [];
 
-  // 1) gli STEP programmati per oggi a calendario: il lavoro vero.
-  //    I miei; il capo/direttore li vede tutti, col nome di chi li ha.
+  // gli STEP programmati per oggi a calendario (i miei; il capo tutti)
   lavori.forEach((l) => {
     if ((l.sezioni?.length ?? 0) === 0) return;
     stepDi(l).forEach((s) => {
@@ -127,13 +133,13 @@ export default function DashboardPage() {
         sotto:
           `${l.cliente ?? "—"} · ${oreMinuti(durataStep(s))}` +
           (vedeTutto && !mio && s.assegnatoNome ? ` · ${s.assegnatoNome}` : ""),
-        href: `/?progetto=${l.id}`,
         icona: AlarmClock,
+        apri: () => apriProgettoNellaSveglia(l.id),
       });
     });
   });
 
-  // 2) gli EVENTI di oggi a cui partecipo (il capo: tutti)
+  // gli EVENTI di oggi a cui partecipo (il capo: tutti)
   eventi.forEach((e) => {
     if (e.fatto || !eOggi(e.quando)) return;
     const mio =
@@ -148,12 +154,12 @@ export default function DashboardPage() {
         [e.contattoNome, (e.personaNomi ?? []).join(", ")]
           .filter(Boolean)
           .join(" · ") || "Evento",
-      href: "/calendario",
       icona: CalendarDays,
+      href: "/calendario",
     });
   });
 
-  // 3) i COMPITI in scadenza oggi (o già scaduti e mai conclusi)
+  // i COMPITI in scadenza oggi (o già scaduti e mai conclusi)
   compiti.forEach((c) => {
     if (c.fatto || !isDue(c.entroData)) return;
     const mio = c.assegnatoA === chiSei?.id;
@@ -165,8 +171,8 @@ export default function DashboardPage() {
         `entro ${fmtData(c.entroData)}` +
         (c.cliente ? ` · ${c.cliente}` : "") +
         (vedeTutto && !mio && c.assegnatoNome ? ` · ${c.assegnatoNome}` : ""),
-      href: "/calendario",
       icona: ListTodo,
+      href: "/calendario",
     });
   });
 
@@ -181,13 +187,14 @@ export default function DashboardPage() {
           : a.titolo.localeCompare(b.titolo),
   );
 
-  // 4) le AZIONI sui clienti (chiamare/incontrare/da fare): righe con la
-  //    spunta, il nome apre la scheda dell'azienda
+  // le AZIONI sui clienti di oggi (chiamare/incontrare/da fare)
   const azioni = contatti
     .filter((c) => !c.fatto && c.tipo !== "lead" && isDue(c.quando))
     .sort((a, b) => (a.quando || "").localeCompare(b.quando || ""));
 
-  // ── PROGETTI APERTI (gli stessi della sveglia, qui cliccabili) ─────────
+  const totaleGiornata = voci.length + azioni.length;
+
+  // ── PROGETTI APERTI (gli stessi della sveglia) ─────────────────────────
   const progettiAperti = lavori
     .filter((l) => (l.sezioni?.length ?? 0) > 0)
     .filter((l) => !progettoConcluso(l))
@@ -201,127 +208,200 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
-          <p className="text-sm text-slate-500">
-            {chiSei ? `Ciao ${chiSei.nome}. ` : ""}
-            Il riepilogo della giornata.
-          </p>
-        </div>
-        <Link
-          href="/vendita"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-        >
-          <Plus className="h-4 w-4" />
-          Nuovo contatto
-        </Link>
+      {/* Il pulsante «Nuovo contatto» è stato tolto (19/08/2026): i record
+          si creano dalle loro anagrafiche, la Dashboard è solo la vetrina. */}
+      <div>
+        <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
+        <p className="text-sm text-slate-500">
+          {chiSei ? `Ciao ${chiSei.nome}. ` : ""}
+          Il riepilogo della giornata.
+        </p>
       </div>
 
-      {/* 🧩 I WIDGET PERSONALI: i report che ognuno si aggancia dal menù
+      {/* ── I DUE RIQUADRI: solo il totale; il click apre l'elenco ── */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Riquadro
+          label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
+          value={totaleGiornata}
+          icon={Sun}
+          nota="step, eventi, compiti e clienti di oggi"
+          aperto={aperto === "giornata"}
+          onToggle={() =>
+            setAperto(aperto === "giornata" ? "" : "giornata")
+          }
+        />
+        <Riquadro
+          label="Progetti aperti"
+          value={progettiAperti.length}
+          icon={AlarmClock}
+          nota="il click apre l'elenco, la riga apre il progetto"
+          aperto={aperto === "progetti"}
+          onToggle={() =>
+            setAperto(aperto === "progetti" ? "" : "progetti")
+          }
+        />
+      </div>
+
+      {/* ── L'ELENCO DEI DETTAGLI (stile sveglia): compare sotto i riquadri ── */}
+      {aperto === "giornata" && (
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          {totaleGiornata === 0 ? (
+            <Empty>
+              Niente in programma per oggi: gli step si mettono in calendario
+              dalla sveglia ⏰, gli appuntamenti dal Calendario.
+            </Empty>
+          ) : (
+            <>
+              {voci.map((v) => {
+                const dentro = (
+                  <>
+                    <v.icona className="h-4 w-4 shrink-0 text-slate-400" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-slate-900">
+                        {v.titolo}
+                      </span>
+                      <span className="block truncate text-xs text-slate-500">
+                        {v.sotto}
+                      </span>
+                    </span>
+                    {v.ora && (
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
+                        {fmtOra(v.ora)}
+                      </span>
+                    )}
+                  </>
+                );
+                const classe =
+                  "flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-slate-300 hover:bg-slate-50";
+                return v.href ? (
+                  <Link key={v.id} href={v.href} className={classe}>
+                    {dentro}
+                  </Link>
+                ) : (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={v.apri}
+                    className={classe}
+                  >
+                    {dentro}
+                  </button>
+                );
+              })}
+              {azioni.map((c) => {
+                const Icon =
+                  c.tipo === "chiamare"
+                    ? Phone
+                    : c.tipo === "incontrare"
+                      ? CalendarClock
+                      : ListTodo;
+                return (
+                  <CheckRow
+                    key={c.id}
+                    done={c.fatto}
+                    onToggle={() => toggleFatto(c.id)}
+                    title={c.azienda || c.nome}
+                    href={`/vendita/${c.id}`}
+                    subtitle={
+                      <>
+                        <Icon className="h-3 w-3" /> {TIPO_LABEL[c.tipo]}
+                        {c.quando && <> · {fmt(c.quando)}</>}
+                        {c.indirizzo && <> · {c.indirizzo}</>}
+                      </>
+                    }
+                    right={
+                      c.telefono ? (
+                        <a
+                          href={`tel:${c.telefono}`}
+                          className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+                          aria-label="Chiama"
+                        >
+                          <Phone className="h-4 w-4" />
+                        </a>
+                      ) : null
+                    }
+                  />
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
+
+      {aperto === "progetti" && (
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+          {progettiAperti.length === 0 ? (
+            <Empty>
+              Nessun progetto aperto: nascono qui quando un preventivo viene
+              accettato.
+            </Empty>
+          ) : (
+            progettiAperti.map((l) => <RigaProgettoAperto key={l.id} l={l} />)
+          )}
+        </div>
+      )}
+
+      {/* 🧩 SOTTO, I WIDGET: i report che ognuno si aggancia dal menù
           Report, col nome e nella forma che preferisce. */}
       <WidgetDashboard />
-
-      {/* ── LA MIA GIORNATA: si clicca e si entra ── */}
-      <Section
-        title={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
-        count={voci.length + azioni.length}
-      >
-        {voci.length === 0 && azioni.length === 0 ? (
-          <Empty>
-            Niente in programma per oggi: gli step si mettono in calendario
-            dalla sveglia ⏰, gli appuntamenti dal Calendario.
-          </Empty>
-        ) : (
-          <>
-            {voci.map((v) => (
-              <Link
-                key={v.id}
-                href={v.href}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 hover:border-slate-300 hover:bg-slate-50"
-              >
-                <v.icona className="h-4 w-4 shrink-0 text-slate-400" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-slate-900">
-                    {v.titolo}
-                  </span>
-                  <span className="block truncate text-xs text-slate-500">
-                    {v.sotto}
-                  </span>
-                </span>
-                {v.ora && (
-                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
-                    {fmtOra(v.ora)}
-                  </span>
-                )}
-              </Link>
-            ))}
-            {azioni.map((c) => {
-              const Icon =
-                c.tipo === "chiamare"
-                  ? Phone
-                  : c.tipo === "incontrare"
-                    ? CalendarClock
-                    : ListTodo;
-              return (
-                <CheckRow
-                  key={c.id}
-                  done={c.fatto}
-                  onToggle={() => toggleFatto(c.id)}
-                  title={c.azienda || c.nome}
-                  href={`/vendita/${c.id}`}
-                  subtitle={
-                    <>
-                      <Icon className="h-3 w-3" /> {TIPO_LABEL[c.tipo]}
-                      {c.quando && <> · {fmt(c.quando)}</>}
-                      {c.indirizzo && <> · {c.indirizzo}</>}
-                    </>
-                  }
-                  right={
-                    c.telefono ? (
-                      <a
-                        href={`tel:${c.telefono}`}
-                        className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
-                        aria-label="Chiama"
-                      >
-                        <Phone className="h-4 w-4" />
-                      </a>
-                    ) : null
-                  }
-                />
-              );
-            })}
-          </>
-        )}
-      </Section>
-
-      {/* ── PROGETTI APERTI: il click apre la sveglia sul progetto ── */}
-      <Section title="Progetti aperti" count={progettiAperti.length}>
-        {progettiAperti.length === 0 ? (
-          <Empty>
-            Nessun progetto aperto: nascono qui quando un preventivo viene
-            accettato.
-          </Empty>
-        ) : (
-          progettiAperti.map((l) => <RigaProgettoAperto key={l.id} l={l} />)
-        )}
-      </Section>
     </div>
   );
 }
 
-// Una riga di progetto: cliente, titolo, avanzamento, prossima tappa.
-// Il click apre la sveglia ⏰ già posizionata su questo progetto.
+// Il riquadro-totale: come i vecchi quadrotti, ma si apre sull'elenco.
+function Riquadro({
+  label,
+  value,
+  icon: Icon,
+  nota,
+  aperto,
+  onToggle,
+}: {
+  label: string;
+  value: number;
+  icon: React.ComponentType<{ className?: string }>;
+  nota?: string;
+  aperto: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={cn(
+        "rounded-xl border bg-white p-4 text-left transition-colors",
+        aperto
+          ? "border-slate-900"
+          : "border-slate-200 hover:border-slate-300",
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <Icon className="h-5 w-5 text-slate-400" />
+        {aperto ? (
+          <ChevronDown className="h-4 w-4 text-slate-500" />
+        ) : (
+          <ChevronRight className="h-4 w-4 text-slate-300" />
+        )}
+      </div>
+      <div className="mt-2 text-2xl font-semibold text-slate-900">{value}</div>
+      <div className="text-xs text-slate-500">{label}</div>
+      {nota && <div className="text-[10px] text-slate-400">{nota}</div>}
+    </button>
+  );
+}
+
+// Una riga di progetto: il click apre la sveglia ⏰ già su questo progetto.
 function RigaProgettoAperto({ l }: { l: Lavoro }) {
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
   const tappa = tappaCorrente(l);
   return (
-    <Link
-      href={`/?progetto=${l.id}`}
-      className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 hover:border-slate-300 hover:bg-slate-50"
+    <button
+      type="button"
+      onClick={() => apriProgettoNellaSveglia(l.id)}
+      className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-slate-300 hover:bg-slate-50"
     >
-      <Users className="h-4 w-4 shrink-0 text-slate-400" />
+      <AlarmClock className="h-4 w-4 shrink-0 text-slate-400" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-slate-900">
           {l.cliente ? `${l.cliente} — ` : ""}
@@ -341,31 +421,7 @@ function RigaProgettoAperto({ l }: { l: Lavoro }) {
       <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
         {fatti}/{step.length}
       </span>
-    </Link>
-  );
-}
-
-function Section({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: number;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-2">
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-        {title}
-        {count !== undefined && (
-          <span className="rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
-            {count}
-          </span>
-        )}
-      </h2>
-      <div className="space-y-2">{children}</div>
-    </section>
+    </button>
   );
 }
 

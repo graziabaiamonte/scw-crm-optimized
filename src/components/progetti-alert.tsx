@@ -98,6 +98,16 @@ function perInput(d: Date): string {
 // Le durate selezionabili: mezz'ore fino a 12 ore.
 const DURATE = Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI);
 
+// ── APRI LA SVEGLIA SU UN PROGETTO PRECISO (19/08/2026) ─────────────────
+// La Dashboard (e chiunque altro) può chiedere alla sveglia di aprirsi già
+// posizionata su un progetto: si lancia un segnale sulla finestra e la
+// campanella qui sotto lo ascolta. Niente indirizzi speciali, niente giri.
+const SEGNALE_APRI = "crm-apri-progetto";
+
+export function apriProgettoNellaSveglia(id: string) {
+  window.dispatchEvent(new CustomEvent<string>(SEGNALE_APRI, { detail: id }));
+}
+
 // Il titolo senza il cliente (nell'elenco il cliente è già l'intestazione).
 function titoloSenzaCliente(l: Lavoro): string {
   const pezzo =
@@ -129,6 +139,25 @@ export function ProgettiAlert() {
   const [espanso, setEspanso] = useState<string | null>(null);
   // quale canone è aperto sui suoi mesi
   const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
+
+  // Il segnale «aprimi su questo progetto» (dalla Dashboard): pannello
+  // aperto, progetto espanso e — se è il mese di un canone — cappello
+  // aperto, così la riga si vede davvero.
+  useEffect(() => {
+    const su = (ev: Event) => {
+      const id = (ev as CustomEvent<string>).detail;
+      const l = lavori.find((x) => x.id === id);
+      if (!l) return;
+      setApertoSu(pathname);
+      setEspanso(id);
+      if (l.mese)
+        setCanoneAperto(
+          [l.preventivoId, l.servizioCodice, l.numeroPezzo ?? 1].join("|"),
+        );
+    };
+    window.addEventListener(SEGNALE_APRI, su);
+    return () => window.removeEventListener(SEGNALE_APRI, su);
+  }, [lavori, pathname]);
 
   const vedeTutto = role === "admin" || role === "responsabile";
   const progetti = lavori
