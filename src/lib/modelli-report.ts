@@ -13,7 +13,7 @@ export type ModelloReport = Omit<
 
 export const MODELLI_REPORT: ModelloReport[] = [
   {
-    nome: "Avanzamento clienti del mese",
+    nome: "Avanzamento aziende del mese",
     descrizione:
       "La dashboard della Check-list: progetti e giri con step fatti/totali, avanzamento e ore.",
     tipologia: "Avanzamento progetti",
@@ -92,7 +92,7 @@ export const MODELLI_REPORT: ModelloReport[] = [
     forme: ["tabella"],
   },
   {
-    nome: "Rendiconto per cliente",
+    nome: "Rendiconto per azienda",
     descrizione:
       "Il Rendiconto: ore × costo orario + costi esterni contro i ricavi — il profitto mese per mese.",
     tipologia: "Statistiche economiche",
@@ -111,7 +111,7 @@ export const MODELLI_REPORT: ModelloReport[] = [
     forme: ["tabella"],
   },
   {
-    nome: "Profitto per cliente (grafico)",
+    nome: "Profitto per azienda (grafico)",
     descrizione:
       "Il «Totale progetti» del Rendiconto: chi rende e chi costa, in un colpo d'occhio.",
     tipologia: "Statistiche economiche",

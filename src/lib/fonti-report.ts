@@ -560,7 +560,7 @@ export const FONTI: FonteReport[] = [
 
   {
     id: "rendiconto",
-    nome: "Rendiconto per cliente",
+    nome: "Rendiconto per azienda",
     unita: "mesi",
     descrizione:
       "Ore × costo orario + costi esterni contro i ricavi dei contratti: il profitto, mese per mese (il gemello del Rendiconto Excel).",

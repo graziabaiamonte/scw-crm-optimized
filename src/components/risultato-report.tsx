@@ -456,8 +456,8 @@ export function TabellaReport({
           className="mt-1 text-[11px] font-medium text-blue-700 hover:underline"
         >
           {tutte
-            ? "Mostra solo le prime righe"
-            : `Mostra tutte le ${righe.length} righe`}
+            ? "Mostra solo le prime"
+            : `Mostra tutto (${righe.length} ${risultato.fonte.unita})`}
         </button>
       )}
       {compatta && righe.length > 5 && (

@@ -627,7 +627,7 @@ function SchedaReport({
                 disabled={!puoModificare}
                 className="input"
               >
-                <option value="">— nessuno: righe una per una —</option>
+                <option value="">— nessuno: elenco completo —</option>
                 {campiVisibili.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.nome}
@@ -659,7 +659,9 @@ function SchedaReport({
                   disabled={!puoModificare}
                   className="input"
                 >
-                  <option value="conteggio">Conteggio righe</option>
+                  <option value="conteggio">
+                    Conteggio (numero di {fonte?.unita ?? "righe"})
+                  </option>
                   {campiNumerici.map((c) => (
                     <option key={c.id} value={`somma:${c.id}`}>
                       Somma di {c.nome}
