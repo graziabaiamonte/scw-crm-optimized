@@ -187,9 +187,12 @@ export default function DashboardPage() {
           : a.titolo.localeCompare(b.titolo),
   );
 
-  // le AZIONI sui clienti di oggi (chiamare/incontrare/da fare)
+  // le AZIONI sui clienti (il campo «da chiamare/incontrare/da fare»
+  // dell'azienda): in giornata SOLO quelle con una data, di oggi o in
+  // ritardo — quelle senza data vivono nella scheda e in agenda, non qui
+  // (19/08/2026: prima il "senza data" contava come oggi e non tornava)
   const azioni = contatti
-    .filter((c) => !c.fatto && c.tipo !== "lead" && isDue(c.quando))
+    .filter((c) => !c.fatto && c.tipo !== "lead" && !!c.quando && isDue(c.quando))
     .sort((a, b) => (a.quando || "").localeCompare(b.quando || ""));
 
   const totaleGiornata = voci.length + azioni.length;
@@ -242,50 +245,47 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* ── L'ELENCO DEI DETTAGLI (stile sveglia): compare sotto i riquadri ── */}
+      {/* ── L'ELENCO DEI DETTAGLI: righe fitte come nella sveglia ⏰ ── */}
       {aperto === "giornata" && (
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           {totaleGiornata === 0 ? (
             <Empty>
               Niente in programma per oggi: gli step si mettono in calendario
               dalla sveglia ⏰, gli appuntamenti dal Calendario.
             </Empty>
           ) : (
-            <>
+            <ul className="divide-y divide-slate-100">
               {voci.map((v) => {
                 const dentro = (
                   <>
-                    <v.icona className="h-4 w-4 shrink-0 text-slate-400" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-slate-900">
-                        {v.titolo}
-                      </span>
-                      <span className="block truncate text-xs text-slate-500">
-                        {v.sotto}
+                    <v.icona className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
+                      {v.titolo}
+                      <span className="ml-1.5 font-normal text-slate-400">
+                        · {v.sotto}
                       </span>
                     </span>
                     {v.ora && (
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
+                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
                         {fmtOra(v.ora)}
                       </span>
                     )}
                   </>
                 );
                 const classe =
-                  "flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-slate-300 hover:bg-slate-50";
-                return v.href ? (
-                  <Link key={v.id} href={v.href} className={classe}>
-                    {dentro}
-                  </Link>
-                ) : (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={v.apri}
-                    className={classe}
-                  >
-                    {dentro}
-                  </button>
+                  "flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50";
+                return (
+                  <li key={v.id}>
+                    {v.href ? (
+                      <Link href={v.href} className={classe}>
+                        {dentro}
+                      </Link>
+                    ) : (
+                      <button type="button" onClick={v.apri} className={classe}>
+                        {dentro}
+                      </button>
+                    )}
+                  </li>
                 );
               })}
               {azioni.map((c) => {
@@ -296,47 +296,66 @@ export default function DashboardPage() {
                       ? CalendarClock
                       : ListTodo;
                 return (
-                  <CheckRow
-                    key={c.id}
-                    done={c.fatto}
-                    onToggle={() => toggleFatto(c.id)}
-                    title={c.azienda || c.nome}
-                    href={`/vendita/${c.id}`}
-                    subtitle={
-                      <>
-                        <Icon className="h-3 w-3" /> {TIPO_LABEL[c.tipo]}
-                        {c.quando && <> · {fmt(c.quando)}</>}
-                        {c.indirizzo && <> · {c.indirizzo}</>}
-                      </>
-                    }
-                    right={
-                      c.telefono ? (
-                        <a
-                          href={`tel:${c.telefono}`}
-                          className="grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
-                          aria-label="Chiama"
-                        >
-                          <Phone className="h-4 w-4" />
-                        </a>
-                      ) : null
-                    }
-                  />
+                  <li key={c.id} className="flex items-center gap-2 px-3 py-1 leading-tight hover:bg-slate-50">
+                    {/* la spunta «fatto» resta, in piccolo */}
+                    <button
+                      type="button"
+                      onClick={() => toggleFatto(c.id)}
+                      aria-label="Segna come fatto"
+                      className={cn(
+                        "grid h-4 w-4 shrink-0 place-items-center rounded-full border",
+                        c.fatto
+                          ? "border-slate-900 bg-slate-900 text-white"
+                          : "border-slate-300 text-transparent",
+                      )}
+                    >
+                      <Check className="h-3 w-3" />
+                    </button>
+                    <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <Link
+                      href={`/vendita/${c.id}`}
+                      className="min-w-0 flex-1 truncate text-xs font-medium text-blue-700 hover:underline"
+                    >
+                      {c.azienda || c.nome}
+                      <span className="ml-1.5 font-normal text-slate-400 no-underline">
+                        · {TIPO_LABEL[c.tipo]}
+                      </span>
+                    </Link>
+                    {c.quando && (
+                      <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-600">
+                        {fmt(c.quando)}
+                      </span>
+                    )}
+                    {c.telefono && (
+                      <a
+                        href={`tel:${c.telefono}`}
+                        className="grid h-5 w-5 shrink-0 place-items-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                        aria-label="Chiama"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </li>
                 );
               })}
-            </>
+            </ul>
           )}
         </div>
       )}
 
       {aperto === "progetti" && (
-        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           {progettiAperti.length === 0 ? (
             <Empty>
               Nessun progetto aperto: nascono qui quando un preventivo viene
               accettato.
             </Empty>
           ) : (
-            progettiAperti.map((l) => <RigaProgettoAperto key={l.id} l={l} />)
+            <ul className="divide-y divide-slate-100">
+              {progettiAperti.map((l) => (
+                <RigaProgettoAperto key={l.id} l={l} />
+              ))}
+            </ul>
           )}
         </div>
       )}
@@ -390,98 +409,38 @@ function Riquadro({
   );
 }
 
-// Una riga di progetto: il click apre la sveglia ⏰ già su questo progetto.
+// Una riga di progetto, fitta come nella sveglia: il click apre la
+// sveglia ⏰ già posizionata su questo progetto.
 function RigaProgettoAperto({ l }: { l: Lavoro }) {
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
   const tappa = tappaCorrente(l);
   return (
-    <button
-      type="button"
-      onClick={() => apriProgettoNellaSveglia(l.id)}
-      className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-slate-300 hover:bg-slate-50"
-    >
-      <AlarmClock className="h-4 w-4 shrink-0 text-slate-400" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-slate-900">
-          {l.cliente ? `${l.cliente} — ` : ""}
-          {titoloProgetto(l)}
-        </span>
-        <span className="block truncate text-xs text-slate-500">
-          {(l.assegnatiNomi?.length ?? 0) > 0
-            ? l.assegnatiNomi!.join(", ")
-            : "Senza assegnatario"}
-          {tappa
-            ? ` · ${tappa.nome} entro ${fmtData(tappa.quando)}`
-            : l.scadenza
-              ? ` · consegna ${fmtData(l.scadenza)}`
-              : ""}
-        </span>
-      </span>
-      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-600">
-        {fatti}/{step.length}
-      </span>
-    </button>
-  );
-}
-
-function CheckRow({
-  done,
-  onToggle,
-  title,
-  href,
-  subtitle,
-  footer,
-  right,
-}: {
-  done: boolean;
-  onToggle: () => void;
-  title: string;
-  /** il nome apre la scheda: le righe non sono più solo da leggere */
-  href?: string;
-  subtitle?: React.ReactNode;
-  footer?: React.ReactNode;
-  right?: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3">
+    <li>
       <button
         type="button"
-        onClick={onToggle}
-        aria-label="Segna come fatto"
-        className={cn(
-          "mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full border transition-colors",
-          done
-            ? "border-slate-900 bg-slate-900 text-white"
-            : "border-slate-300 text-transparent",
-        )}
+        onClick={() => apriProgettoNellaSveglia(l.id)}
+        className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50"
       >
-        <Check className="h-4 w-4" />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
+          {l.cliente ? `${l.cliente} — ` : ""}
+          {titoloProgetto(l)}
+          {(l.assegnatiNomi?.length ?? 0) > 0 && (
+            <span className="ml-1.5 font-normal text-slate-400">
+              · {l.assegnatiNomi!.join(", ")}
+            </span>
+          )}
+        </span>
+        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+          {fatti}/{step.length}
+        </span>
+        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-500">
+          {tappa
+            ? `${tappa.nome} ${fmtData(tappa.quando)}`
+            : fmtData(l.scadenza)}
+        </span>
       </button>
-      <div className="min-w-0 flex-1">
-        <div
-          className={cn(
-            "truncate font-medium",
-            done && "text-slate-400 line-through",
-          )}
-        >
-          {href ? (
-            <Link href={href} className="text-blue-700 hover:underline">
-              {title}
-            </Link>
-          ) : (
-            <span className="text-slate-900">{title}</span>
-          )}
-        </div>
-        {subtitle && (
-          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
-            {subtitle}
-          </div>
-        )}
-        {footer}
-      </div>
-      {right}
-    </div>
+    </li>
   );
 }
 
