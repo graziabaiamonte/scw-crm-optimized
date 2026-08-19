@@ -873,7 +873,7 @@ function SchedaReport({
           ) : (
             <>
               {bozza.forme.includes("grafico") && (
-                <Riquadro titolo={`Grafico — ${risultato.conteggio} righe`}>
+                <Riquadro titolo={`Grafico — ${risultato.conteggio} ${risultato.fonte.unita}`}>
                   <GraficoReport
                     risultato={risultato}
                     tipoGrafico={bozza.tipoGrafico ?? "barre"}
@@ -881,7 +881,7 @@ function SchedaReport({
                 </Riquadro>
               )}
               {bozza.forme.includes("tabella") && (
-                <Riquadro titolo={`Tabella — ${risultato.conteggio} righe`}>
+                <Riquadro titolo={`Tabella — ${risultato.conteggio} ${risultato.fonte.unita}`}>
                   <TabellaReport risultato={risultato} />
                 </Riquadro>
               )}

@@ -81,7 +81,7 @@ function StampaReport() {
           {" · "}stampato il {oggi}
           {" · "}
           {risultato
-            ? `${risultato.conteggio} righe`
+            ? `${risultato.conteggio} ${risultato.fonte.unita}`
             : "fonte riservata"}
         </p>
         {report.filtri.length > 0 && fonte && (

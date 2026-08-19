@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import {
   formattaValore,
   sommabile,
+  maiuscola,
   type RisultatoReport,
 } from "@/lib/fonti-report";
 import type { TipoGrafico } from "@/lib/report-store";
@@ -255,7 +256,9 @@ export function TabellaReport({
                   {risultato.metricaNome}
                 </th>
               )}
-              <th className="px-1.5 py-1 text-right font-medium">Righe</th>
+              <th className="px-1.5 py-1 text-right font-medium">
+                {maiuscola(risultato.fonte.unita)}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -273,7 +276,9 @@ export function TabellaReport({
                     )}
                     title={String(g.dettagli[c.id] ?? "")}
                   >
-                    {formattaValore(g.dettagli[c.id], c.tipo)}
+                    {c.tipo === "data" || c.tipo === "mese"
+                      ? String(g.dettagli[c.id] ?? "—") || "—"
+                      : formattaValore(g.dettagli[c.id], c.tipo)}
                   </td>
                 ))}
                 {metricaAParte && (
@@ -406,7 +411,7 @@ export function TabellaReport({
       )}
       {compatta && righe.length > 8 && (
         <p className="mt-1 text-[10px] text-slate-400">
-          Prime 8 di {righe.length} righe — il resto nel menù Report.
+          Prime 8 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
         </p>
       )}
     </div>
@@ -465,7 +470,7 @@ export function ListaReport({
       )}
       {compatta && righe.length > 8 && (
         <li className="px-1 py-1 text-[10px] text-slate-400">
-          Prime 8 di {righe.length} — il resto nel menù Report.
+          Prime 8 di {righe.length} {risultato.fonte.unita} — il resto nel menù Report.
         </li>
       )}
     </ul>
@@ -486,7 +491,7 @@ export function TotaleReport({ risultato }: { risultato: RisultatoReport }) {
         </span>
         <span className="block text-[11px] text-slate-400">
           {risultato.metricaNome} · {risultato.gruppi.length} gruppi ·{" "}
-          {risultato.conteggio} righe
+          {risultato.conteggio} {risultato.fonte.unita}
         </span>
       </div>
     );
@@ -501,8 +506,8 @@ export function TotaleReport({ risultato }: { risultato: RisultatoReport }) {
       </span>
       <span className="block text-[11px] text-slate-400">
         {primoTotale
-          ? `${primoTotale.nome} · ${risultato.conteggio} righe`
-          : "righe trovate"}
+          ? `${primoTotale.nome} · ${risultato.conteggio} ${risultato.fonte.unita}`
+          : risultato.fonte.unita}
       </span>
     </div>
   );

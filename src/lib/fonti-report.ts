@@ -82,12 +82,20 @@ export type CampoFonte = {
 export type FonteReport = {
   id: string;
   nome: string;
+  /** COSA sono le righe ("step", "aziende", "preventivi"…): la parola che
+   *  finisce nei conteggi e nelle intestazioni, al posto del generico
+   *  «righe» (20/08/2026, richiesta dell'utente) */
+  unita: string;
   descrizione: string;
   /** la fonte intera è riservata (costi, rendiconto) */
   gated?: boolean;
   campi: CampoFonte[];
   righe: (d: DatiFonti) => Record<string, unknown>[];
 };
+
+/** "step" → "Step": l'unità come intestazione di colonna. */
+export const maiuscola = (s: string) =>
+  s.length > 0 ? s[0].toUpperCase() + s.slice(1) : s;
 
 /** Il borsone coi dati vivi di tutti gli store (un hook solo, vedi sotto). */
 export type DatiFonti = {
@@ -165,6 +173,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "aziende",
     nome: "Aziende",
+    unita: "aziende",
     descrizione: "L'anagrafica: contatti, clienti, partner e fornitori.",
     campi: [
       { id: "nome", nome: "Azienda", tipo: "testo" },
@@ -197,6 +206,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "contatti",
     nome: "Contatti (persone)",
+    unita: "contatti",
     descrizione: "I referenti delle aziende, con le loro ricorrenze.",
     campi: [
       { id: "nome", nome: "Nome", tipo: "testo" },
@@ -225,6 +235,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "interazioni",
     nome: "Interazioni",
+    unita: "interazioni",
     descrizione: "Chiamate, email, WhatsApp e note registrate sulle aziende.",
     campi: [
       { id: "azienda", nome: "Azienda", tipo: "testo" },
@@ -247,9 +258,10 @@ export const FONTI: FonteReport[] = [
   {
     id: "preventivi",
     nome: "Preventivi",
+    unita: "preventivi",
     descrizione: "L'archivio dei preventivi, con stato e valore.",
     campi: [
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
       { id: "data", nome: "Creato il", tipo: "data" },
       { id: "mese", nome: "Mese", tipo: "mese" },
@@ -277,11 +289,12 @@ export const FONTI: FonteReport[] = [
   {
     id: "venduto",
     nome: "Venduto (righe accettate)",
+    unita: "voci vendute",
     descrizione:
       "Una riga per ogni voce dei preventivi ACCETTATI: il registro del venduto.",
     campi: [
       { id: "mese", nome: "Mese", tipo: "mese" },
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "codice", nome: "Codice", tipo: "testo" },
       { id: "servizio", nome: "Servizio", tipo: "testo" },
       { id: "ricorrenza", nome: "Pagamento", tipo: "testo" },
@@ -310,10 +323,11 @@ export const FONTI: FonteReport[] = [
   {
     id: "progetti",
     nome: "Progetti e giri",
+    unita: "progetti",
     descrizione:
       "I lavori nati dai preventivi accettati, con avanzamento e ore.",
     campi: [
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "titolo", nome: "Progetto", tipo: "testo" },
       { id: "servizio", nome: "Codice servizio", tipo: "testo" },
       { id: "mese", nome: "Mese del giro", tipo: "mese" },
@@ -353,11 +367,12 @@ export const FONTI: FonteReport[] = [
   {
     id: "step_fatti",
     nome: "Step fatti (chi e quanto)",
+    unita: "step",
     descrizione:
       "Una riga per ogni step concluso: chi l'ha fatto e il tempo a calendario — la base di «quanto tempo ci mette un operatore».",
     campi: [
       { id: "operatore", nome: "Operatore", tipo: "testo" },
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "step", nome: "Step", tipo: "testo" },
       // UN campo solo per il tempo (20/08/2026): dentro sono minuti, a
@@ -382,10 +397,11 @@ export const FONTI: FonteReport[] = [
   {
     id: "campagne",
     nome: "Campagne (KPI)",
+    unita: "campagne",
     descrizione:
       "I giri dei servizi marcati campagna, coi numeri, i KPI calcolati e il semaforo.",
     campi: [
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "piattaforma", nome: "Piattaforma", tipo: "testo" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "obiettivo", nome: "Obiettivo", tipo: "testo" },
@@ -449,10 +465,11 @@ export const FONTI: FonteReport[] = [
   {
     id: "piani",
     nome: "Piani mensili (PED)",
+    unita: "piani",
     descrizione:
       "I piani editoriali coi loro stati: il gemello del vecchio PED Recap.",
     campi: [
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "servizio", nome: "Servizio", tipo: "testo" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "stato", nome: "Stato", tipo: "testo" },
@@ -480,9 +497,10 @@ export const FONTI: FonteReport[] = [
   {
     id: "contratti",
     nome: "Contratti",
+    unita: "contratti",
     descrizione: "I contratti coi loro stati, scadenze e valori.",
     campi: [
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "oggetto", nome: "Oggetto", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
       { id: "inizio", nome: "Inizio", tipo: "data" },
@@ -514,6 +532,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "costi",
     nome: "Costi esterni",
+    unita: "costi",
     descrizione:
       "Fatture fornitori, varie e budget campagne attribuiti alle aziende.",
     gated: true,
@@ -542,6 +561,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "rendiconto",
     nome: "Rendiconto per cliente",
+    unita: "mesi",
     descrizione:
       "Ore × costo orario + costi esterni contro i ricavi dei contratti: il profitto, mese per mese (il gemello del Rendiconto Excel).",
     gated: true,
@@ -635,6 +655,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "ticket",
     nome: "Comunicazioni",
+    unita: "comunicazioni",
     descrizione: "I ticket/notifiche interne, con stato e priorità.",
     campi: [
       { id: "titolo", nome: "Titolo", tipo: "testo" },
@@ -659,6 +680,7 @@ export const FONTI: FonteReport[] = [
   {
     id: "eventi",
     nome: "Eventi del calendario",
+    unita: "eventi",
     descrizione: "Appuntamenti ed eventi fissati, coi partecipanti.",
     campi: [
       { id: "titolo", nome: "Titolo", tipo: "testo" },
@@ -683,11 +705,12 @@ export const FONTI: FonteReport[] = [
   {
     id: "compiti",
     nome: "Compiti",
+    unita: "compiti",
     descrizione: "I compiti del calendario, con aree e ore.",
     campi: [
       { id: "titolo", nome: "Titolo", tipo: "testo" },
       { id: "assegnato", nome: "Assegnato a", tipo: "testo" },
-      { id: "cliente", nome: "Cliente", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "area", nome: "Area", tipo: "testo" },
       { id: "entro", nome: "Entro il", tipo: "data" },
       { id: "fatto", nome: "Fatto", tipo: "testo" },
@@ -859,7 +882,9 @@ export function eseguiReport(
     ? campiVisibili.find((c) => c.id === sommaCampo)
     : undefined;
   const metricaTipo: TipoCampo = campoMetrica?.tipo ?? "numero";
-  const metricaNome = campoMetrica ? `Somma di ${campoMetrica.nome}` : "Righe";
+  const metricaNome = campoMetrica
+    ? `Somma di ${campoMetrica.nome}`
+    : maiuscola(fonte.unita);
 
   // ── raggruppato: una riga per gruppo, coi campi scelti aggregati ──
   // (20/08/2026: prima usciva solo gruppo+valore e i campi scelti
@@ -877,13 +902,15 @@ export function eseguiReport(
       conteggio: number;
       somme: Record<string, number>;
       distinti: Record<string, Set<string>>;
+      // per date e mesi: il periodo coperto dentro al gruppo (min–max)
+      intervalli: Record<string, { min: string; max: string }>;
     };
     const banco = new Map<string, Banco>();
     righe.forEach((r) => {
       const chiave = String(r[def.raggruppa!] ?? "—") || "—";
       let b = banco.get(chiave);
       if (!b) {
-        b = { valore: 0, conteggio: 0, somme: {}, distinti: {} };
+        b = { valore: 0, conteggio: 0, somme: {}, distinti: {}, intervalli: {} };
         banco.set(chiave, b);
       }
       b.conteggio += 1;
@@ -891,6 +918,17 @@ export function eseguiReport(
       campiGruppo.forEach((c) => {
         if (sommabile(c.tipo) || c.tipo === "percento") {
           b!.somme[c.id] = (b!.somme[c.id] ?? 0) + (numero(r[c.id]) ?? 0);
+        } else if (c.tipo === "data" || c.tipo === "mese") {
+          // il periodo: le date ISO si confrontano come testo
+          const v = String(r[c.id] ?? "").trim();
+          if (v) {
+            const i = b!.intervalli[c.id];
+            if (!i) b!.intervalli[c.id] = { min: v, max: v };
+            else {
+              if (v < i.min) i.min = v;
+              if (v > i.max) i.max = v;
+            }
+          }
         } else {
           const v = r[c.id];
           if (v != null && String(v).trim() !== "") {
@@ -910,6 +948,14 @@ export function eseguiReport(
             // la media: la somma delle percentuali non direbbe niente
             dettagli[c.id] =
               b.conteggio > 0 ? (b.somme[c.id] ?? 0) / b.conteggio : null;
+          } else if (c.tipo === "data" || c.tipo === "mese") {
+            // il PERIODO coperto: "dal … al …" (o la data sola, se è una)
+            const i = b.intervalli[c.id];
+            dettagli[c.id] = !i
+              ? ""
+              : i.min === i.max
+                ? formattaValore(i.min, c.tipo)
+                : `dal ${formattaValore(i.min, c.tipo)} al ${formattaValore(i.max, c.tipo)}`;
           } else {
             const tutti = [...(b.distinti[c.id] ?? [])];
             dettagli[c.id] =
