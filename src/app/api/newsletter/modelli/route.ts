@@ -3,7 +3,7 @@
 // della campagna.
 import { NextResponse } from "next/server";
 import { modelli, BrevoErrore } from "@/lib/brevo-server";
-import { chiamanteAttivo } from "../guardia";
+import { chiamanteAttivo } from "@/lib/guardia-api";
 
 export async function GET() {
   const chi = await chiamanteAttivo();

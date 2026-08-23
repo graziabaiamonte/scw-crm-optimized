@@ -146,6 +146,68 @@ export async function scaricaFile(
 }
 
 /**
+ * WORD → PDF col giro di SharePoint (serve la concessione WRITE, data e
+ * collaudata la sera del rientro): si carica il file in una cartella
+ * d'appoggio del sito («CRM-appoggio»), si chiede a Microsoft la versione
+ * PDF e si cancella l'appoggio. I modelli veri non vengono mai toccati.
+ */
+export async function docxInPdf(
+  nome: string,
+  byte: Uint8Array,
+  idSito = ID_SITO_CONTRATTI,
+): Promise<EsitoSharePoint<Uint8Array>> {
+  const t = await gettone();
+  if (!t.ok) return t;
+  const h = { Authorization: `Bearer ${t.dati}` };
+
+  // nome unico: due generazioni insieme non si pestano i piedi
+  const percorso = `CRM-appoggio/${crypto.randomUUID()}-${nome}`;
+  const su = await fetch(
+    `${GRAPH}/sites/${idSito}/drive/root:/${encodeURIComponent(percorso).replace(/%2F/g, "/")}:/content`,
+    {
+      method: "PUT",
+      headers: {
+        ...h,
+        "Content-Type":
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+      body: new Uint8Array(byte),
+      cache: "no-store",
+    },
+  );
+  if (!su.ok) {
+    return {
+      ok: false,
+      errore:
+        su.status === 403
+          ? "Il CRM non ha (più) il permesso di SCRITTURA sul sito SharePoint: senza, il PDF non si può generare."
+          : `Caricamento del file d'appoggio non riuscito (${su.status}).`,
+    };
+  }
+  const file = (await su.json()) as { id: string };
+
+  try {
+    const pdf = await fetch(
+      `${GRAPH}/sites/${idSito}/drive/items/${file.id}/content?format=pdf`,
+      { headers: h, cache: "no-store" },
+    );
+    if (!pdf.ok) {
+      return {
+        ok: false,
+        errore: `Microsoft non è riuscito a convertire il documento in PDF (${pdf.status}).`,
+      };
+    }
+    return { ok: true, dati: new Uint8Array(await pdf.arrayBuffer()) };
+  } finally {
+    // pulizia SEMPRE, anche se la conversione è andata male
+    await fetch(`${GRAPH}/sites/${idSito}/drive/items/${file.id}`, {
+      method: "DELETE",
+      headers: h,
+    }).catch(() => {});
+  }
+}
+
+/**
  * Il modello giusto per il tipo di contratto. Si riconosce dal nome del
  * file: "…Rateale…" oppure "…Unatantum…". Così se un domani il file viene
  * rinominato o spostato in un'altra sottocartella lo si trova lo stesso.

@@ -11,7 +11,7 @@ import {
   inviaProva,
   BrevoErrore,
 } from "@/lib/brevo-server";
-import { chiamanteAttivo } from "../guardia";
+import { chiamanteAttivo } from "@/lib/guardia-api";
 
 // L'import dei destinatari su Brevo può prendere qualche secondo.
 export const maxDuration = 60;

@@ -7,7 +7,7 @@ import {
   disiscrittiDellaLista,
   BrevoErrore,
 } from "@/lib/brevo-server";
-import { chiamanteAttivo } from "../guardia";
+import { chiamanteAttivo } from "@/lib/guardia-api";
 
 export const maxDuration = 60;
 

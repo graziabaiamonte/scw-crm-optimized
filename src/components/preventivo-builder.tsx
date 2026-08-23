@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Trash2,
@@ -47,9 +47,12 @@ import {
   setScontoRiga,
   RICORRENZE,
   RIC_LABELS,
+  imponibileRiga,
+  totaliPerRicorrenza,
   type Ricorrenza,
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
+import { useNumeri } from "@/lib/progressivi-store";
 import {
   archiviaPreventivo,
   updateInviato,
@@ -115,6 +118,105 @@ export function PreventivoBuilder() {
   const [esitoProgetti, setEsitoProgetti] = useState("");
   // Il record d'archivio che stiamo modificando (se il preventivo è salvato)
   const inArchivio = inviati.find((p) => p.id === prev.idArchivio);
+  // Il numero progressivo (PREV-0003): finisce nel contratto e nel PDF unico.
+  const perNumeri = useMemo(
+    () => inviati.map((p) => ({ id: p.id, createdAt: p.data })),
+    [inviati],
+  );
+  const numeri = useNumeri("preventivi", perNumeri);
+  // IL PDF UNICO preventivo+contratto (sbloccato dalla scrittura SharePoint)
+  const [pdfUnicoLavora, setPdfUnicoLavora] = useState(false);
+  const [pdfUnicoErr, setPdfUnicoErr] = useState("");
+
+  const scaricaPdfUnico = async () => {
+    if (!inArchivio) return;
+    setPdfUnicoErr("");
+    setPdfUnicoLavora(true);
+    try {
+      // Le tabelle del PDF: righe già FORMATTATE qui (stesse funzioni della
+      // stampa), il server le disegna soltanto — niente conti doppi.
+      const sezioni = RICORRENZE.map((ric) => {
+        const righe = prev.righe.filter((r) => r.ricorrenza === ric);
+        if (righe.length === 0) return null;
+        return {
+          titolo: RIC_LABELS[ric],
+          righe: righe.map((r) => ({
+            nome: r.nome,
+            descrizione: r.descrizione || undefined,
+            codice: r.codice,
+            quantita: String(r.quantita),
+            prezzo: r.prezzoNetto != null ? euro(r.prezzoNetto) : "-",
+            sconto: r.scontoPct ? `-${r.scontoPct}%` : "-",
+            iva: `${ivaDi(r)}%`,
+            subtot: r.prezzoNetto != null ? euro(imponibileRiga(r)) : "-",
+          })),
+        };
+      }).filter((s) => s !== null);
+      const perRic = totaliPerRicorrenza(prev.righe);
+      const riepilogo = RICORRENZE.filter((x) => perRic[x] > 0).map((ric) => {
+        const t = totaliPreventivo(
+          prev.righe.filter((r) => r.ricorrenza === ric),
+          pct,
+        );
+        return {
+          modalita: RIC_LABELS[ric],
+          imponibile: euro(t.imponibile),
+          iva: euro(t.iva),
+          totale: euro(t.totale),
+        };
+      });
+      const n = numeri[inArchivio.id];
+      // Il contratto si ricava dal PAGAMENTO (regola del 17/08): se c'è
+      // anche un solo canone è il Rateale, altrimenti l'Una Tantum.
+      const rateale = prev.righe.some((r) => r.ricorrenza !== "una_tantum");
+      const risposta = await fetch("/api/contratti/pdf-unico", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          contratto: {
+            tipo: rateale ? "rateale" : "una_tantum",
+            numero: n ?? 0,
+            mesi: prev.durataMesi ?? 12,
+            dataInvio: inArchivio.inviatoAt ?? inArchivio.data,
+            dataOfferta: inArchivio.data,
+          },
+          preventivo: {
+            numero: n ? `PREV-${String(n).padStart(4, "0")}` : undefined,
+            cliente: prev.cliente || undefined,
+            dataTxt: new Date(inArchivio.data).toLocaleDateString("it-IT"),
+            scadenzaTxt: prev.scadenza
+              ? new Date(prev.scadenza).toLocaleDateString("it-IT")
+              : undefined,
+            sezioni,
+            colImponibile:
+              pct > 0 ? `Imponibile (sconto -${pct}%)` : "Imponibile",
+            riepilogo,
+            totaleTxt: euro(totaliPreventivo(prev.righe, pct).totale),
+          },
+        }),
+      });
+      if (!risposta.ok) {
+        const j = await risposta.json().catch(() => null);
+        setPdfUnicoErr(
+          j?.errore ?? `Il PDF unico non è uscito (errore ${risposta.status}).`,
+        );
+        return;
+      }
+      const blob = await risposta.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Offerta n. ${n ?? ""} - preventivo e contratto.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setPdfUnicoErr("Il server non risponde: riprova.");
+    } finally {
+      setPdfUnicoLavora(false);
+    }
+  };
   // Dati del preventivo così come vanno in archivio.
   const daArchiviare = () => ({
     cliente: prev.cliente || "(cliente non indicato)",
@@ -508,6 +610,28 @@ export function PreventivoBuilder() {
             >
               <FileDown className="h-4 w-4" /> Scarica PDF
             </a>
+            {/* IL PDF UNICO: preventivo + contratto compilato in un file
+                solo (il contratto lo sceglie il Pagamento: canoni → Rateale).
+                Solo per preventivi SALVATI: servono numero e date. */}
+            {inArchivio && vedePrezzi && (
+              <button
+                type="button"
+                onClick={scaricaPdfUnico}
+                disabled={pdfUnicoLavora}
+                title="Un solo PDF col preventivo e il contratto compilato dal modello SharePoint"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                <FileDown className="h-4 w-4" />
+                {pdfUnicoLavora
+                  ? "Preparo il PDF…"
+                  : "PDF unico (con contratto)"}
+              </button>
+            )}
+            {pdfUnicoErr && (
+              <span className="self-center text-xs font-medium text-red-600">
+                {pdfUnicoErr}
+              </span>
+            )}
           </div>
 
           {/* Il vecchio "Chiudi vinto → Produzione" è stato tolto: l'unico
