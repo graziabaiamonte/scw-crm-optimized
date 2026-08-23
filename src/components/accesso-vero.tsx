@@ -85,11 +85,20 @@ export function AccessoVero() {
       // (report/widget di persone eliminate) e i report/widget DI ALTRI
       // rimasti in questo browser (cambio di utente sulla stessa macchina):
       // il database li rifiuterebbe a ogni spinta, spia rossa fissa.
-      const { riparaOrfaniReportWidget, riparaPerUtente, bonificaFineCollaudo } =
-        await import("@/lib/riparazioni");
+      const {
+        riparaOrfaniReportWidget,
+        riparaPerUtente,
+        bonificaFineCollaudo,
+        bonificaContattiProva,
+        scollegaAziendeMorte,
+      } = await import("@/lib/riparazioni");
       // via il lavoro di prova rimasto in QUESTO browser (una volta sola):
       // la fusione poi riscarica dal database solo ciò che esiste davvero
       bonificaFineCollaudo();
+      bonificaContattiProva();
+      // e via i collegamenti ad aziende/persone che non esistono più:
+      // una riga avvelenata fa fallire la spinta di tutta la sua tabella
+      scollegaAziendeMorte();
       riparaOrfaniReportWidget();
       riparaPerUtente(p.id, p.ruolo === "admin");
 

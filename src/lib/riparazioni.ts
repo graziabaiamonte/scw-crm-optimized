@@ -58,6 +58,72 @@ export function bonificaFineCollaudo(): boolean {
 }
 
 /**
+ * 🧹 BONIFICA DEI CONTATTI DI PROVA (23/08/2026, una volta sola per browser).
+ * Dalla pulizia di fine collaudo erano rimasti fuori i contatti-persone:
+ * nel database e nei browser c'erano ancora solo quelli di prova (PROVA
+ * Giulia/Marco, test, sim…), e TRE puntavano ad aziende di prova ormai
+ * cancellate — la spinta violava la chiave esterna e, siccome l'upsert va
+ * in blocco, l'intera tabella contatti restava in spia rossa. Qui la copia
+ * locale si svuota una volta: la fusione poi riscarica dal database solo i
+ * contatti che esistono davvero (quelli di prova vengono cancellati a mano
+ * dalla pagina Contatti, e la cancellazione arriva al database).
+ */
+export function bonificaContattiProva(): boolean {
+  const FLAG = "crm-bonifica-contatti-20260823";
+  if (leggiLocale(FLAG)) return false;
+  salvaLocale("crm-persone", "[]");
+  salvaLocale(FLAG, new Date().toISOString());
+  return true;
+}
+
+/**
+ * 🩹 VIA I COLLEGAMENTI MORTI (23/08/2026, a ogni accesso): una persona o
+ * una riga di cassaforte rimasta agganciata a un'azienda (o a una persona)
+ * che non esiste più — cancellata da un altro browser o dal database — non
+ * passerebbe mai la chiave esterna, e una sola riga avvelenata fa fallire
+ * la spinta di TUTTA la sua tabella. Qui il collegamento si scioglie (id e
+ * nome), come farebbe il database stesso (`on delete set null`): la persona
+ * resta, perde solo l'aggancio. Si giudica solo se l'elenco di riferimento
+ * non è vuoto (un browser appena nato non deve buttare collegamenti buoni).
+ */
+export function scollegaAziendeMorte(): boolean {
+  let riparato = false;
+  const idsAziende = new Set(leggi("crm-contatti").map((a) => String(a.id)));
+  const idsPersone = new Set(leggi("crm-persone").map((p) => String(p.id)));
+
+  const cura = (
+    chiave: string,
+    campi: [id: string, nome: string, vivi: Set<string>][],
+  ) => {
+    const righe = leggi(chiave);
+    let toccato = false;
+    const curate = righe.map((r) => {
+      let riga = r;
+      for (const [campoId, campoNome, vivi] of campi) {
+        if (vivi.size === 0) continue; // niente elenco, niente giudizi
+        const id = riga[campoId];
+        if (id && !vivi.has(String(id))) {
+          riga = { ...riga, [campoId]: undefined, [campoNome]: undefined };
+          toccato = true;
+        }
+      }
+      return riga;
+    });
+    if (toccato) {
+      salvaLocale(chiave, JSON.stringify(curate));
+      riparato = true;
+    }
+  };
+
+  cura("crm-persone", [["aziendaId", "aziendaNome", idsAziende]]);
+  cura("crm-cassaforte", [
+    ["aziendaId", "aziendaNome", idsAziende],
+    ["personaId", "personaNome", idsPersone],
+  ]);
+  return riparato;
+}
+
+/**
  * LA CACHE È DI CHI È ENTRATO (20/08/2026): se in questo browser prima ci
  * lavorava un altro (successo: i widget del capo nel browser dove poi è
  * entrata Kristal), i suoi report e widget locali NON sono di chi entra —
