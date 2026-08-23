@@ -14,6 +14,7 @@ import {
   FolderOpen,
   FileSignature,
   KeyRound,
+  Megaphone,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -80,6 +81,9 @@ const TABS: Tab[] = [
   // del rientro, richiesta dell'utente: «per non fare confusione»): il
   // collegamento è uno solo, i siti sono due, la storia si legge in fila.
   { key: "sharepoint", label: "SharePoint" },
+  // Meta (Facebook/Instagram): i numeri delle campagne e della parte
+  // organica per i report — stessa logica di gestione di SharePoint.
+  { key: "meta", label: "Meta" },
 ];
 
 export default function SuperAdminPage() {
@@ -129,6 +133,7 @@ export default function SuperAdminPage() {
       {tab === "sconti" && <PannelloSconti />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "sharepoint" && <PannelloSharePoint />}
+      {tab === "meta" && <PannelloMeta />}
     </div>
   );
 }
@@ -439,6 +444,167 @@ function PannelloMicrosoft() {
           Finché mancano questi dati, Documenti e Contratti funzionano come
           adesso: il CRM tiene i collegamenti e ti manda su SharePoint, senza
           leggere i file.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+// ── META (Facebook/Instagram) ───────────────────────────────────────────
+// Il collegamento per i RISULTATI AUTOMATICI: campagne (impression, click,
+// spesa…) e parte organica (pagina/Instagram) dei clienti, da impaginare
+// nei report. Stessa logica di SharePoint: il gettone vive sul server.
+function PannelloMeta() {
+  const [provo, setProvo] = useState(false);
+  const [esito, setEsito] = useState<
+    | null
+    | {
+        ok: true;
+        chi: string;
+        accountPubblicitari: { id: string; nome: string }[];
+        pagine: { id: string; nome: string; instagram?: string }[];
+      }
+    | { ok: false; testo: string }
+  >(null);
+
+  const prova = async () => {
+    setProvo(true);
+    setEsito(null);
+    try {
+      const r = await fetch("/api/meta/stato");
+      const j = await r.json();
+      if (j.ok && j.collegato) {
+        setEsito({
+          ok: true,
+          chi: j.chi,
+          accountPubblicitari: j.accountPubblicitari ?? [],
+          pagine: j.pagine ?? [],
+        });
+      } else {
+        setEsito({
+          ok: false,
+          testo: j.errore ?? "Meta non risponde.",
+        });
+      }
+    } catch {
+      setEsito({ ok: false, testo: "Il server del CRM non risponde." });
+    } finally {
+      setProvo(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <Megaphone className="h-4 w-4" /> Collegamento a Meta
+        (Facebook/Instagram)
+      </h2>
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <p className="text-xs text-slate-500">
+          Serve ai <strong>risultati automatici</strong>: i numeri delle{" "}
+          <strong>campagne</strong> (impression, click, copertura, spesa) e
+          della <strong>parte organica</strong> (pagina Facebook e Instagram)
+          dei clienti, letti da soli e impaginati nei report — senza più
+          screenshot.
+        </p>
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>Il gettone non va scritto qui.</strong> Vive sul server, nel
+          file <code className="font-mono">.env.local</code> alla riga{" "}
+          <code className="font-mono">META_ACCESS_TOKEN=</code> (e nelle
+          variabili di Vercel), come le chiavi di SharePoint e Brevo.
+        </p>
+        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+          <p className="font-semibold text-slate-700">
+            Cosa serve, una volta sola (dal Business Manager di Scalaweb):
+          </p>
+          <ol className="mt-1 list-decimal space-y-1 pl-4">
+            <li>
+              <strong>business.facebook.com</strong> → Impostazioni business →{" "}
+              <strong>Utenti di sistema</strong> → crearne uno (o usare quello
+              esistente) di tipo Amministratore.
+            </li>
+            <li>
+              <strong>Assegnare le risorse</strong> all&apos;utente di sistema:
+              gli account pubblicitari e le pagine dei clienti che il CRM deve
+              leggere.
+            </li>
+            <li>
+              <strong>Genera token</strong> con questi permessi:{" "}
+              <code className="font-mono">ads_read</code>,{" "}
+              <code className="font-mono">read_insights</code>,{" "}
+              <code className="font-mono">pages_read_engagement</code>,{" "}
+              <code className="font-mono">instagram_basic</code>,{" "}
+              <code className="font-mono">instagram_manage_insights</code>,{" "}
+              <code className="font-mono">business_management</code> — scadenza
+              «mai» (never expire).
+            </li>
+            <li>
+              Copiare il token nel file di configurazione (riga{" "}
+              <code className="font-mono">META_ACCESS_TOKEN=</code>), non qui.
+            </li>
+          </ol>
+        </div>
+        <button
+          type="button"
+          onClick={prova}
+          disabled={provo}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          {provo ? "Provo…" : "Prova il collegamento"}
+        </button>
+        {esito && esito.ok && (
+          <div className="space-y-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <p>
+              ✓ Collegato come <strong>{esito.chi}</strong> —{" "}
+              {esito.accountPubblicitari.length} account pubblicitari e{" "}
+              {esito.pagine.length} pagine visibili.
+            </p>
+            {esito.accountPubblicitari.length > 0 && (
+              <p>
+                <strong>Campagne:</strong>{" "}
+                {esito.accountPubblicitari.map((a) => (
+                  <span
+                    key={a.id}
+                    className="mr-1 inline-block rounded bg-white px-1.5 py-0.5 font-medium"
+                  >
+                    📣 {a.nome}
+                  </span>
+                ))}
+              </p>
+            )}
+            {esito.pagine.length > 0 && (
+              <p>
+                <strong>Pagine:</strong>{" "}
+                {esito.pagine.map((p) => (
+                  <span
+                    key={p.id}
+                    className="mr-1 inline-block rounded bg-white px-1.5 py-0.5 font-medium"
+                  >
+                    📘 {p.nome}
+                    {p.instagram ? ` · IG @${p.instagram}` : ""}
+                  </span>
+                ))}
+              </p>
+            )}
+            {esito.accountPubblicitari.length === 0 &&
+              esito.pagine.length === 0 && (
+                <p>
+                  ⚠️ Il gettone funziona ma non vede nessuna risorsa: in
+                  Business Manager vanno <strong>assegnati</strong> account
+                  pubblicitari e pagine all&apos;utente di sistema.
+                </p>
+              )}
+          </div>
+        )}
+        {esito && !esito.ok && (
+          <div className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+            {esito.testo}
+          </div>
+        )}
+        <p className="border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+          Quando il collegamento è verde, il passo dopo è agganciare a ogni
+          azienda il suo account pubblicitario e la sua pagina: da lì i report
+          di campagne e organico si riempiono da soli.
         </p>
       </div>
     </section>
