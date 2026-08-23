@@ -90,12 +90,15 @@ export function AccessoVero() {
         riparaPerUtente,
         bonificaFineCollaudo,
         bonificaContattiProva,
+        rimuoviCancellatePerSempre,
         scollegaAziendeMorte,
       } = await import("@/lib/riparazioni");
       // via il lavoro di prova rimasto in QUESTO browser (una volta sola):
       // la fusione poi riscarica dal database solo ciò che esiste davvero
       bonificaFineCollaudo();
       bonificaContattiProva();
+      // e le righe cancellate apposta, che l'unione farebbe risorgere
+      rimuoviCancellatePerSempre();
       // e via i collegamenti ad aziende/persone che non esistono più:
       // una riga avvelenata fa fallire la spinta di tutta la sua tabella
       scollegaAziendeMorte();

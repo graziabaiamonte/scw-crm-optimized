@@ -77,6 +77,34 @@ export function bonificaContattiProva(): boolean {
 }
 
 /**
+ * ⚰️ LE CANCELLATE PER SEMPRE (23/08/2026): la fusione della
+ * sincronizzazione è un'UNIONE — una riga eliminata in un browser può
+ * risorgere dalla copia locale di un altro. Per le cancellazioni volute e
+ * definitive, l'id finisce qui: ogni browser la toglie dalla propria copia
+ * a ogni accesso (qui sotto), e la sincronizzazione la ignora anche se
+ * arrivasse dal database (ricancellandola da lì, vedi sincronizzazione.ts).
+ */
+export const CANCELLATE_PER_SEMPRE: Record<string, string[]> = {
+  // la scheda «Spatium» doppia (creata due volte agganciando Meta il 23/08;
+  // resta la gemella fca17731…, che ha anche la spunta Brevo)
+  "crm-contatti": ["c57f040c-78df-4350-b857-84c4f5d7aad6"],
+};
+
+export function rimuoviCancellatePerSempre(): boolean {
+  let riparato = false;
+  for (const [chiave, ids] of Object.entries(CANCELLATE_PER_SEMPRE)) {
+    const morte = new Set(ids);
+    const righe = leggi(chiave);
+    const vive = righe.filter((r) => !morte.has(String(r.id)));
+    if (vive.length !== righe.length) {
+      salvaLocale(chiave, JSON.stringify(vive));
+      riparato = true;
+    }
+  }
+  return riparato;
+}
+
+/**
  * 🩹 VIA I COLLEGAMENTI MORTI (23/08/2026, a ogni accesso): una persona o
  * una riga di cassaforte rimasta agganciata a un'azienda (o a una persona)
  * che non esiste più — cancellata da un altro browser o dal database — non

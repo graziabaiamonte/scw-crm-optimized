@@ -27,6 +27,14 @@ import { useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { onSalvaLocale, leggiLocale, salvaLocale } from "@/lib/storage-sicuro";
 import { getProfiloVero } from "@/lib/accesso-store";
+import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
+
+// le righe cancellate apposta e per sempre (vedi riparazioni.ts): qui si
+// ignorano sia nella copia locale sia in quella del database — e se una
+// copia risorta è già arrivata su, la fotografia la vede mancare
+// dall'elenco e la spinta la ricancella da sola
+const morteDi = (chiave: string): Set<string> =>
+  new Set(CANCELLATE_PER_SEMPRE[chiave] ?? []);
 
 // ── COME SI TRADUCE UNO STORE IN UNA TABELLA ────────────────────────────
 // [campo dello store, colonna della tabella, riserva?]. La traduzione vale
@@ -1176,15 +1184,20 @@ let ultimaSpintaAt = 0;
 const leggiElenco = (t: Tabella): Record_[] => {
   try {
     const v = JSON.parse(leggiLocale(t.chiave) || (t.oggetto ? "{}" : "[]"));
+    const morte = morteDi(t.chiave);
+    const vive = (righe: Record_[]) =>
+      morte.size > 0 ? righe.filter((r) => !morte.has(String(r.id))) : righe;
     if (t.oggetto) {
       // {chiave: valore} → righe; il valore può essere semplice o un blocco
-      return Object.entries(v as Record_).map(([id, val]) =>
-        val !== null && typeof val === "object"
-          ? { id, ...(val as Record_) }
-          : { id, valore: val },
+      return vive(
+        Object.entries(v as Record_).map(([id, val]) =>
+          val !== null && typeof val === "object"
+            ? { id, ...(val as Record_) }
+            : { id, valore: val },
+        ),
       );
     }
-    return Array.isArray(v) ? (v as Record_[]) : [];
+    return Array.isArray(v) ? vive(v as Record_[]) : [];
   } catch {
     return [];
   }
@@ -1332,10 +1345,15 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         versoStore(f.colonne, r as Record_),
       );
     }
-    const dalDb = (data ?? []).map((r) => {
+    const dalDbTutti = (data ?? []).map((r) => {
       const locale = versoStore(t.colonne, r as Record_);
       return t.monta ? t.monta(locale, figliLocali) : locale;
     });
+    // le cancellate per sempre non entrano nella fusione; restano però
+    // nella fotografia (qui sotto), così la prima spinta le ricancella
+    // dal database se qualche browser le aveva fatte risorgere
+    const morte = morteDi(t.chiave);
+    const dalDb = dalDbTutti.filter((r) => !morte.has(String(r.id)));
 
     const idDb = new Set(dalDb.map((r) => String(r.id)));
     const locali = leggiElenco(t);
@@ -1362,9 +1380,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     ];
 
     // la fotografia parte dal database: così i soloLocali risultano "nuovi"
-    // e la prima spinta li porta su
+    // e la prima spinta li porta su (e comprende ANCHE le cancellate per
+    // sempre eventualmente risorte nel database: mancando dall'elenco,
+    // la spinta le ricancella)
     const foto = new Map<string, string>();
-    for (const locale of dalDb) {
+    for (const locale of dalDbTutti) {
       const id = String(locale.id ?? "");
       if (id) foto.set(id, firmaDi(t, locale));
     }
