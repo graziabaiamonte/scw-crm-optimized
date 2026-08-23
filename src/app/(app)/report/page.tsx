@@ -92,6 +92,12 @@ const VOCI_META: { vista: string; nome: string; sotto: string }[] = [
     nome: "Instagram",
     sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
   },
+  // la voce che unifica le tre: il report totale del cliente
+  {
+    vista: "",
+    nome: "Report Meta completo",
+    sotto: "Campagne + Facebook + Instagram in un colpo solo",
+  },
 ];
 
 function Pagina() {
@@ -270,9 +276,9 @@ function GruppoTipologia({
         <ul className="divide-y divide-slate-100 border-t border-slate-100">
           {/* le voci fisse dei Risultati Meta: sempre in cima al gruppo */}
           {(vociMeta ?? []).map((v) => (
-            <li key={v.vista}>
+            <li key={v.nome}>
               <Link
-                href={`/report/meta?vista=${v.vista}`}
+                href={v.vista ? `/report/meta?vista=${v.vista}` : "/report/meta"}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
               >
                 <Megaphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
