@@ -163,23 +163,13 @@ function Pagina() {
           </p>
         </div>
         {!schedaAperta && chiSei && (
-          <div className="flex flex-wrap items-center gap-2">
-            {/* I RISULTATI META (23/08/2026): campagne e social dei clienti
-                letti in automatico da Facebook/Instagram */}
-            <Link
-              href="/report/meta"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              <Megaphone className="h-4 w-4" /> Risultati Meta
-            </Link>
-            <button
-              type="button"
-              onClick={() => setNuovo(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              <Plus className="h-4 w-4" /> Nuovo report
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setNuovo(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            <Plus className="h-4 w-4" /> Nuovo report
+          </button>
         )}
       </div>
 
