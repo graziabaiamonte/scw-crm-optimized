@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   let fileUrl: string | undefined;
   if (p && Array.isArray(p.sezioni) && p.sezioni.length > 0) {
     const pdf = await generaPreventivoVociPdf(p);
-    const nomeFile = `${p.numero ?? "Offerta"} - servizi (senza prezzi).pdf`;
+    const nomeFile = `${p.numero ?? "Offerta"} - Scheda d'ordine.pdf`;
     const dep = await depositaFileCliente(cliente, DESTINAZIONE, nomeFile, pdf);
     if (!dep.ok) {
       // la cartella intanto c'è: si risponde ok a metà, con l'avviso

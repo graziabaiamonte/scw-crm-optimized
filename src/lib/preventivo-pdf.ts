@@ -140,7 +140,7 @@ export async function generaPreventivoVociPdf(
 
   // intestazione
   testo("Scalaweb SRL", MARGINE, y - 16, { corpo: 20, f: grassetto });
-  testo("Dettaglio servizi dell'offerta (documento operativo)", MARGINE, y - 30, {
+  testo("Scheda d'ordine", MARGINE, y - 30, {
     corpo: 10,
     colore: GRIGIO,
   });
@@ -211,7 +211,7 @@ export async function generaPreventivoVociPdf(
   nuovaPaginaSeServe(30);
   y -= 8;
   testo(
-    "Documento operativo per l'archivio del cliente: descrive i servizi dell'offerta, senza la parte economica.",
+    "Scheda d'ordine per l'archivio del cliente: descrive i servizi dell'offerta, senza la parte economica.",
     MARGINE,
     y,
     { corpo: 7.5, colore: rgb(0.58, 0.64, 0.72) },

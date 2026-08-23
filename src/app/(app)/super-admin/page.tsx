@@ -648,11 +648,12 @@ function PannelloDocumenti() {
           il collegamento).
         </p>
         <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">
-          <strong>In arrivo — l&apos;archivio automatico:</strong> quando un
-          preventivo passa ad <strong>Accettato SÌ</strong>, il CRM creerà qui
-          la cartella del cliente (con le sottocartelle decise
-          dall&apos;azienda) e ci depositerà il preventivo{" "}
-          <em>senza la parte economica</em>. Questo sito usa un&apos;app
+          <strong>L&apos;archivio automatico:</strong> quando un preventivo
+          passa ad <strong>Accettato SÌ</strong>, il CRM crea qui la cartella
+          del cliente (copia del modello «A) Standard Cliente» in Progetti
+          Attivi) e deposita in Condivisa/Documenti la{" "}
+          <strong>scheda d&apos;ordine</strong> (i servizi dell&apos;offerta,{" "}
+          <em>senza la parte economica</em>). Questo sito usa un&apos;app
           Microsoft <strong>separata</strong> («CRM Scalaweb - Documenti
           Clienti»): le sue credenziali stanno in .env.local come{" "}
           <code>MICROSOFT_ARCHIVIO_…</code>, distinte da quelle dei contratti.

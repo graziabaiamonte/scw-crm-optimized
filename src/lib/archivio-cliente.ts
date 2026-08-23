@@ -51,8 +51,8 @@ export async function archiviaClienteAccettato(
     }
     if (j.avviso) return `⚠️ ${j.avviso}`;
     return j.cartellaCreata
-      ? "📂 Creata su SharePoint la cartella del cliente, col preventivo senza prezzi dentro."
-      : "📂 Cartella del cliente già su SharePoint: depositato il preventivo senza prezzi.";
+      ? "📂 Creata su SharePoint la cartella del cliente, con la scheda d'ordine dentro."
+      : "📂 Cartella del cliente già su SharePoint: depositata la scheda d'ordine.";
   } catch {
     return "⚠️ Archivio SharePoint non raggiungibile: la cartella non è stata creata.";
   }
