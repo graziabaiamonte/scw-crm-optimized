@@ -571,6 +571,38 @@ function PannelloContratti() {
 // «Accettato SÌ», depositandoci il preventivo senza prezzi.
 function PannelloDocumenti() {
   const { sharepointUrl } = useImpostazioni();
+  // La prova del collegamento all'archivio (app e sito SEPARATI da quelli
+  // dei contratti): il server risponde con le cartelle della radice.
+  const [provo, setProvo] = useState(false);
+  const [esitoProva, setEsitoProva] = useState<
+    | null
+    | { ok: true; sito: string; cartelle: string[] }
+    | { ok: false; testo: string }
+  >(null);
+  const provaArchivioClick = async () => {
+    setProvo(true);
+    setEsitoProva(null);
+    try {
+      const r = await fetch("/api/sharepoint/archivio");
+      const j = await r.json();
+      if (j.ok) {
+        setEsitoProva({
+          ok: true,
+          sito: j.dati.sito,
+          cartelle: j.dati.cartelle ?? [],
+        });
+      } else {
+        setEsitoProva({
+          ok: false,
+          testo: j.errore + (j.dettaglio ? ` — ${j.dettaglio}` : ""),
+        });
+      }
+    } catch {
+      setEsitoProva({ ok: false, testo: "Il server non risponde." });
+    } finally {
+      setProvo(false);
+    }
+  };
 
   return (
     <section className="space-y-3">
@@ -601,10 +633,47 @@ function PannelloDocumenti() {
           preventivo passa ad <strong>Accettato SÌ</strong>, il CRM creerà qui
           la cartella del cliente (con le sottocartelle decise
           dall&apos;azienda) e ci depositerà il preventivo{" "}
-          <em>senza la parte economica</em>. Per attivarlo servono lo schema
-          delle cartelle e il permesso di scrittura su questo sito, come già
-          fatto per quello dei contratti.
+          <em>senza la parte economica</em>. Questo sito usa un&apos;app
+          Microsoft <strong>separata</strong> («CRM Scalaweb - Documenti
+          Clienti»): le sue credenziali stanno in .env.local come{" "}
+          <code>MICROSOFT_ARCHIVIO_…</code>, distinte da quelle dei contratti.
         </p>
+        <div>
+          <button
+            type="button"
+            onClick={provaArchivioClick}
+            disabled={provo}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+          >
+            {provo ? "Provo…" : "Prova il collegamento all'archivio"}
+          </button>
+          {esitoProva && esitoProva.ok && (
+            <div className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              ✓ Collegato a «{esitoProva.sito}»
+              {esitoProva.cartelle.length > 0 ? (
+                <>
+                  {" "}
+                  — cartelle nella radice:{" "}
+                  {esitoProva.cartelle.map((c) => (
+                    <span
+                      key={c}
+                      className="mr-1 inline-block rounded bg-white px-1.5 py-0.5 font-medium"
+                    >
+                      📁 {c}
+                    </span>
+                  ))}
+                </>
+              ) : (
+                " — la raccolta è ancora vuota (nessuna cartella)."
+              )}
+            </div>
+          )}
+          {esitoProva && !esitoProva.ok && (
+            <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+              {esitoProva.testo}
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );

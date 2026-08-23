@@ -30,36 +30,69 @@ export type EsitoSharePoint<T> =
   | { ok: true; dati: T }
   | { ok: false; errore: string; dettaglio?: string };
 
-function mancanti(): string[] {
-  return [
-    ["MICROSOFT_TENANT_ID", process.env.MICROSOFT_TENANT_ID],
-    ["MICROSOFT_CLIENT_ID", process.env.MICROSOFT_CLIENT_ID],
-    ["MICROSOFT_CLIENT_SECRET", process.env.MICROSOFT_CLIENT_SECRET],
-  ]
-    .filter(([, v]) => !v)
-    .map(([k]) => k as string);
+// ── DUE APP, DUE MESTIERI (scelta dell'utente, sera del rientro) ────────
+// «contratti» = l'app storica «CRM Scalaweb» → sito SITOCRM (modelli e
+// PDF unico). «archivio» = l'app «CRM Scalaweb - Documenti Clienti» →
+// sito DatiClienti (cartelle dei clienti). Tenant unico, credenziali
+// separate e ben discriminate in .env.local: un domani si può unificare
+// senza archeologia.
+type AppMicrosoft = "contratti" | "archivio";
+
+/** Il sito dell'ARCHIVIO CLIENTI (DatiClienti): l'id coi tre pezzi. */
+export const ID_SITO_ARCHIVIO = process.env.SHAREPOINT_ARCHIVIO_SITE_ID ?? "";
+
+function credenziali(app: AppMicrosoft) {
+  if (app === "archivio") {
+    return {
+      tenant: process.env.MICROSOFT_TENANT_ID,
+      client: process.env.MICROSOFT_ARCHIVIO_CLIENT_ID,
+      segreto: process.env.MICROSOFT_ARCHIVIO_CLIENT_SECRET,
+      nomi: [
+        "MICROSOFT_TENANT_ID",
+        "MICROSOFT_ARCHIVIO_CLIENT_ID",
+        "MICROSOFT_ARCHIVIO_CLIENT_SECRET",
+      ],
+    };
+  }
+  return {
+    tenant: process.env.MICROSOFT_TENANT_ID,
+    client: process.env.MICROSOFT_CLIENT_ID,
+    segreto: process.env.MICROSOFT_CLIENT_SECRET,
+    nomi: [
+      "MICROSOFT_TENANT_ID",
+      "MICROSOFT_CLIENT_ID",
+      "MICROSOFT_CLIENT_SECRET",
+    ],
+  };
 }
 
 /** Il gettone di accesso: vale un'ora, lo richiediamo a ogni chiamata. */
-async function gettone(): Promise<EsitoSharePoint<string>> {
-  const buchi = mancanti();
+async function gettone(
+  app: AppMicrosoft = "contratti",
+): Promise<EsitoSharePoint<string>> {
+  const c = credenziali(app);
+  const buchi = c.nomi.filter(
+    (n, i) => ![c.tenant, c.client, c.segreto][i],
+  );
   if (buchi.length > 0) {
     return {
       ok: false,
       errore:
-        "Mancano le credenziali Microsoft nel file .env.local del progetto.",
+        app === "archivio"
+          ? "Mancano le credenziali dell'app Archivio clienti in .env.local."
+          : "Mancano le credenziali Microsoft nel file .env.local del progetto.",
       dettaglio: `Da compilare: ${buchi.join(", ")}`,
     };
   }
 
   const risposta = await fetch(
-    `https://login.microsoftonline.com/${process.env.MICROSOFT_TENANT_ID}/oauth2/v2.0/token`,
+    `https://login.microsoftonline.com/${c.tenant}/oauth2/v2.0/token`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        client_id: process.env.MICROSOFT_CLIENT_ID!,
-        client_secret: process.env.MICROSOFT_CLIENT_SECRET!,
+        client_id: c.client!,
+        client_secret: c.segreto!,
         scope: "https://graph.microsoft.com/.default",
         grant_type: "client_credentials",
       }),
@@ -233,6 +266,45 @@ export async function modelloPerTipo(
   const byte = await scaricaFile(trovato.id);
   if (!byte.ok) return byte;
   return { ok: true, dati: { nome: trovato.nome, file: byte.dati } };
+}
+
+/**
+ * LA PROVA DELL'ARCHIVIO CLIENTI (DatiClienti, app separata): legge il
+ * nome del sito e le cartelle nella radice della raccolta. Se risponde,
+ * il cantiere delle cartelle automatiche può partire.
+ */
+export async function provaArchivio(): Promise<
+  EsitoSharePoint<{ sito: string; cartelle: string[] }>
+> {
+  if (!ID_SITO_ARCHIVIO) {
+    return {
+      ok: false,
+      errore:
+        "Manca SHAREPOINT_ARCHIVIO_SITE_ID in .env.local: è l'identificativo del sito DatiClienti (i tre pezzi separati da virgole che escono dalla chiamata Graph).",
+    };
+  }
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+
+  const info = await chiedi<{ displayName?: string }>(
+    t.dati,
+    `/sites/${ID_SITO_ARCHIVIO}?$select=displayName`,
+  );
+  if (!info.ok) return info;
+
+  const radice = await chiedi<{ value: VoceGraph[] }>(
+    t.dati,
+    `/sites/${ID_SITO_ARCHIVIO}/drive/root/children`,
+  );
+  if (!radice.ok) return radice;
+
+  return {
+    ok: true,
+    dati: {
+      sito: info.dati.displayName ?? "DatiClienti",
+      cartelle: radice.dati.value.filter((v) => v.folder).map((v) => v.name),
+    },
+  };
 }
 
 /** I file (e le cartelle) della raccolta Documenti del sito dei contratti. */
