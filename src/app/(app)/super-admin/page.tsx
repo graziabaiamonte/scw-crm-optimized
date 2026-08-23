@@ -76,9 +76,10 @@ const TABS: Tab[] = [
   { key: "utenti", label: "Utenti e Gruppi" },
   { key: "sconti", label: "Sconti" },
   { key: "parametri", label: "Parametri" },
-  { key: "documenti", label: "Documenti" },
-  { key: "contratti", label: "Contratti" },
-  { key: "microsoft", label: "Microsoft" },
+  // Le tre schede Documenti/Contratti/Microsoft sono diventate UNA (sera
+  // del rientro, richiesta dell'utente: «per non fare confusione»): il
+  // collegamento è uno solo, i siti sono due, la storia si legge in fila.
+  { key: "sharepoint", label: "SharePoint" },
 ];
 
 export default function SuperAdminPage() {
@@ -127,9 +128,7 @@ export default function SuperAdminPage() {
       {tab === "utenti" && <PannelloUtenti />}
       {tab === "sconti" && <PannelloSconti />}
       {tab === "parametri" && <PannelloParametri />}
-      {tab === "documenti" && <PannelloDocumenti />}
-      {tab === "contratti" && <PannelloContratti />}
-      {tab === "microsoft" && <PannelloMicrosoft />}
+      {tab === "sharepoint" && <PannelloSharePoint />}
     </div>
   );
 }
@@ -446,6 +445,28 @@ function PannelloMicrosoft() {
   );
 }
 
+// ── SHAREPOINT: LA SCHEDA UNICA ─────────────────────────────────────────
+// Un solo collegamento (l'app registrata su Entra ID), due siti con due
+// mestieri: SITO CRM = la stanza dei contratti; DatiClienti = l'archivio
+// dei clienti. Prima erano tre schede separate e si faceva confusione.
+function PannelloSharePoint() {
+  return (
+    <div className="space-y-6">
+      <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+        <strong className="text-slate-700">Come è organizzato:</strong> il
+        collegamento a Microsoft è <strong>uno solo</strong> (qui sotto, col
+        suo semaforo «Prova il collegamento»); i siti sono{" "}
+        <strong>due</strong> — <strong>SITO CRM</strong> per i modelli dei
+        contratti e <strong>DatiClienti</strong> per l&apos;archivio dei
+        clienti.
+      </p>
+      <PannelloMicrosoft />
+      <PannelloContratti />
+      <PannelloDocumenti />
+    </div>
+  );
+}
+
 // ── CONTRATTI ───────────────────────────────────────────────────────────
 // Dove stanno i due MODELLI di contratto (Rateale/Mensile e Una Tantum):
 // serviranno per abbinare in automatico il contratto giusto al preventivo
@@ -543,42 +564,46 @@ function PannelloContratti() {
   );
 }
 
-// ── DOCUMENTI ───────────────────────────────────────────────────────────
-// Dove stanno i file dell'azienda: il CRM non li copia, li collega. Qui si
-// dice qual è lo SharePoint, così la maschera di ricerca sa dove cercare.
+// ── ARCHIVIO CLIENTI (DatiClienti) ──────────────────────────────────────
+// Il secondo sito: qui vivranno le cartelle dei clienti. Oggi serve al
+// pulsante «Cerca su SharePoint» della maschera documenti; a breve il CRM
+// ci creerà da solo la cartella del cliente quando un preventivo passa ad
+// «Accettato SÌ», depositandoci il preventivo senza prezzi.
 function PannelloDocumenti() {
   const { sharepointUrl } = useImpostazioni();
 
   return (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-        <FolderOpen className="h-4 w-4" /> Documenti su SharePoint
+        <FolderOpen className="h-4 w-4" /> Archivio clienti (DatiClienti)
       </h2>
       <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">
-            Indirizzo del sito SharePoint
+            Indirizzo del sito SharePoint dell&apos;archivio
           </span>
           <input
             value={sharepointUrl ?? ""}
             onChange={(e) =>
               setImpostazione("sharepointUrl", e.target.value.trim() || undefined)
             }
-            placeholder="https://scalaweb.sharepoint.com/sites/Documenti"
+            placeholder="https://scalaweborg.sharepoint.com/sites/DatiClienti"
             className="input"
           />
         </label>
         <p className="text-xs text-slate-500">
-          Serve al pulsante <strong>Cerca su SharePoint</strong> della maschera
-          documenti: senza questo indirizzo il CRM non sa dove mandarti. I file
-          restano su SharePoint, nel CRM si salva solo il collegamento.
+          Oggi serve al pulsante <strong>Cerca su SharePoint</strong> della
+          maschera documenti (i file restano su SharePoint, il CRM salva solo
+          il collegamento).
         </p>
-        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <strong>Ricerca dentro al CRM:</strong> per elencare qui i file senza
-          uscire serve una registrazione app Microsoft (Entra ID) con i
-          permessi di lettura su SharePoint. Quando avremo quelle credenziali
-          la maschera mostrerà direttamente i risultati: il resto del giro
-          (scegli il file → <em>Incorpora</em>) resta identico.
+        <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">
+          <strong>In arrivo — l&apos;archivio automatico:</strong> quando un
+          preventivo passa ad <strong>Accettato SÌ</strong>, il CRM creerà qui
+          la cartella del cliente (con le sottocartelle decise
+          dall&apos;azienda) e ci depositerà il preventivo{" "}
+          <em>senza la parte economica</em>. Per attivarlo servono lo schema
+          delle cartelle e il permesso di scrittura su questo sito, come già
+          fatto per quello dei contratti.
         </p>
       </div>
     </section>
