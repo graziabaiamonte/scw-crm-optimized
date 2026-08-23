@@ -33,6 +33,7 @@ import {
   resetPreventivo,
   totaliPreventivo,
 } from "@/lib/preventivo-store";
+import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 
 const euro = (n: number) =>
   n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
@@ -66,6 +67,9 @@ function PaginaPreventivi() {
   const params = useSearchParams();
   const router = useRouter();
   const [editor, setEditor] = useState(() => !!params.get("apri"));
+  // L'esito dell'archivio SharePoint quando dall'elenco si mette
+  // «Accettato SÌ» (cartella del cliente creata / riusata).
+  const [esitoArchivio, setEsitoArchivio] = useState("");
 
   // Arrivando dalle RELAZIONI (?apri=<id di un preventivo>) si apre QUEL
   // preventivo; tornando dalla scheda azienda (?apri=bozza) si riprende
@@ -159,10 +163,16 @@ function PaginaPreventivi() {
         <select
           value={statoPreventivo(r)}
           // "Accettato SÌ" fa partire i progetti per gli operativi: è lo
-          // stesso interruttore che c'è dentro al preventivo.
-          onChange={(e) =>
-            cambiaStatoPreventivo(r.id, e.target.value as StatoPreventivo)
-          }
+          // stesso interruttore che c'è dentro al preventivo. E fa nascere
+          // la cartella del cliente su SharePoint (archivio Dati Clienti).
+          onChange={(e) => {
+            const nuovo = e.target.value as StatoPreventivo;
+            cambiaStatoPreventivo(r.id, nuovo);
+            if (nuovo === "accettato") {
+              setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");
+              archiviaClienteAccettato(r, numeri[r.id]).then(setEsitoArchivio);
+            }
+          }}
           aria-label={`Stato del preventivo di ${r.cliente}`}
           title="A che punto è questo preventivo"
           className={cn(
@@ -285,6 +295,12 @@ function PaginaPreventivi() {
           <Plus className="h-4 w-4" /> Crea
         </button>
       </div>
+
+      {esitoArchivio && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          {esitoArchivio}
+        </div>
+      )}
 
       <ListaTabella
         righe={preventivi}

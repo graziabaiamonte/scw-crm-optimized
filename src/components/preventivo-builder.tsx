@@ -53,6 +53,7 @@ import {
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
 import { useNumeri } from "@/lib/progressivi-store";
+import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 import {
   archiviaPreventivo,
   updateInviato,
@@ -116,6 +117,8 @@ export function PreventivoBuilder() {
   };
   // Esito del passaggio ad "Accettato SÌ" (quanti progetti sono partiti)
   const [esitoProgetti, setEsitoProgetti] = useState("");
+  // Esito dell'archivio SharePoint (cartella del cliente creata/riusata)
+  const [esitoArchivio, setEsitoArchivio] = useState("");
   // Il record d'archivio che stiamo modificando (se il preventivo è salvato)
   const inArchivio = inviati.find((p) => p.id === prev.idArchivio);
   // Il numero progressivo (PREV-0003): finisce nel contratto e nel PDF unico.
@@ -659,6 +662,14 @@ export function PreventivoBuilder() {
                     : "✓ Accettato. I progetti erano già stati generati."
                   : "",
               );
+              // …e su SharePoint nasce (o si ritrova) la cartella del
+              // cliente, col preventivo senza prezzi dentro.
+              if (nuovo === "accettato") {
+                setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");
+                archiviaClienteAccettato(inArchivio, numeri[inArchivio.id]).then(
+                  setEsitoArchivio,
+                );
+              }
             }}
             aria-label="Stato del preventivo"
             className={cn(
@@ -683,6 +694,11 @@ export function PreventivoBuilder() {
           {esitoProgetti && (
             <span className="text-xs font-medium text-emerald-700">
               {esitoProgetti}
+            </span>
+          )}
+          {esitoArchivio && (
+            <span className="text-xs font-medium text-slate-600">
+              {esitoArchivio}
             </span>
           )}
         </div>

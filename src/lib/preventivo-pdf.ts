@@ -94,6 +94,131 @@ function spezza(
   return righe.length > 0 ? righe : [""];
 }
 
+// ── LA VERSIONE SENZA PREZZI ────────────────────────────────────────────
+// Per l'archivio del cliente su SharePoint (deciso col cantiere Dati
+// Clienti): voci, descrizioni e quantità SÌ — prezzi, sconti, IVA e
+// totali NO. È il "cosa faremo", non il "quanto costa".
+export type PreventivoVociDati = {
+  numero?: string;
+  cliente?: string;
+  dataTxt: string;
+  scadenzaTxt?: string;
+  sezioni: {
+    titolo: string;
+    righe: { nome: string; descrizione?: string; codice: string; quantita: string }[];
+  }[];
+};
+
+export async function generaPreventivoVociPdf(
+  d: PreventivoVociDati,
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const grassetto = await doc.embedFont(StandardFonts.HelveticaBold);
+  let pagina = doc.addPage(A4);
+  let y = A4[1] - MARGINE;
+
+  const testo = (
+    t: string,
+    x: number,
+    yy: number,
+    opz: { corpo?: number; f?: PDFFont; colore?: ReturnType<typeof rgb>; aDestraDi?: number } = {},
+  ) => {
+    const f = opz.f ?? font;
+    const corpo = opz.corpo ?? 9;
+    const s = san(t);
+    const x2 =
+      opz.aDestraDi != null ? opz.aDestraDi - f.widthOfTextAtSize(s, corpo) : x;
+    pagina.drawText(s, { x: x2, y: yy, size: corpo, font: f, color: opz.colore ?? SCURO });
+  };
+  const nuovaPaginaSeServe = (altezza: number) => {
+    if (y - altezza < MARGINE + 24) {
+      pagina = doc.addPage(A4);
+      y = A4[1] - MARGINE;
+    }
+  };
+
+  // intestazione
+  testo("Scalaweb SRL", MARGINE, y - 16, { corpo: 20, f: grassetto });
+  testo("Dettaglio servizi dell'offerta (documento operativo)", MARGINE, y - 30, {
+    corpo: 10,
+    colore: GRIGIO,
+  });
+  let yMeta = y - 8;
+  const meta: [string, string][] = [];
+  if (d.numero) meta.push(["Offerta:", d.numero]);
+  if (d.cliente) meta.push(["Cliente:", d.cliente]);
+  meta.push(["Data:", d.dataTxt]);
+  if (d.scadenzaTxt) meta.push(["Esecuzione lavori entro il", d.scadenzaTxt]);
+  for (const [etichetta, valore] of meta) {
+    const lv = font.widthOfTextAtSize(san(valore), 9);
+    testo(valore, 0, yMeta, { aDestraDi: A4[0] - MARGINE });
+    testo(etichetta, 0, yMeta, { colore: GRIGIO, aDestraDi: A4[0] - MARGINE - lv - 4 });
+    yMeta -= 13;
+  }
+  y = Math.min(y - 46, yMeta - 2);
+  pagina.drawLine({
+    start: { x: MARGINE, y },
+    end: { x: A4[0] - MARGINE, y },
+    thickness: 1.5,
+    color: SCURO,
+  });
+  y -= 18;
+
+  // tabelle: Servizio | Codice | Q.tà (niente colonne economiche)
+  const lCodice = 90;
+  const lQta = 40;
+  const lNome = LARGHEZZA - lCodice - lQta - 12;
+  for (const sez of d.sezioni) {
+    nuovaPaginaSeServe(46);
+    testo(sez.titolo, MARGINE, y - 8, { corpo: 10.5, f: grassetto });
+    y -= 16;
+    pagina.drawRectangle({ x: MARGINE, y: y - 14, width: LARGHEZZA, height: 16, color: SFONDO });
+    testo("Servizio", MARGINE + 3, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO });
+    testo("Codice", MARGINE + 3 + lNome + 6, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO });
+    testo("Q.tà", 0, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO, aDestraDi: MARGINE + lNome + lCodice + lQta + 12 });
+    y -= 20;
+
+    for (const r of sez.righe) {
+      const righeNome = spezza(r.nome, font, 8.5, lNome);
+      const righeDesc = r.descrizione
+        ? r.descrizione.split(/\n/).flatMap((x) => spezza(x, font, 7, lNome))
+        : [];
+      const altezza = righeNome.length * 10 + righeDesc.length * 8.5 + 8;
+      nuovaPaginaSeServe(altezza);
+      let yr = y - 8;
+      for (const rn of righeNome) {
+        testo(rn, MARGINE + 3, yr, { corpo: 8.5 });
+        yr -= 10;
+      }
+      for (const rd of righeDesc) {
+        testo(rd, MARGINE + 3, yr, { corpo: 7, colore: GRIGIO });
+        yr -= 8.5;
+      }
+      testo(r.codice, MARGINE + 3 + lNome + 6, y - 8, { corpo: 8.5, colore: GRIGIO });
+      testo(r.quantita, 0, y - 8, { corpo: 8.5, aDestraDi: MARGINE + lNome + lCodice + lQta + 12 });
+      y -= altezza;
+      pagina.drawLine({
+        start: { x: MARGINE, y: y + 2 },
+        end: { x: A4[0] - MARGINE, y: y + 2 },
+        thickness: 0.5,
+        color: LINEA,
+      });
+    }
+    y -= 10;
+  }
+
+  nuovaPaginaSeServe(30);
+  y -= 8;
+  testo(
+    "Documento operativo per l'archivio del cliente: descrive i servizi dell'offerta, senza la parte economica.",
+    MARGINE,
+    y,
+    { corpo: 7.5, colore: rgb(0.58, 0.64, 0.72) },
+  );
+  return await doc.save();
+}
+
 export async function generaPreventivoPdf(
   d: PreventivoPdfDati,
 ): Promise<Uint8Array> {

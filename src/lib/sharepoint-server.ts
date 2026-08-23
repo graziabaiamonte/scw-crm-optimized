@@ -307,6 +307,175 @@ export async function provaArchivio(): Promise<
   };
 }
 
+// ── L'ARCHIVIO AUTOMATICO DEI CLIENTI ───────────────────────────────────
+// La raccolta «Progetti Attivi» di Dati Clienti: ogni cliente è una
+// cartella nella radice. Il modello «A) Standard Cliente» (Condivisa con
+// le sue sottocartelle + Interna) si COPIA e si rinomina col nome del
+// cliente quando un preventivo passa ad «Accettato SÌ».
+const RACCOLTA_CLIENTI = "Progetti Attivi";
+const MODELLO_CLIENTE = "A) Standard Cliente";
+
+/** I caratteri che SharePoint vieta nei nomi delle cartelle. */
+export function nomeCartellaSicuro(nome: string): string {
+  return nome
+    .replace(/["*:<>?/\\|#%]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\.+$/, "")
+    .slice(0, 100);
+}
+
+/** L'id della raccolta «Progetti Attivi» (le raccolte del sito sono più
+ *  d'una: la predefinita è vuota, i clienti stanno qui). */
+async function raccoltaClienti(
+  token: string,
+): Promise<EsitoSharePoint<string>> {
+  const r = await chiedi<{ value: { id: string; name: string }[] }>(
+    token,
+    `/sites/${ID_SITO_ARCHIVIO}/drives?$select=id,name`,
+  );
+  if (!r.ok) return r;
+  const d = r.dati.value.find((x) => x.name === RACCOLTA_CLIENTI);
+  if (!d) {
+    return {
+      ok: false,
+      errore: `Sul sito Dati Clienti non trovo la raccolta «${RACCOLTA_CLIENTI}».`,
+      dettaglio: `Raccolte presenti: ${r.dati.value.map((x) => x.name).join(", ")}`,
+    };
+  }
+  return { ok: true, dati: d.id };
+}
+
+/**
+ * La cartella del cliente: se non c'è, si COPIA il modello «A) Standard
+ * Cliente» col nome del cliente (la copia porta con sé tutte le
+ * sottocartelle). Risponde con l'indirizzo e se è stata creata ora.
+ */
+export async function creaCartellaCliente(
+  nomeCliente: string,
+): Promise<EsitoSharePoint<{ url?: string; creata: boolean }>> {
+  if (!ID_SITO_ARCHIVIO) {
+    return {
+      ok: false,
+      errore: "Manca SHAREPOINT_ARCHIVIO_SITE_ID in .env.local.",
+    };
+  }
+  const nome = nomeCartellaSicuro(nomeCliente);
+  if (!nome) return { ok: false, errore: "Il nome del cliente è vuoto." };
+
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  const h = { Authorization: `Bearer ${t.dati}` };
+
+  // c'è già? allora si riusa (niente doppioni ai ri-«Accettato»)
+  const gia = await fetch(
+    `${GRAPH}/drives/${drive.dati}/root:/${encodeURIComponent(nome)}?$select=id,webUrl`,
+    { headers: h, cache: "no-store" },
+  );
+  if (gia.ok) {
+    const v = (await gia.json()) as { webUrl?: string };
+    return { ok: true, dati: { url: v.webUrl, creata: false } };
+  }
+
+  // il modello da copiare
+  const rModello = await fetch(
+    `${GRAPH}/drives/${drive.dati}/root:/${encodeURIComponent(MODELLO_CLIENTE)}?$select=id`,
+    { headers: h, cache: "no-store" },
+  );
+  if (!rModello.ok) {
+    return {
+      ok: false,
+      errore: `Non trovo il modello «${MODELLO_CLIENTE}» nella raccolta «${RACCOLTA_CLIENTI}».`,
+    };
+  }
+  const modello = (await rModello.json()) as { id: string };
+
+  const rRadice = await fetch(`${GRAPH}/drives/${drive.dati}/root?$select=id`, {
+    headers: h,
+    cache: "no-store",
+  });
+  const radice = (await rRadice.json()) as { id: string };
+
+  // la copia è ASINCRONA: Microsoft risponde "accettato" e lavora dietro
+  const rCopia = await fetch(
+    `${GRAPH}/drives/${drive.dati}/items/${modello.id}/copy`,
+    {
+      method: "POST",
+      headers: { ...h, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        parentReference: { driveId: drive.dati, id: radice.id },
+        name: nome,
+      }),
+      cache: "no-store",
+    },
+  );
+  if (rCopia.status !== 202 && !rCopia.ok) {
+    return {
+      ok: false,
+      errore: `La copia del modello non è partita (${rCopia.status}).`,
+    };
+  }
+  // si aspetta che la cartella nuova esista (di solito 2-5 secondi)
+  for (let i = 0; i < 25; i++) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    const c = await fetch(
+      `${GRAPH}/drives/${drive.dati}/root:/${encodeURIComponent(nome)}?$select=id,webUrl`,
+      { headers: h, cache: "no-store" },
+    );
+    if (c.ok) {
+      const v = (await c.json()) as { webUrl?: string };
+      return { ok: true, dati: { url: v.webUrl, creata: true } };
+    }
+  }
+  return {
+    ok: false,
+    errore:
+      "La copia del modello è partita ma la cartella non è ancora comparsa: riprova tra un momento.",
+  };
+}
+
+/** Deposita un file dentro la cartella del cliente (es. in
+ *  «Condivisa/Documenti»). Sovrascrive se esiste già con lo stesso nome. */
+export async function depositaFileCliente(
+  nomeCliente: string,
+  sottoPercorso: string,
+  nomeFile: string,
+  byte: Uint8Array,
+  tipo = "application/pdf",
+): Promise<EsitoSharePoint<{ url?: string }>> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+
+  const percorso = [
+    nomeCartellaSicuro(nomeCliente),
+    ...sottoPercorso.split("/").filter(Boolean),
+    nomeCartellaSicuro(nomeFile),
+  ]
+    .map((p) => encodeURIComponent(p))
+    .join("/");
+  const r = await fetch(
+    `${GRAPH}/drives/${drive.dati}/root:/${percorso}:/content`,
+    {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${t.dati}`, "Content-Type": tipo },
+      body: new Uint8Array(byte),
+      cache: "no-store",
+    },
+  );
+  if (!r.ok) {
+    return {
+      ok: false,
+      errore: `Deposito del file non riuscito (${r.status}).`,
+    };
+  }
+  const v = (await r.json()) as { webUrl?: string };
+  return { ok: true, dati: { url: v.webUrl } };
+}
+
 /** I file (e le cartelle) della raccolta Documenti del sito dei contratti. */
 export async function elencoModelli(
   idSito = ID_SITO_CONTRATTI,
