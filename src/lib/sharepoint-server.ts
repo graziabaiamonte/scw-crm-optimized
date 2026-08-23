@@ -476,6 +476,97 @@ export async function depositaFileCliente(
   return { ok: true, dati: { url: v.webUrl } };
 }
 
+// ── I CONTENUTI GRAFICI DEI PIANI EDITORIALI ────────────────────────────
+// La cartella concordata con l'utente (23/08/2026): dentro la cartella del
+// cliente, «Condivisa/Piani Mensili/Contenuti grafici definitivi piani»
+// (già presente nel modello «A) Standard Cliente», quindi in ogni cartella
+// creata dal CRM). Il CRM la LEGGE e mostra le anteprime nella scheda del
+// piano: le miniature le prepara Microsoft (indirizzi a tempo, ~1 ora),
+// i file NON entrano nel CRM.
+const CARTELLA_CONTENUTI =
+  "Condivisa/Piani Mensili/Contenuti grafici definitivi piani";
+
+export type ContenutoPiano = {
+  nome: string;
+  /** la sottocartella dove sta (es. il mese); assente = radice */
+  gruppo?: string;
+  /** la miniatura fatta da Microsoft (indirizzo a tempo) */
+  miniatura?: string;
+  /** la pagina del file su SharePoint */
+  link?: string;
+  modificato?: string;
+};
+
+type VoceContenuto = {
+  name: string;
+  webUrl?: string;
+  lastModifiedDateTime?: string;
+  folder?: unknown;
+  file?: { mimeType?: string };
+  thumbnails?: { large?: { url?: string } }[];
+};
+
+export async function contenutiPianoCliente(
+  nomeCliente: string,
+): Promise<
+  EsitoSharePoint<{ cartellaUrl?: string; contenuti: ContenutoPiano[] }>
+> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+
+  const base = [
+    nomeCartellaSicuro(nomeCliente),
+    ...CARTELLA_CONTENUTI.split("/"),
+  ]
+    .map(encodeURIComponent)
+    .join("/");
+
+  // la cartella c'è? (quelle storiche fatte a mano non hanno il modello)
+  const c = await chiedi<{ id: string; webUrl?: string }>(
+    t.dati,
+    `/drives/${drive.dati}/root:/${base}?$select=id,webUrl`,
+  );
+  if (!c.ok) {
+    return {
+      ok: false,
+      errore: `Nella cartella di «${nomeCliente}» su Progetti Attivi non trovo «${CARTELLA_CONTENUTI}».`,
+      dettaglio: c.dettaglio,
+    };
+  }
+
+  const SELECT =
+    "$select=name,webUrl,lastModifiedDateTime,folder,file&$expand=thumbnails($select=large)&$top=200";
+  const figli = await chiedi<{ value: VoceContenuto[] }>(
+    t.dati,
+    `/drives/${drive.dati}/root:/${base}:/children?${SELECT}`,
+  );
+  if (!figli.ok) return figli;
+
+  const contenuti: ContenutoPiano[] = [];
+  const traduci = (v: VoceContenuto, gruppo?: string) =>
+    contenuti.push({
+      nome: v.name,
+      gruppo,
+      miniatura: v.thumbnails?.[0]?.large?.url,
+      link: v.webUrl,
+      modificato: v.lastModifiedDateTime,
+    });
+  for (const v of figli.dati.value) if (!v.folder) traduci(v);
+  // un livello di sottocartelle (es. una cartella per ogni mese)
+  for (const v of figli.dati.value.filter((x) => x.folder)) {
+    const dentro = await chiedi<{ value: VoceContenuto[] }>(
+      t.dati,
+      `/drives/${drive.dati}/root:/${base}/${encodeURIComponent(v.name)}:/children?${SELECT}`,
+    );
+    if (dentro.ok)
+      for (const f of dentro.dati.value) if (!f.folder) traduci(f, v.name);
+  }
+
+  return { ok: true, dati: { cartellaUrl: c.dati.webUrl, contenuti } };
+}
+
 /** I file (e le cartelle) della raccolta Documenti del sito dei contratti. */
 export async function elencoModelli(
   idSito = ID_SITO_CONTRATTI,

@@ -20,6 +20,8 @@ import {
   ExternalLink,
   FileDown,
   FileSpreadsheet,
+  Image as ImageIcon,
+  Copy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -541,6 +543,10 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         ))}
       </datalist>
 
+      {/* I CONTENUTI GRAFICI DEFINITIVI, letti dalla cartella SharePoint
+          del cliente: anteprime pronte, i file restano nell'archivio */}
+      <ContenutiGrafici cliente={p.clienteNome} />
+
       {/* Nota generale del cliente */}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
@@ -557,6 +563,168 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           className="input resize-none text-xs"
         />
       </label>
+    </div>
+  );
+}
+
+// ── I CONTENUTI GRAFICI DAL FASCICOLO SHAREPOINT ────────────────────────
+// La cartella concordata: {cliente}/Condivisa/Piani Mensili/Contenuti
+// grafici definitivi piani (c'è nel modello «A) Standard Cliente»). Le
+// miniature le fa Microsoft; «copia link» riempie la colonna Materiale.
+type Contenuto = {
+  nome: string;
+  gruppo?: string;
+  miniatura?: string;
+  link?: string;
+};
+
+function ContenutiGrafici({ cliente }: { cliente: string }) {
+  const [stato, setStato] = useState<"carico" | "ok" | "manca">("carico");
+  const [errore, setErrore] = useState("");
+  const [cartellaUrl, setCartellaUrl] = useState<string | undefined>();
+  const [contenuti, setContenuti] = useState<Contenuto[]>([]);
+  const [copiato, setCopiato] = useState<string | null>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    setStato("carico");
+    (async () => {
+      try {
+        const r = await fetch("/api/archivio/contenuti-piano", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cliente }),
+        });
+        const j = await r.json();
+        if (!vivo) return;
+        if (!j.ok) {
+          setErrore(j.errore ?? "L'archivio non risponde.");
+          setStato("manca");
+          return;
+        }
+        setCartellaUrl(j.cartellaUrl);
+        setContenuti(j.contenuti ?? []);
+        setStato("ok");
+      } catch {
+        if (vivo) {
+          setErrore("L'archivio SharePoint non risponde.");
+          setStato("manca");
+        }
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [cliente]);
+
+  const copia = (c: Contenuto) => {
+    if (!c.link) return;
+    void navigator.clipboard?.writeText(c.link).then(() => {
+      setCopiato(c.nome);
+      window.setTimeout(() => setCopiato(null), 2000);
+    });
+  };
+
+  // raggruppati per sottocartella (radice per prima)
+  const gruppi = new Map<string, Contenuto[]>();
+  for (const c of contenuti) {
+    const g = c.gruppo ?? "";
+    gruppi.set(g, [...(gruppi.get(g) ?? []), c]);
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="mb-1.5 flex flex-wrap items-center gap-2">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+          <ImageIcon className="h-4 w-4 text-slate-400" /> Contenuti grafici
+          definitivi
+          <span className="font-normal text-slate-400">
+            — dalla cartella SharePoint del cliente
+          </span>
+        </p>
+        {cartellaUrl && (
+          <a
+            href={cartellaUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline"
+          >
+            <ExternalLink className="h-3 w-3" /> apri la cartella
+          </a>
+        )}
+      </div>
+
+      {stato === "carico" && (
+        <p className="py-2 text-xs text-slate-400">Leggo l&apos;archivio…</p>
+      )}
+      {stato === "manca" && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          ⚠️ {errore} I contenuti si caricano lì: Condivisa → Piani Mensili →
+          Contenuti grafici definitivi piani.
+        </p>
+      )}
+      {stato === "ok" && contenuti.length === 0 && (
+        <p className="py-2 text-xs text-slate-400">
+          La cartella è ancora vuota: quando ci caricate le grafiche
+          definitive, le anteprime compaiono qui.
+        </p>
+      )}
+      {stato === "ok" &&
+        [...gruppi.entries()].map(([gruppo, voci]) => (
+          <div key={gruppo || "(radice)"} className="mt-1.5">
+            {gruppo && (
+              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                📁 {gruppo}
+              </p>
+            )}
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              {voci.map((c) => (
+                <div
+                  key={(c.gruppo ?? "") + c.nome}
+                  className="group overflow-hidden rounded-lg border border-slate-200"
+                >
+                  <a
+                    href={c.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={c.nome}
+                    className="block"
+                  >
+                    {c.miniatura ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- miniatura Microsoft a tempo, niente ottimizzatore
+                      <img
+                        src={c.miniatura}
+                        alt={c.nome}
+                        className="aspect-square w-full bg-slate-50 object-cover"
+                      />
+                    ) : (
+                      <span className="grid aspect-square w-full place-items-center bg-slate-50 px-1 text-center text-[9px] leading-tight text-slate-400">
+                        {c.nome}
+                      </span>
+                    )}
+                  </a>
+                  <div className="flex items-center gap-1 px-1 py-0.5">
+                    <span className="min-w-0 flex-1 truncate text-[9px] text-slate-500">
+                      {c.nome}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copia(c)}
+                      title="Copia il link (per la colonna Materiale)"
+                      className="rounded p-0.5 text-slate-300 hover:bg-slate-100 hover:text-slate-600"
+                    >
+                      {copiato === c.nome ? (
+                        <Check className="h-3 w-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3 w-3" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
     </div>
   );
 }
