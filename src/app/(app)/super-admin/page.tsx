@@ -302,7 +302,7 @@ function PannelloMicrosoft() {
   return (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-        <KeyRound className="h-4 w-4" /> Collegamento a Microsoft (SharePoint)
+        <KeyRound className="h-4 w-4" /> App di collegamento: «CRM Scalaweb»
       </h2>
 
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -453,16 +453,34 @@ function PannelloSharePoint() {
   return (
     <div className="space-y-6">
       <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
-        <strong className="text-slate-700">Come è organizzato:</strong> il
-        collegamento a Microsoft è <strong>uno solo</strong> (qui sotto, col
-        suo semaforo «Prova il collegamento»); i siti sono{" "}
-        <strong>due</strong> — <strong>SITO CRM</strong> per i modelli dei
-        contratti e <strong>DatiClienti</strong> per l&apos;archivio dei
-        clienti.
+        <strong className="text-slate-700">Come è organizzato:</strong> due
+        collegamenti <strong>separati e indipendenti</strong>, ognuno con la
+        sua app Microsoft, il suo sito e il suo semaforo. Un problema su uno
+        non tocca l&apos;altro.
       </p>
-      <PannelloMicrosoft />
-      <PannelloContratti />
-      <PannelloDocumenti />
+
+      {/* ── 1. SHAREPOINT · CONTRATTI ──────────────────────────────────── */}
+      <div className="space-y-4 rounded-2xl border-2 border-slate-200 bg-slate-50/40 p-4">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+          📄 SharePoint · Contratti{" "}
+          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">
+            sito SITO CRM · app «CRM Scalaweb»
+          </span>
+        </h2>
+        <PannelloMicrosoft />
+        <PannelloContratti />
+      </div>
+
+      {/* ── 2. SHAREPOINT · ARCHIVIO CLIENTI ───────────────────────────── */}
+      <div className="space-y-4 rounded-2xl border-2 border-slate-200 bg-slate-50/40 p-4">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+          📁 SharePoint · Archivio clienti{" "}
+          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">
+            sito DatiClienti · app «CRM Scalaweb - Documenti Clienti»
+          </span>
+        </h2>
+        <PannelloDocumenti />
+      </div>
     </div>
   );
 }
@@ -607,7 +625,8 @@ function PannelloDocumenti() {
   return (
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-        <FolderOpen className="h-4 w-4" /> Archivio clienti (DatiClienti)
+        <FolderOpen className="h-4 w-4" /> Sito dell&apos;archivio e prova del
+        collegamento
       </h2>
       <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
         <label className="block">
