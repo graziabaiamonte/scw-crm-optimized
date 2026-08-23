@@ -179,6 +179,16 @@ export type Contatto = {
   consensoNewsletter?: "si" | "no" | "disiscritto";
   consensoData?: string;
   consensoOrigine?: "sito" | "manuale" | "import";
+  /**
+   * REPORT AUTOMATICI (~20/08/2026): quali canali entrano nel report del
+   * cliente ('facebook' | 'instagram' | 'google' | 'brevo') e l'aggancio
+   * alle risorse Meta del cliente (tendine dal collegamento).
+   */
+  reportCanali?: string[];
+  metaAdAccount?: string; // "act_1234…"
+  metaPaginaId?: string;
+  metaPaginaNome?: string; // fotografia leggibile
+  metaInstagram?: string; // username IG collegato alla pagina
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;

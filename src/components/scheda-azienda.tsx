@@ -2,7 +2,7 @@
 
 // SCHEDA AZIENDA — si apre sopra l'elenco: qui si vedono e si modificano
 // tutti i dati dell'azienda selezionata.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2, KeyRound, X, Check } from "lucide-react";
 import {
@@ -68,6 +68,176 @@ function CampoFatt({
         className="input"
       />
     </label>
+  );
+}
+
+// ── REPORT AUTOMATICI: spunte canali + aggancio risorse Meta ────────────
+// Le risorse (account pubblicitari e pagine) arrivano dal collegamento
+// Meta del Super Admin: una chiamata sola per sessione, poi resta in
+// memoria per tutte le schede.
+type RisorseMeta = {
+  accountPubblicitari: { id: string; nome: string }[];
+  pagine: { id: string; nome: string; instagram?: string }[];
+};
+let risorseMetaCache: RisorseMeta | null | undefined; // undefined = mai chiesto
+const CANALI_REPORT: [string, string][] = [
+  ["facebook", "Facebook"],
+  ["instagram", "Instagram"],
+  ["google", "Google"],
+  ["brevo", "Brevo (mail)"],
+];
+
+function RiquadroReportAuto({
+  c,
+  set,
+}: {
+  c: Contatto;
+  set: (patch: Partial<Contatto>) => void;
+}) {
+  const canali = c.reportCanali ?? [];
+  const metaAttiva = canali.includes("facebook") || canali.includes("instagram");
+  const [risorse, setRisorse] = useState<RisorseMeta | null | undefined>(
+    risorseMetaCache,
+  );
+
+  // le tendine servono solo se Facebook/Instagram sono spuntati
+  useEffect(() => {
+    if (!metaAttiva || risorseMetaCache !== undefined) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/meta/stato");
+        const j = await r.json();
+        risorseMetaCache =
+          j.ok && j.collegato
+            ? {
+                accountPubblicitari: j.accountPubblicitari ?? [],
+                pagine: j.pagine ?? [],
+              }
+            : null;
+      } catch {
+        risorseMetaCache = null;
+      }
+      if (vivo) setRisorse(risorseMetaCache);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [metaAttiva]);
+
+  const cambia = (canale: string, acceso: boolean) => {
+    const nuovi = acceso
+      ? [...canali.filter((x) => x !== canale), canale]
+      : canali.filter((x) => x !== canale);
+    set({ reportCanali: nuovi });
+  };
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
+      <span className="block text-xs font-medium text-slate-600">
+        Report automatici
+      </span>
+      <span className="mb-2 block text-[11px] text-slate-400">
+        Quali numeri entrano nel report di questo cliente: si leggono da soli
+        dai collegamenti (Meta e Brevo già attivi; Google in arrivo).
+      </span>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        {CANALI_REPORT.map(([chiave, nome]) => (
+          <label
+            key={chiave}
+            className={
+              chiave === "google"
+                ? "inline-flex items-center gap-1.5 text-slate-400"
+                : "inline-flex items-center gap-1.5"
+            }
+            title={
+              chiave === "google"
+                ? "Il collegamento a Google non è ancora attivo: la spunta si salva e partirà quando ci sarà"
+                : undefined
+            }
+          >
+            <input
+              type="checkbox"
+              checked={canali.includes(chiave)}
+              onChange={(e) => cambia(chiave, e.target.checked)}
+            />
+            {nome}
+            {chiave === "google" && (
+              <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-medium text-slate-500">
+                in arrivo
+              </span>
+            )}
+          </label>
+        ))}
+      </div>
+
+      {/* l'aggancio alle risorse Meta del cliente */}
+      {metaAttiva && (
+        <div className="mt-2 grid gap-2.5 border-t border-slate-200 pt-2 sm:grid-cols-2">
+          {risorse === undefined && (
+            <p className="text-[11px] text-slate-400 sm:col-span-2">
+              Leggo le risorse dal collegamento Meta…
+            </p>
+          )}
+          {risorse === null && (
+            <p className="rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 sm:col-span-2">
+              Il collegamento Meta non risponde: le risorse si scelgono da
+              Super Admin → Meta quando il semaforo è verde.
+            </p>
+          )}
+          {risorse && (
+            <>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                  Account pubblicitario (campagne)
+                </span>
+                <select
+                  value={c.metaAdAccount ?? ""}
+                  onChange={(e) =>
+                    set({ metaAdAccount: e.target.value || undefined })
+                  }
+                  className="input"
+                >
+                  <option value="">— nessuno —</option>
+                  {risorse.accountPubblicitari.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-medium text-slate-500">
+                  Pagina Facebook (organico, con l&apos;Instagram collegato)
+                </span>
+                <select
+                  value={c.metaPaginaId ?? ""}
+                  onChange={(e) => {
+                    const p = risorse.pagine.find(
+                      (x) => x.id === e.target.value,
+                    );
+                    set({
+                      metaPaginaId: p?.id || undefined,
+                      metaPaginaNome: p?.nome || undefined,
+                      metaInstagram: p?.instagram || undefined,
+                    });
+                  }}
+                  className="input"
+                >
+                  <option value="">— nessuna —</option>
+                  {risorse.pagine.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nome}
+                      {p.instagram ? ` · IG @${p.instagram}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -375,6 +545,10 @@ export function SchedaAzienda({
             <CampoFatt etichetta="IVA / regime" valore={c.ivaDefault} onChange={(v) => set({ ivaDefault: v })} placeholder="es. 22, esente art. 10" />
           </div>
         </div>
+
+        {/* REPORT AUTOMATICI (~20/08/2026): quali canali entrano nel
+            report del cliente, e l'aggancio alle sue risorse Meta. */}
+        <RiquadroReportAuto c={c} set={set} />
 
         {/* NEWSLETTER (21/08/2026): il consenso della CASELLA AZIENDALE
             (l'email generica qui sopra). Riceve solo chi è «Iscritto»;

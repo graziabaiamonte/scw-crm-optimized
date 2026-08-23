@@ -398,6 +398,12 @@ const TABELLE: Tabella[] = [
       ["consensoNewsletter", "consenso_newsletter"],
       ["consensoData", "consenso_data"],
       ["consensoOrigine", "consenso_origine"],
+      // ~20/08/2026: report automatici + aggancio risorse Meta
+      ["reportCanali", "report_canali", []],
+      ["metaAdAccount", "meta_ad_account"],
+      ["metaPaginaId", "meta_pagina_id"],
+      ["metaPaginaNome", "meta_pagina_nome"],
+      ["metaInstagram", "meta_instagram"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],
