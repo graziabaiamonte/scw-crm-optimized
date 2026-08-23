@@ -11,6 +11,7 @@
 //     si aggancia alla dashboard «Oggi» come widget.
 // I campi coi soldi restano nascosti a chi non è Proprietà/Amministrazione.
 import { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   BarChart3,
@@ -18,6 +19,7 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  Megaphone,
   Trash2,
   X,
   Check,
@@ -131,13 +133,23 @@ function Pagina() {
           </p>
         </div>
         {!schedaAperta && chiSei && (
-          <button
-            type="button"
-            onClick={() => setNuovo(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" /> Nuovo report
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* I RISULTATI META (23/08/2026): campagne e social dei clienti
+                letti in automatico da Facebook/Instagram */}
+            <Link
+              href="/report/meta"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              <Megaphone className="h-4 w-4" /> Risultati Meta
+            </Link>
+            <button
+              type="button"
+              onClick={() => setNuovo(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              <Plus className="h-4 w-4" /> Nuovo report
+            </button>
+          </div>
         )}
       </div>
 

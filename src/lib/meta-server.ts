@@ -148,46 +148,133 @@ export async function insightsCampagne(
 }
 
 // ── I NUMERI DELLA PARTE ORGANICA (pagina Facebook) ─────────────────────
+// ⚠️ Scoperto sul campo (23/08/2026): le metriche di pagina vogliono il
+// GETTONE DELLA PAGINA (l'utente di sistema se lo fa dare da solo), e
+// Meta ha PENSIONATO le vecchie «page_impressions/page_fans»: restano
+// interazioni, nuovi follower, visite e visualizzazioni video; i
+// follower totali si leggono dalla scheda della pagina.
 export type OrganicaMeta = {
-  impression: number;
-  copertura: number;
   interazioni: number;
-  follower: number; // fotografia a fine periodo
+  followerNuovi: number;
+  visitePagina: number;
+  videoViste: number;
+  followerTotali: number;
 };
+
+/** Il gettone della singola pagina (serve per le sue metriche). */
+async function gettonePagina(paginaId: string): Promise<EsitoMeta<string>> {
+  const r = await graph<{ access_token?: string }>(`/${paginaId}`, {
+    fields: "access_token",
+  });
+  if (!r.ok) return r;
+  if (!r.dati.access_token) {
+    return {
+      ok: false,
+      errore:
+        "La pagina non dà il suo gettone: in Business Manager va assegnata all'utente di sistema con accesso ai contenuti.",
+    };
+  }
+  return { ok: true, dati: r.dati.access_token };
+}
 
 export async function insightsPagina(
   paginaId: string,
   dal: string,
   al: string,
 ): Promise<EsitoMeta<OrganicaMeta>> {
-  const r = await graph<{
-    data?: {
-      name?: string;
-      values?: { value?: number }[];
-    }[];
-  }>(`/${paginaId}/insights`, {
+  const tp = await gettonePagina(paginaId);
+  if (!tp.ok) return tp;
+
+  // le metriche col gettone della pagina
+  const qs = new URLSearchParams({
     metric:
-      "page_impressions,page_impressions_unique,page_post_engagements,page_fans",
+      "page_post_engagements,page_follows,page_views_total,page_video_views",
     period: "day",
     since: dal,
     until: al,
+    access_token: tp.dati,
   });
-  if (!r.ok) return r;
+  const r = await fetch(`${GRAPH}/${paginaId}/insights?${qs}`, {
+    cache: "no-store",
+  });
+  const dati = (await r.json().catch(() => null)) as {
+    data?: { name?: string; values?: { value?: number }[] }[];
+    error?: { message?: string };
+  } | null;
+  if (!r.ok || dati?.error) {
+    return {
+      ok: false,
+      errore: `Meta ha risposto: ${dati?.error?.message ?? r.status}`,
+    };
+  }
   const somma = (nome: string) =>
-    (r.dati.data ?? [])
+    (dati?.data ?? [])
       .find((m) => m.name === nome)
       ?.values?.reduce((t, v) => t + (v.value ?? 0), 0) ?? 0;
-  const ultimo = (nome: string) => {
-    const v = (r.dati.data ?? []).find((m) => m.name === nome)?.values ?? [];
-    return v.length > 0 ? (v[v.length - 1].value ?? 0) : 0;
-  };
+
+  // i follower totali (fotografia di oggi) dalla scheda della pagina
+  const scheda = await graph<{ followers_count?: number; fan_count?: number }>(
+    `/${paginaId}`,
+    { fields: "followers_count,fan_count" },
+  );
   return {
     ok: true,
     dati: {
-      impression: somma("page_impressions"),
-      copertura: somma("page_impressions_unique"),
       interazioni: somma("page_post_engagements"),
-      follower: ultimo("page_fans"),
+      followerNuovi: somma("page_follows"),
+      visitePagina: somma("page_views_total"),
+      videoViste: somma("page_video_views"),
+      followerTotali: scheda.ok
+        ? (scheda.dati.followers_count ?? scheda.dati.fan_count ?? 0)
+        : 0,
+    },
+  };
+}
+
+// ── INSTAGRAM collegato alla pagina ─────────────────────────────────────
+export type InstagramMeta = {
+  username?: string;
+  followerTotali: number;
+  post: number;
+  copertura: number; // reach del periodo
+};
+
+export async function insightsInstagram(
+  paginaId: string,
+  dal: string,
+  al: string,
+): Promise<EsitoMeta<InstagramMeta | null>> {
+  const pag = await graph<{
+    instagram_business_account?: {
+      id: string;
+      username?: string;
+      followers_count?: number;
+      media_count?: number;
+    };
+  }>(`/${paginaId}`, {
+    fields:
+      "instagram_business_account{id,username,followers_count,media_count}",
+  });
+  if (!pag.ok) return pag;
+  const ig = pag.dati.instagram_business_account;
+  if (!ig) return { ok: true, dati: null }; // nessun IG collegato: non è un errore
+
+  const reach = await graph<{
+    data?: { name?: string; values?: { value?: number }[] }[];
+  }>(`/${ig.id}/insights`, { metric: "reach", period: "day", since: dal, until: al });
+  const copertura = reach.ok
+    ? ((reach.dati.data ?? [])
+        .find((m) => m.name === "reach")
+        ?.values?.reduce((t, v) => t + (v.value ?? 0), 0) ?? 0)
+    : 0;
+
+  return {
+    ok: true,
+    dati: {
+      username: ig.username,
+      followerTotali: ig.followers_count ?? 0,
+      post: ig.media_count ?? 0,
+      copertura,
     },
   };
 }
