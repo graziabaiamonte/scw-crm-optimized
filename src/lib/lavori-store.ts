@@ -645,6 +645,9 @@ export function generaTaskDaPreventivo(params: {
     quantita: number;
     ore?: number;
     scadenza?: string; // scadenza pattuita per QUESTA riga
+    /** Il Pagamento della riga («mensile», «una_tantum»…): se è mensile,
+     *  il giro ricorrente nasce SEMPRE — vedi sotto. */
+    ricorrenza?: string;
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
   creatoDaId?: string;
@@ -680,7 +683,15 @@ export function generaTaskDaPreventivo(params: {
     // SERVIZIO RICORRENTE (social, ADS, mail marketing, GBP…): non nasce un
     // progetto solo, ma un GIRO per ogni mese di durata del contratto, e
     // ogni giro rifà tutte le sezioni da capo.
-    const ricorrente = servizio ? ricorrenteMensileDi(servizio) : false;
+    // REGOLA RAFFORZATA (dettata dall'utente, sera del rientro): se il
+    // PAGAMENTO della riga è «Canone mensile», il giro nasce SEMPRE —
+    // «tutte le gestioni mensili hanno bisogno di un piano editoriale».
+    // L'interruttore sulla scheda del servizio resta come seconda strada
+    // (e per i casi particolari), ma non è più l'unico: dimenticarlo
+    // spento non può più far nascere un progetto a colpo unico.
+    const ricorrente =
+      riga.ricorrenza === "mensile" ||
+      (servizio ? ricorrenteMensileDi(servizio) : false);
     const mesi = ricorrente
       ? Math.max(1, Math.round(params.durataMesi ?? 1))
       : 1;
