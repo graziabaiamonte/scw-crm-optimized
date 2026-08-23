@@ -187,8 +187,6 @@ export function cambiaStatoPreventivo(
       nome: r.nome,
       quantita: r.quantita,
       scadenza: r.scadenza,
-      // il Pagamento: se è «mensile» il giro ricorrente nasce sempre
-      ricorrenza: r.ricorrenza,
     })),
     team: elencoTeam().map((x) => ({
       id: x.id,

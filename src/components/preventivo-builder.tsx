@@ -91,10 +91,7 @@ export function PreventivoBuilder() {
   // numero di giri mensili che nasceranno per gli operativi. Se manca, va
   // detto qui e non scoperto dopo.
   const servizi = useServizi();
-  // Ricorrente = Pagamento «Canone mensile» sulla riga (regola forte) o
-  // l'interruttore sulla scheda del servizio (seconda strada).
   const ricorrentiInPreventivo = prev.righe.filter((r) => {
-    if (r.ricorrenza === "mensile") return true;
     const s = servizi.find((x) => x.codice === r.codice);
     return s ? ricorrenteMensileDi(s) : false;
   });
