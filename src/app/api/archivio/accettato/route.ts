@@ -1,25 +1,38 @@
 // 📂 L'ARCHIVIO AUTOMATICO — quando un preventivo passa ad «Accettato SÌ»
-// il CRM: 1) copia il modello «A) Standard Cliente» nella raccolta
-// «Progetti Attivi» di Dati Clienti, rinominato col nome del cliente
-// (se la cartella c'è già, la riusa: niente doppioni); 2) disegna il
-// PDF del preventivo SENZA la parte economica; 3) lo deposita in
-// «Condivisa/Documenti» della cartella del cliente.
+// il CRM prepara il fascicolo del cliente su Dati Clienti:
+//   1. copia il modello «A) Standard Cliente» in «Progetti Attivi»,
+//      rinominato col nome del cliente (se c'è già: riuso, zero doppioni);
+//   2. deposita in Condivisa/Documenti la SCHEDA D'ORDINE (senza prezzi);
+//   3. compila il CONTRATTO dal modello di SITOCRM, lo converte in PDF
+//      e lo deposita in Condivisa/Documenti.
+// NIENTE PREZZI IN AUTOMATICO (scelta dell'utente): la parte economica
+// se la scarica lui col «PDF unico» e la archivia a mano dove vuole.
+// Anche i report restano manuali.
 import { NextResponse } from "next/server";
 import {
   creaCartellaCliente,
   depositaFileCliente,
+  modelloPerTipo,
+  docxInPdf,
 } from "@/lib/sharepoint-server";
+import { compilaContratto } from "@/lib/contratto-compila";
 import {
   generaPreventivoVociPdf,
   type PreventivoVociDati,
 } from "@/lib/preventivo-pdf";
 import { chiamanteAttivo } from "@/lib/guardia-api";
 
-// La copia del modello su SharePoint può prendere qualche secondo.
+// Copia del modello + Word→PDF possono prendere qualche secondo.
 export const maxDuration = 60;
 
-/** Dove va il preventivo senza prezzi, dentro la cartella del cliente. */
-const DESTINAZIONE = "Condivisa/Documenti";
+/** La destinazione dentro la cartella del cliente. */
+const CONDIVISA = "Condivisa/Documenti";
+
+const data = (v: string | undefined, ripiego: Date) => {
+  if (!v) return ripiego;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? ripiego : d;
+};
 
 export async function POST(request: Request) {
   const chi = await chiamanteAttivo();
@@ -33,6 +46,13 @@ export async function POST(request: Request) {
   const corpo = (await request.json().catch(() => null)) as {
     cliente?: string;
     preventivo?: PreventivoVociDati;
+    contratto?: {
+      tipo?: "rateale" | "una_tantum";
+      numero?: number;
+      mesi?: number;
+      dataInvio?: string;
+      dataOfferta?: string;
+    };
   } | null;
   const cliente = corpo?.cliente?.trim();
   const p = corpo?.preventivo;
@@ -42,6 +62,8 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const numeroTxt = p?.numero ?? "Offerta";
+  const avvisi: string[] = [];
 
   // ── 1. la cartella del cliente (copia del modello, o riuso) ──────────
   const cartella = await creaCartellaCliente(cliente);
@@ -52,28 +74,55 @@ export async function POST(request: Request) {
     );
   }
 
-  // ── 2+3. il preventivo senza prezzi, depositato in Condivisa/Documenti
-  let fileUrl: string | undefined;
+  // ── 2. la SCHEDA D'ORDINE in Condivisa/Documenti ──────────────────────
   if (p && Array.isArray(p.sezioni) && p.sezioni.length > 0) {
     const pdf = await generaPreventivoVociPdf(p);
-    const nomeFile = `${p.numero ?? "Offerta"} - Scheda d'ordine.pdf`;
-    const dep = await depositaFileCliente(cliente, DESTINAZIONE, nomeFile, pdf);
-    if (!dep.ok) {
-      // la cartella intanto c'è: si risponde ok a metà, con l'avviso
-      return NextResponse.json({
-        ok: true,
-        cartellaCreata: cartella.dati.creata,
-        cartellaUrl: cartella.dati.url,
-        avviso: `Cartella pronta, ma il deposito del PDF non è riuscito: ${dep.errore}`,
+    const dep = await depositaFileCliente(
+      cliente,
+      CONDIVISA,
+      `${numeroTxt} - Scheda d'ordine.pdf`,
+      pdf,
+    );
+    if (!dep.ok) avvisi.push(`scheda d'ordine non depositata (${dep.errore})`);
+  }
+
+  // ── 3. il CONTRATTO compilato, in PDF, in Condivisa/Documenti ────────
+  let contrattoOk = false;
+  const c = corpo?.contratto;
+  if (c) {
+    const tipo = c.tipo === "rateale" ? "rateale" : "una_tantum";
+    const oggi = new Date();
+    const modello = await modelloPerTipo(tipo);
+    if (modello.ok) {
+      const { file: docx } = await compilaContratto(modello.dati.file, {
+        dataInvio: data(c.dataInvio, oggi),
+        dataOfferta: data(c.dataOfferta, oggi),
+        numeroPreventivo: Number(c.numero ?? 0),
+        mesi: Number(c.mesi ?? 12),
       });
+      const pdf = await docxInPdf(`contratto-${Number(c.numero ?? 0)}.docx`, docx);
+      if (pdf.ok) {
+        const dep = await depositaFileCliente(
+          cliente,
+          CONDIVISA,
+          `${numeroTxt} - Contratto.pdf`,
+          pdf.dati,
+        );
+        contrattoOk = dep.ok;
+        if (!dep.ok) avvisi.push(`contratto non depositato (${dep.errore})`);
+      } else {
+        avvisi.push(`contratto non convertito (${pdf.errore})`);
+      }
+    } else {
+      avvisi.push(`modello del contratto non trovato (${modello.errore})`);
     }
-    fileUrl = dep.dati.url;
   }
 
   return NextResponse.json({
     ok: true,
     cartellaCreata: cartella.dati.creata,
     cartellaUrl: cartella.dati.url,
-    fileUrl,
+    contrattoOk,
+    avvisi,
   });
 }

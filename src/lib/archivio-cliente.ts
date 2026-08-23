@@ -1,10 +1,14 @@
 "use client";
 
 // IL PONTE VERSO L'ARCHIVIO CLIENTI — quando un preventivo passa ad
-// «Accettato SÌ», da qui parte la chiamata che fa creare su SharePoint
+// «Accettato SÌ», da qui parte la chiamata che fa nascere su SharePoint
 // la cartella del cliente (copia del modello «A) Standard Cliente») con
-// dentro il preventivo SENZA la parte economica. Risponde con una frase
-// pronta da mostrare a video.
+// dentro, in Condivisa/Documenti:
+//   · la SCHEDA D'ORDINE (i servizi dell'offerta, senza prezzi)
+//   · il CONTRATTO compilato in PDF
+// NIENTE PREZZI IN AUTOMATICO (scelta dell'utente): la parte economica
+// se la scarica lui col «PDF unico» e la archivia a mano. Anche i report
+// restano manuali. Risponde con una frase pronta da mostrare a video.
 import { RICORRENZE, RIC_LABELS } from "@/lib/preventivo-store";
 import type { PreventivoInviato } from "@/lib/archivio-preventivi-store";
 
@@ -13,6 +17,11 @@ export async function archiviaClienteAccettato(
   numero?: number,
 ): Promise<string> {
   try {
+    const numeroTxt = numero
+      ? `PREV-${String(numero).padStart(4, "0")}`
+      : undefined;
+
+    // la SCHEDA D'ORDINE: voci senza la parte economica
     const sezioni = RICORRENZE.map((ric) => {
       const righe = p.righe.filter((r) => r.ricorrenza === ric);
       if (righe.length === 0) return null;
@@ -27,15 +36,16 @@ export async function archiviaClienteAccettato(
       };
     }).filter((s) => s !== null);
 
+    // il CONTRATTO: il tipo lo sceglie il Pagamento (canoni → Rateale)
+    const rateale = p.righe.some((r) => r.ricorrenza !== "una_tantum");
+
     const risposta = await fetch("/api/archivio/accettato", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         cliente: p.cliente,
         preventivo: {
-          numero: numero
-            ? `PREV-${String(numero).padStart(4, "0")}`
-            : undefined,
+          numero: numeroTxt,
           cliente: p.cliente,
           dataTxt: new Date(p.data).toLocaleDateString("it-IT"),
           scadenzaTxt: p.scadenza
@@ -43,16 +53,29 @@ export async function archiviaClienteAccettato(
             : undefined,
           sezioni,
         },
+        contratto: {
+          tipo: rateale ? "rateale" : "una_tantum",
+          numero: numero ?? 0,
+          mesi: p.durataMesi ?? 12,
+          dataInvio: p.inviatoAt ?? p.data,
+          dataOfferta: p.data,
+        },
       }),
     });
     const j = await risposta.json().catch(() => null);
     if (!j?.ok) {
       return `⚠️ Archivio SharePoint: ${j?.errore ?? "qualcosa non ha risposto"}.`;
     }
-    if (j.avviso) return `⚠️ ${j.avviso}`;
-    return j.cartellaCreata
-      ? "📂 Creata su SharePoint la cartella del cliente, con la scheda d'ordine dentro."
-      : "📂 Cartella del cliente già su SharePoint: depositata la scheda d'ordine.";
+    const pezzi = ["scheda d'ordine", j.contrattoOk ? "contratto" : null]
+      .filter(Boolean)
+      .join(" + ");
+    const dove = j.cartellaCreata
+      ? "Creata su SharePoint la cartella del cliente"
+      : "Cartella del cliente già su SharePoint";
+    const avvisi = (j.avvisi as string[] | undefined)?.length
+      ? ` ⚠️ ${j.avvisi.join(" · ")}`
+      : "";
+    return `📂 ${dove}: dentro ${pezzi}.${avvisi}`;
   } catch {
     return "⚠️ Archivio SharePoint non raggiungibile: la cartella non è stata creata.";
   }
