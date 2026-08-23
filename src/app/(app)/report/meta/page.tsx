@@ -4,8 +4,12 @@
 // risorse a mano), il mese, e i numeri arrivano da soli da Meta:
 // campagne dell'account pubblicitario + organico di pagina e Instagram.
 // Poi «Scarica PDF» e il report è pronto — senza screenshot.
-import { useEffect, useMemo, useState } from "react";
+// Con ?vista=campagne|organico|instagram (le voci fisse di Marketing
+// nell'elenco Report) la pagina mostra SOLO quella sezione, chiede a Meta
+// solo le risorse che servono e il PDF fotografa solo quella parte.
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, FileDown, Megaphone, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useContatti } from "@/lib/contatti-store";
@@ -63,11 +67,52 @@ function periodoDi(mese: string): { dal: string; al: string } {
   return { dal: `${mese}-01`, al: `${mese}-${String(ultimo).padStart(2, "0")}` };
 }
 
+// le viste "solo una sezione", agganciate alle voci fisse di Marketing
+type Vista = "campagne" | "organico" | "instagram";
+const VISTE: Record<Vista, { titolo: string; sotto: string }> = {
+  campagne: {
+    titolo: "Campagne",
+    sotto: "Le sponsorizzate dell'account pubblicitario del cliente, lette da sole da Meta.",
+  },
+  organico: {
+    titolo: "Pagina Facebook",
+    sotto: "L'organico della pagina del cliente: interazioni, follower, visite, video.",
+  },
+  instagram: {
+    titolo: "Instagram",
+    sotto: "Il profilo Instagram collegato alla pagina del cliente: follower, post, copertura.",
+  },
+};
+
 export default function RisultatiMetaPage() {
+  return (
+    <Suspense fallback={null}>
+      <PaginaMeta />
+    </Suspense>
+  );
+}
+
+function PaginaMeta() {
+  const searchParams = useSearchParams();
+  const vistaParam = searchParams.get("vista");
+  const vista: Vista | null =
+    vistaParam === "campagne" || vistaParam === "organico" || vistaParam === "instagram"
+      ? vistaParam
+      : null;
+  const vuoleCampagne = !vista || vista === "campagne";
+  const vuolePagina = !vista || vista === "organico" || vista === "instagram";
+
   const aziende = useContatti();
   const conRisorse = useMemo(
-    () => aziende.filter((a) => a.metaAdAccount || a.metaPaginaId),
-    [aziende],
+    () =>
+      aziende.filter((a) =>
+        vista === "campagne"
+          ? a.metaAdAccount
+          : vista
+            ? a.metaPaginaId
+            : a.metaAdAccount || a.metaPaginaId,
+      ),
+    [aziende, vista],
   );
   const mesi = useMemo(mesiScelta, []);
   const [aziendaId, setAziendaId] = useState("");
@@ -82,6 +127,13 @@ export default function RisultatiMetaPage() {
   const [errore, setErrore] = useState("");
   const [dati, setDati] = useState<Dati | null>(null);
   const [pdfLavora, setPdfLavora] = useState(false);
+
+  // cambio vista (avanti/indietro del browser) ⇒ si riparte puliti
+  useEffect(() => {
+    setDati(null);
+    setErrore("");
+    setAziendaId("");
+  }, [vista]);
 
   useEffect(() => {
     if (!manuale || risorse) return;
@@ -114,12 +166,25 @@ export default function RisultatiMetaPage() {
   const testoMese = mesi.find((m) => m.valore === mese)?.testo ?? mese;
 
   const leggi = async () => {
-    const adAccount = manuale ? accountMan : azienda?.metaAdAccount;
-    const paginaId = manuale ? paginaMan : azienda?.metaPaginaId;
+    // con una vista attiva si chiede a Meta solo la risorsa che serve
+    const adAccount = vuoleCampagne
+      ? manuale
+        ? accountMan
+        : azienda?.metaAdAccount
+      : undefined;
+    const paginaId = vuolePagina
+      ? manuale
+        ? paginaMan
+        : azienda?.metaPaginaId
+      : undefined;
     if (!adAccount && !paginaId) {
       setErrore(
         manuale
-          ? "Scegli almeno una risorsa (account pubblicitario o pagina)."
+          ? vista === "campagne"
+            ? "Scegli l'account pubblicitario."
+            : vista
+              ? "Scegli la pagina."
+              : "Scegli almeno una risorsa (account pubblicitario o pagina)."
           : "Scegli l'azienda (o le risorse a mano).",
       );
       return;
@@ -176,7 +241,7 @@ export default function RisultatiMetaPage() {
           hour: "2-digit",
           minute: "2-digit",
         }),
-        campagne: dati.campagne
+        campagne: vuoleCampagne && dati.campagne
           ? {
               righe: dati.campagne.map((r) => ({
                 campagna: r.campagna,
@@ -194,7 +259,7 @@ export default function RisultatiMetaPage() {
               },
             }
           : undefined,
-        organico: dati.organico
+        organico: (!vista || vista === "organico") && dati.organico
           ? ([
               ["Interazioni coi post", num(dati.organico.interazioni)],
               ["Nuovi follower", num(dati.organico.followerNuovi)],
@@ -203,7 +268,7 @@ export default function RisultatiMetaPage() {
               ["Follower totali (oggi)", num(dati.organico.followerTotali)],
             ] as [string, string][])
           : undefined,
-        instagram: dati.instagram
+        instagram: (!vista || vista === "instagram") && dati.instagram
           ? ([
               ...(dati.instagram.username
                 ? ([["Profilo", "@" + dati.instagram.username]] as [string, string][])
@@ -228,7 +293,7 @@ export default function RisultatiMetaPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Report Meta - ${nomeCliente} - ${testoMese}.pdf`;
+      a.download = `Report Meta${vista ? ` ${VISTE[vista].titolo}` : ""} - ${nomeCliente} - ${testoMese}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -258,10 +323,14 @@ export default function RisultatiMetaPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
             <Megaphone className="h-6 w-6" /> Risultati Meta
+            {vista && (
+              <span className="text-slate-400">— {VISTE[vista].titolo}</span>
+            )}
           </h1>
           <p className="text-sm text-slate-500">
-            Campagne e social del cliente, letti da soli da Facebook e
-            Instagram: scegli cliente e mese, poi «Leggi i risultati».
+            {vista
+              ? `${VISTE[vista].sotto} Scegli cliente e mese, poi «Leggi i risultati».`
+              : "Campagne e social del cliente, letti da soli da Facebook e Instagram: scegli cliente e mese, poi «Leggi i risultati»."}
           </p>
         </div>
         <Link
@@ -297,6 +366,7 @@ export default function RisultatiMetaPage() {
         </label>
         {manuale && (
           <>
+            {vuoleCampagne && (
             <label className="block min-w-[13rem]">
               <span className="mb-1 block text-xs font-medium text-slate-500">
                 Account pubblicitario
@@ -314,9 +384,15 @@ export default function RisultatiMetaPage() {
                 ))}
               </select>
             </label>
+            )}
+            {vuolePagina && (
             <label className="block min-w-[13rem]">
               <span className="mb-1 block text-xs font-medium text-slate-500">
-                Pagina (organico + Instagram)
+                {vista === "organico"
+                  ? "Pagina Facebook"
+                  : vista === "instagram"
+                    ? "Pagina (col profilo Instagram)"
+                    : "Pagina (organico + Instagram)"}
               </span>
               <select
                 value={paginaMan}
@@ -332,6 +408,7 @@ export default function RisultatiMetaPage() {
                 ))}
               </select>
             </label>
+            )}
           </>
         )}
         <label className="block">
@@ -382,8 +459,8 @@ export default function RisultatiMetaPage() {
         )}
       </div>
 
-      {/* ── i risultati ───────────────────────────────────────────────── */}
-      {dati?.campagne && (
+      {/* ── i risultati (solo la sezione della vista, se c'è) ─────────── */}
+      {vuoleCampagne && dati?.campagne && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
             Campagne pubblicitarie — {testoMese}
@@ -434,7 +511,7 @@ export default function RisultatiMetaPage() {
         </div>
       )}
 
-      {dati?.organico && (
+      {(!vista || vista === "organico") && dati?.organico && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
             Pagina Facebook (organico) — {testoMese}
@@ -449,7 +526,7 @@ export default function RisultatiMetaPage() {
         </div>
       )}
 
-      {dati?.instagram && (
+      {(!vista || vista === "instagram") && dati?.instagram && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
             Instagram{dati.instagram.username ? ` — @${dati.instagram.username}` : ""} — {testoMese}
@@ -460,6 +537,12 @@ export default function RisultatiMetaPage() {
             {tile("Copertura periodo", num(dati.instagram.copertura))}
           </div>
         </div>
+      )}
+
+      {vista === "instagram" && dati && !dati.instagram && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          ⚠️ La pagina di questo cliente non ha un profilo Instagram collegato.
+        </p>
       )}
 
       {dati?.avvisi && dati.avvisi.length > 0 && (

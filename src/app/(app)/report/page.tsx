@@ -73,6 +73,27 @@ export default function PaginaReport() {
 
 const SENZA_TIPOLOGIA = "Senza tipologia";
 
+// LE VOCI FISSE DI MARKETING (23/08/2026): i Risultati Meta come report
+// standard — stanno sempre nel gruppo «Marketing» della cascata, si apre
+// la voce, si cambia cliente e mese e il report esce (con PDF).
+const VOCI_META: { vista: string; nome: string; sotto: string }[] = [
+  {
+    vista: "campagne",
+    nome: "Campagne Meta (sponsorizzate)",
+    sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
+  },
+  {
+    vista: "organico",
+    nome: "Pagina Facebook (organico)",
+    sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
+  },
+  {
+    vista: "instagram",
+    nome: "Instagram",
+    sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
+  },
+];
+
 function Pagina() {
   const { role } = useRole();
   const chiSei = useChiSei();
@@ -98,6 +119,9 @@ function Pagina() {
       g.report.push(r);
       m.set(chiave, g);
     });
+    // «Marketing» c'è sempre: ospita le voci fisse dei Risultati Meta
+    if (!m.has("marketing"))
+      m.set("marketing", { titolo: "Marketing", report: [] });
     return [...m.values()]
       .sort((a, b) =>
         a.titolo === SENZA_TIPOLOGIA
@@ -168,8 +192,9 @@ function Pagina() {
         />
       ) : (
         <>
-          {/* LA LISTA A CASCATA per tipologia */}
-          {visibili.length === 0 ? (
+          {/* LA LISTA A CASCATA per tipologia (Marketing c'è sempre, con
+              dentro le voci fisse dei Risultati Meta) */}
+          {visibili.length === 0 && (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
               <p className="text-sm font-medium text-slate-600">
                 Ancora nessun report.
@@ -179,19 +204,23 @@ function Pagina() {
                 «Nuovo report».
               </p>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {gruppi.map(([tipologia, report]) => (
-                <GruppoTipologia
-                  key={tipologia}
-                  tipologia={tipologia}
-                  report={report}
-                  chiSeiId={chiSei?.id}
-                  onApri={(id) => vai(id)}
-                />
-              ))}
-            </div>
           )}
+          <div className="space-y-2">
+            {gruppi.map(([tipologia, report]) => (
+              <GruppoTipologia
+                key={tipologia}
+                tipologia={tipologia}
+                report={report}
+                vociMeta={
+                  tipologia.trim().toLowerCase() === "marketing"
+                    ? VOCI_META
+                    : undefined
+                }
+                chiSeiId={chiSei?.id}
+                onApri={(id) => vai(id)}
+              />
+            ))}
+          </div>
 
           {/* MODELLI PRONTI: i report degli Excel aziendali, già configurati */}
           {chiSei && (
@@ -207,11 +236,13 @@ function Pagina() {
 function GruppoTipologia({
   tipologia,
   report,
+  vociMeta,
   chiSeiId,
   onApri,
 }: {
   tipologia: string;
   report: Report[];
+  vociMeta?: { vista: string; nome: string; sotto: string }[];
   chiSeiId?: string;
   onApri: (id: string) => void;
 }) {
@@ -232,11 +263,31 @@ function GruppoTipologia({
           {tipologia}
         </span>
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">
-          {report.length}
+          {report.length + (vociMeta?.length ?? 0)}
         </span>
       </button>
       {aperto && (
         <ul className="divide-y divide-slate-100 border-t border-slate-100">
+          {/* le voci fisse dei Risultati Meta: sempre in cima al gruppo */}
+          {(vociMeta ?? []).map((v) => (
+            <li key={v.vista}>
+              <Link
+                href={`/report/meta?vista=${v.vista}`}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
+              >
+                <Megaphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-blue-700">
+                    {v.nome}
+                  </span>
+                  <span className="block truncate text-[11px] text-slate-400">
+                    {v.sotto}
+                  </span>
+                </span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+              </Link>
+            </li>
+          ))}
           {report.map((r) => {
             const fonte = fonteDi(r.fonte);
             return (
