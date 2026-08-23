@@ -22,6 +22,42 @@ function leggi(chiave: string): Record_[] {
 }
 
 /**
+ * 🧹 BONIFICA DI FINE COLLAUDO (~20/08/2026, una volta sola per browser).
+ * L'utente ha chiuso il collaudo: aziende e preventivi di prova cancellati
+ * a mano, e il database viene svuotato di progetti, piani, compiti,
+ * contratti, comunicazioni, eventi, costi, interazioni, notifiche e
+ * documenti (blocco SQL di pulizia). MA ogni browser tiene una copia
+ * locale, e la fusione della sincronizzazione RISPINGEREBBE SU tutto
+ * (l'unione non conosce le cancellazioni fatte altrove). Perciò qui,
+ * PRIMA della sincronizzazione, la copia locale di quegli archivi si
+ * svuota una volta: poi la fusione riscarica dal database solo ciò che
+ * esiste davvero (le aziende nuove importate dalla Check-list comprese).
+ * NON si toccano: team, gruppi, catalogo, sconti, report, widget,
+ * newsletter, contatti-persone (coi consensi), impostazioni, cassaforte.
+ */
+export function bonificaFineCollaudo(): boolean {
+  const FLAG = "crm-bonifica-cantiere-20260823";
+  if (leggiLocale(FLAG)) return false;
+  const CHIAVI = [
+    "crm-lavori",
+    "crm-piani",
+    "crm-compiti",
+    "crm-contratti",
+    "crm-tickets",
+    "crm-eventi",
+    "crm-costi",
+    "crm-interazioni",
+    "crm-notifiche",
+    "crm-documenti",
+    "crm-contatti", // le AZIENDE di prova (le persone stanno in crm-persone)
+    "crm-archivio-preventivi",
+  ];
+  for (const k of CHIAVI) salvaLocale(k, "[]");
+  salvaLocale(FLAG, new Date().toISOString());
+  return true;
+}
+
+/**
  * LA CACHE È DI CHI È ENTRATO (20/08/2026): se in questo browser prima ci
  * lavorava un altro (successo: i widget del capo nel browser dove poi è
  * entrata Kristal), i suoi report e widget locali NON sono di chi entra —
