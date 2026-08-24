@@ -41,12 +41,22 @@ async function pianoDelToken(token: string) {
   const { data } = await db
     .from("piani")
     .select(
-      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, scadenza_ok, risposta_at",
+      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, scadenza_ok, risposta_at, creato_da_id",
     )
     .eq("token_cliente", token)
     .maybeSingle();
   return data ?? null;
 }
+
+/** Il mese leggibile: "2026-09" → "Settembre 2026". */
+const meseTesto = (m: string) => {
+  const [a, mm] = m.split("-").map(Number);
+  const t = new Date(a, (mm ?? 1) - 1, 1).toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 export async function GET(
   _richiesta: Request,
@@ -180,6 +190,55 @@ export async function POST(
       { ok: false, errore: "Le risposte non sono state salvate: riprovate." },
       { status: 500 },
     );
+  }
+
+  // ── LA CAMPANA: la risposta del cliente suona nel CRM ────────────────
+  // Destinatari: chi ha creato il piano + gli amministratori attivi. La
+  // chiave anti-doppione (indice unico) tiene UNA notifica per piano per
+  // ora: se il cliente corregge e rimanda subito, non spamma la campana.
+  try {
+    const { data: conteggio } = await db
+      .from("piano_righe")
+      .select("approvata_dal_cliente")
+      .eq("piano_id", piano.id);
+    const si = (conteggio ?? []).filter(
+      (r) => r.approvata_dal_cliente === true,
+    ).length;
+    const no = (conteggio ?? []).filter(
+      (r) => r.approvata_dal_cliente === false,
+    ).length;
+
+    const { data: admin } = await db
+      .from("utenti")
+      .select("id")
+      .eq("ruolo", "admin")
+      .eq("stato", "attivo");
+    const perIds = [
+      ...new Set(
+        [piano.creato_da_id, ...(admin ?? []).map((u) => u.id)].filter(
+          (x): x is string => !!x,
+        ),
+      ),
+    ];
+    if (perIds.length > 0) {
+      const adesso = new Date();
+      const oraTonda = `${adesso.toISOString().slice(0, 13)}`; // per l'anti-doppione
+      // insert secco: se la chiave esiste già (stessa ora), l'indice unico
+      // lo rifiuta e va bene così — la campana ha già suonato
+      await db.from("notifiche").insert({
+        id: crypto.randomUUID(),
+        tipo: "ticket", // etichetta a video: «Notifica»
+        testo: `${piano.cliente_nome}: il cliente ha risposto al piano di ${meseTesto(piano.mese)} — ${si} SI · ${no} NO, firma «${firma}»`,
+        da_nome: firma,
+        per_ids: perIds,
+        letto_da: [],
+        href: `/piani?apri=${piano.id}`,
+        chiave: `piano-risposta-${piano.id}-${oraTonda}`,
+        creato_at: adesso.toISOString(),
+      });
+    }
+  } catch {
+    // la campana è un di più: se non suona, le risposte restano salvate
   }
 
   return NextResponse.json({ ok: true });
