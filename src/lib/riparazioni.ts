@@ -88,6 +88,9 @@ export const CANCELLATE_PER_SEMPRE: Record<string, string[]> = {
   // la scheda «Spatium» doppia (creata due volte agganciando Meta il 23/08;
   // resta la gemella fca17731…, che ha anche la spunta Brevo)
   "crm-contatti": ["c57f040c-78df-4350-b857-84c4f5d7aad6"],
+  // il piano di PROVA del collaudo del modulo online (24/08), col suo giro
+  "crm-lavori": ["collaudo-piano-cliente-prog"],
+  "crm-piani": ["collaudo-piano-cliente-piano"],
 };
 
 export function rimuoviCancellatePerSempre(): boolean {

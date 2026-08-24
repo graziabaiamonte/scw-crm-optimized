@@ -1,15 +1,16 @@
 "use client";
 
 // 🔗 IL MODULO ONLINE DEL PIANO — la pagina PUBBLICA del cliente
-// (24/08/2026). Arriva qui dal link univoco che gli mandiamo via mail:
-// vede il piano del mese, spunta OK / Da rivedere riga per riga (le
-// «celle gialle» del vecchio Excel), scrive le note, firma e invia.
+// (24/08/2026). Arriva qui dal link univoco che gli mandiamo via mail.
+// SU RICHIESTA DELL'UTENTE è IDENTICA al PDF/Excel del piano (stessa
+// tabella, stesse colonne e larghezze, stesso riquadro «Approvo tutto il
+// piano»): cambiano solo le CELLE GIALLE, che qui si compilano davvero —
+// tendina SI/NO nella colonna OK, note libere, osservazioni e firma.
 // Le risposte arrivano in tempo reale nel CRM. Niente login: fa da
 // chiave il gettone segreto nell'indirizzo.
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { Check, ExternalLink, Send, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Send } from "lucide-react";
 
 type RigaCliente = {
   id: string;
@@ -45,20 +46,25 @@ const meseTesto = (m: string) => {
   });
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
-const giornoTesto = (iso?: string) =>
+const fmt = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
+const giornoDi = (iso?: string) =>
   iso
     ? new Date(iso).toLocaleDateString("it-IT", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
+        weekday: "short",
+        day: "2-digit",
+        month: "2-digit",
       })
-    : null;
+    : "—";
+
+// la CELLA GIALLA: nell'Excel le celle scrivibili dal cliente sono gialle
+const GIALLA = "bg-amber-50";
 
 export default function PaginaPianoCliente() {
   const { token } = useParams<{ token: string }>();
   const [piano, setPiano] = useState<PianoCliente | null>(null);
   const [errore, setErrore] = useState("");
-  // le risposte del cliente, riga per riga
+  // le risposte del cliente, riga per riga (ok: true/false/assente = vuoto)
   const [risposte, setRisposte] = useState<
     Record<string, { ok?: boolean; nota: string }>
   >({});
@@ -104,24 +110,26 @@ export default function PaginaPianoCliente() {
   const bloccato =
     piano?.stato === "approvato" || piano?.stato === "approvato_scaduto";
 
-  const setOk = (id: string, ok: boolean) => {
+  const setOk = (id: string, v: string) => {
     setRisposte((r) => ({
       ...r,
-      [id]: { ...r[id], ok: r[id]?.ok === ok ? undefined : ok },
+      [id]: { ...r[id], nota: r[id]?.nota ?? "", ok: v === "" ? undefined : v === "SI" },
     }));
-    if (!ok) setApprovoTutto(false);
+    if (v !== "SI") setApprovoTutto(false);
     setInvio("fermo");
   };
   const setNota = (id: string, nota: string) => {
     setRisposte((r) => ({ ...r, [id]: { ...r[id], nota } }));
     setInvio("fermo");
   };
-  const tuttoOk = (attivo: boolean) => {
+  const tuttoOk = (v: string) => {
+    const attivo = v === "SI";
     setApprovoTutto(attivo);
     if (attivo && piano) {
       setRisposte((r) => {
         const n = { ...r };
-        for (const riga of piano.righe) n[riga.id] = { ...n[riga.id], ok: true, nota: n[riga.id]?.nota ?? "" };
+        for (const riga of piano.righe)
+          n[riga.id] = { ...n[riga.id], ok: true, nota: n[riga.id]?.nota ?? "" };
         return n;
       });
     }
@@ -130,7 +138,7 @@ export default function PaginaPianoCliente() {
 
   const manda = async () => {
     if (!piano || !firma.trim()) {
-      setErroreInvio("Scrivete il vostro nome nella firma, in fondo.");
+      setErroreInvio("Scriva il suo nome nella casella «Firma».");
       return;
     }
     setErroreInvio("");
@@ -152,13 +160,13 @@ export default function PaginaPianoCliente() {
       });
       const j = await r.json();
       if (!j.ok) {
-        setErroreInvio(j.errore ?? "Le risposte non sono partite: riprovate.");
+        setErroreInvio(j.errore ?? "Le risposte non sono partite: riprovi.");
         setInvio("fermo");
         return;
       }
       setInvio("fatto");
     } catch {
-      setErroreInvio("Il server non risponde: riprovate tra un attimo.");
+      setErroreInvio("Il server non risponde: riprovi tra un attimo.");
       setInvio("fermo");
     }
   };
@@ -191,166 +199,189 @@ export default function PaginaPianoCliente() {
     );
   }
 
+  const valoreOk = (id: string) => {
+    const ok = risposte[id]?.ok;
+    return ok === true ? "SI" : ok === false ? "NO" : "";
+  };
+
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8">
-      {/* ── testata ── */}
-      <p className="text-xs font-semibold uppercase tracking-widest text-blue-700">
-        Scalaweb · piano editoriale
-      </p>
-      <h1 className="mt-1 text-2xl font-semibold text-slate-900">
-        {piano.servizio} — {meseTesto(piano.mese)}
-      </h1>
-      <p className="text-sm text-slate-500">
-        per <span className="font-medium text-slate-700">{piano.cliente}</span>
-        {piano.obiettivo && <> · obiettivo: {piano.obiettivo}</>}
-      </p>
+    <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
+      {/* ── testata: identica al PDF/Excel del piano ── */}
+      <header className="mb-4 border-b border-slate-300 pb-3">
+        <h1 className="text-xl font-semibold">
+          Piano di {meseTesto(piano.mese)}
+        </h1>
+        <p className="mt-0.5 text-sm text-slate-600">
+          {piano.cliente} · {piano.servizio}
+          {piano.obiettivo && (
+            <span className="text-slate-400"> · obiettivo: {piano.obiettivo}</span>
+          )}
+        </p>
+        {!bloccato && (
+          <p className="mt-1 text-[11px] text-slate-500">
+            Le chiediamo cortesemente una risposta entro il{" "}
+            <strong>{fmt(piano.scadenzaOk)}</strong>. Trascorso quel termine il
+            piano si intende approvato e le lavorazioni partono come indicato.
+          </p>
+        )}
+      </header>
+
       {bloccato ? (
-        <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <p className="mb-3 rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800">
           ✅ Questo piano è già stato approvato
           {piano.firma ? ` (firma: ${piano.firma})` : ""}. Per qualsiasi
-          modifica scriveteci pure via mail.
+          modifica ci scriva pure via mail.
         </p>
       ) : (
-        <p className="mt-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-          Qui sotto ci sono i contenuti del mese: per ogni riga spuntate{" "}
-          <strong>OK</strong> oppure <strong>Da rivedere</strong> (e in quel
-          caso diteci cosa cambiare). In fondo potete approvare tutto in un
-          colpo, lasciare un&apos;osservazione generale e firmare.
-          {piano.scadenzaOk && (
-            <>
-              {" "}
-              Vi chiediamo di rispondere entro il{" "}
-              <strong>
-                {new Date(piano.scadenzaOk).toLocaleDateString("it-IT")}
-              </strong>
-              : trascorso quel termine il piano si intende approvato.
-            </>
-          )}
+        <p className="mb-3 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-[11px]">
+          <strong>Come rispondere:</strong> scelga <strong>SI</strong> o{" "}
+          <strong>NO</strong> nella colonna «OK» di ogni riga e scriva nello
+          spazio «Note» le eventuali modifiche (le caselle gialle sono le sue).
+          Se va bene tutto, può usare direttamente «Approvo tutto il piano» in
+          fondo. Quando ha finito, prema «Invia le risposte».
         </p>
       )}
 
-      {/* ── le righe ── */}
-      <div className="mt-5 space-y-3">
-        {piano.righe.map((riga, i) => {
-          const r = risposte[riga.id] ?? { nota: "" };
-          return (
-            <div
-              key={riga.id}
-              className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-            >
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px]">
-                <span className="font-semibold text-slate-700">
-                  {giornoTesto(riga.data) ?? `Contenuto ${i + 1} (tutto il mese)`}
-                </span>
-                {riga.tipologia && (
-                  <span className="rounded-full bg-slate-200/70 px-2 py-0.5 font-medium text-slate-600">
-                    {riga.tipologia}
-                  </span>
-                )}
-                {riga.canali.map((c) => (
-                  <span
-                    key={c}
-                    className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-500"
+      {/* ── LA TABELLA: stesse colonne e larghezze del PDF/Excel ── */}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[820px] table-fixed border-collapse">
+          <colgroup>
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "26%" }} />
+            <col style={{ width: "11%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "4%" }} />
+            <col style={{ width: "23%" }} />
+          </colgroup>
+          <thead>
+            <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
+              <th className="border border-slate-300 px-1.5 py-1">Giorno</th>
+              <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
+              <th className="border border-slate-300 px-1.5 py-1">Contenuto</th>
+              <th className="border border-slate-300 px-1.5 py-1">Materiale</th>
+              <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
+              <th className="border border-slate-300 px-1.5 py-1">Canali</th>
+              <th className="border border-slate-300 px-1 py-1 text-center">
+                OK
+              </th>
+              <th className="border border-slate-300 px-1.5 py-1">
+                Note del cliente
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {piano.righe.length === 0 && (
+              <tr>
+                <td
+                  colSpan={8}
+                  className="border border-slate-300 px-2 py-6 text-center text-slate-400"
+                >
+                  Nessuna riga in questo piano.
+                </td>
+              </tr>
+            )}
+            {piano.righe.map((r) => (
+              <tr key={r.id} className="align-top">
+                <td className="whitespace-nowrap border border-slate-300 px-1.5 py-1">
+                  {giornoDi(r.data)}
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1">
+                  {r.argomento ?? "—"}
+                </td>
+                <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
+                  {r.contenuto ?? "—"}
+                  {r.hashtag && (
+                    <span className="mt-0.5 block text-[9px] text-blue-700">
+                      {r.hashtag}
+                    </span>
+                  )}
+                </td>
+                <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
+                  {r.linkMedia ? (
+                    <a
+                      href={r.linkMedia}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-medium text-blue-700 underline"
+                    >
+                      {r.nomeMedia || "guarda la grafica"}
+                    </a>
+                  ) : (
+                    (r.nomeMedia ?? "—")
+                  )}
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1">
+                  {r.tipologia ?? "—"}
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1">
+                  {r.canali.join(", ") || "—"}
+                </td>
+                {/* la CELLA GIALLA dell'OK: tendina SI/NO come nell'Excel */}
+                <td className={`border border-slate-300 p-0 text-center ${GIALLA}`}>
+                  <select
+                    value={valoreOk(r.id)}
+                    onChange={(e) => setOk(r.id, e.target.value)}
+                    disabled={bloccato}
+                    aria-label="OK di questa riga"
+                    className={`h-full w-full cursor-pointer border-0 px-0.5 py-1 text-center text-[11px] font-semibold ${GIALLA} ${
+                      valoreOk(r.id) === "SI"
+                        ? "text-emerald-700"
+                        : valoreOk(r.id) === "NO"
+                          ? "text-red-600"
+                          : "text-slate-500"
+                    }`}
                   >
-                    {c}
-                  </span>
-                ))}
-                {riga.argomento && (
-                  <span className="text-slate-400">· {riga.argomento}</span>
-                )}
-              </div>
-              <div className="px-3 py-2">
-                {riga.contenuto ? (
-                  <p className="whitespace-pre-wrap text-sm text-slate-800">
-                    {riga.contenuto}
-                  </p>
-                ) : (
-                  <p className="text-sm italic text-slate-400">
-                    (testo in preparazione)
-                  </p>
-                )}
-                {riga.hashtag && (
-                  <p className="mt-1 text-xs text-blue-700">{riga.hashtag}</p>
-                )}
-                {riga.linkMedia && (
-                  <a
-                    href={riga.linkMedia}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-                  >
-                    <ExternalLink className="h-3 w-3" />
-                    {riga.nomeMedia || "guarda la grafica"}
-                  </a>
-                )}
-              </div>
-              {/* ── le «celle gialle»: la risposta del cliente ── */}
-              {!bloccato && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-amber-100 bg-amber-50/60 px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => setOk(riga.id, true)}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold",
-                      r.ok === true
-                        ? "border-emerald-600 bg-emerald-600 text-white"
-                        : "border-slate-300 bg-white text-slate-600 hover:border-emerald-400",
-                    )}
-                  >
-                    <Check className="h-3.5 w-3.5" /> OK
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOk(riga.id, false)}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold",
-                      r.ok === false
-                        ? "border-red-600 bg-red-600 text-white"
-                        : "border-slate-300 bg-white text-slate-600 hover:border-red-400",
-                    )}
-                  >
-                    <X className="h-3.5 w-3.5" /> Da rivedere
-                  </button>
-                  <input
-                    value={r.nota}
-                    onChange={(e) => setNota(riga.id, e.target.value)}
-                    placeholder="Una nota su questa riga? (facoltativa)"
-                    className="min-w-[12rem] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                    <option value=""></option>
+                    <option value="SI">SI</option>
+                    <option value="NO">NO</option>
+                  </select>
+                </td>
+                {/* la CELLA GIALLA delle note: scrittura libera */}
+                <td className={`border border-slate-300 p-0 ${GIALLA}`}>
+                  <textarea
+                    value={risposte[r.id]?.nota ?? ""}
+                    onChange={(e) => setNota(r.id, e.target.value)}
+                    disabled={bloccato}
+                    rows={2}
+                    placeholder={bloccato ? "" : "eventuali modifiche…"}
+                    className={`block h-full w-full resize-y border-0 px-1.5 py-1 text-[11px] leading-snug ${GIALLA} placeholder:text-slate-300`}
                   />
-                </div>
-              )}
-              {bloccato && (r.ok !== undefined || r.nota) && (
-                <div className="border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-xs text-slate-500">
-                  {r.ok === true && "✅ approvata"}
-                  {r.ok === false && "❌ da rivedere"}
-                  {r.nota && ` · «${r.nota}»`}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
-      {/* ── la chiusura: approvo tutto, osservazioni, firma ── */}
-      {!bloccato && (
-        <div className="mt-5 space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-          <label className="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={approvoTutto}
-              onChange={(e) => tuttoOk(e.target.checked)}
-              className="h-4 w-4 accent-emerald-600"
-            />
-            <span className="text-sm font-semibold text-slate-800">
-              Approvo tutto il piano
-            </span>
-            <span className="text-xs text-slate-400">
-              (mette OK su ogni riga)
-            </span>
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Osservazioni generali (facoltative)
+      {/* ── APPROVAZIONE DI TUTTO IL PIANO: il riquadro del PDF/Excel ── */}
+      <div className="mt-5 rounded border-2 border-slate-400 p-3">
+        <div className="flex items-start gap-2">
+          <select
+            value={approvoTutto ? "SI" : ""}
+            onChange={(e) => tuttoOk(e.target.value)}
+            disabled={bloccato}
+            aria-label="Approvo tutto il piano"
+            className={`h-8 w-16 cursor-pointer border border-slate-400 text-center text-sm font-bold ${GIALLA} ${
+              approvoTutto ? "text-emerald-700" : "text-slate-500"
+            }`}
+          >
+            <option value=""></option>
+            <option value="SI">SI</option>
+          </select>
+          <div>
+            <p className="text-sm font-semibold">Approvo tutto il piano</p>
+            <p className="text-[10px] text-slate-600">
+              Scegliendo «SI» si approvano tutte le righe qui sopra e le
+              lavorazioni del mese di {meseTesto(piano.mese)} possono partire.
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2">
+          <div>
+            <span className="block text-[10px] text-slate-500">
+              Osservazioni generali
             </span>
             <textarea
               value={osservazioni}
@@ -358,55 +389,68 @@ export default function PaginaPianoCliente() {
                 setOsservazioni(e.target.value);
                 setInvio("fermo");
               }}
-              rows={3}
-              placeholder="Quello che volete dirci su tutto il piano…"
-              className="w-full resize-y rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"
+              disabled={bloccato}
+              rows={2}
+              className={`mt-1 w-full resize-y border-0 border-b border-slate-400 px-1 py-1 text-[11px] ${GIALLA}`}
             />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-500">
-              Firma (nome e cognome) *
-            </span>
-            <input
-              value={firma}
-              onChange={(e) => {
-                setFirma(e.target.value);
-                setInvio("fermo");
-              }}
-              placeholder="Es. Mario Rossi"
-              className="w-full max-w-xs rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm"
-            />
-          </label>
-          <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
-            <button
-              type="button"
-              onClick={manda}
-              disabled={invio === "lavora"}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              {invio === "lavora" ? "Invio…" : "Invia le risposte"}
-            </button>
-            <span className="text-xs text-slate-400">
-              {conteggi.si} OK · {conteggi.no} da rivedere ·{" "}
-              {piano.righe.length - conteggi.si - conteggi.no} senza risposta
-            </span>
           </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <span className="block text-[10px] text-slate-500">Data</span>
+              <div className="mt-1 border-b border-slate-400 px-1 py-2 text-[11px] text-slate-600">
+                {new Date().toLocaleDateString("it-IT")}
+              </div>
+            </div>
+            <div>
+              <span className="block text-[10px] text-slate-500">Firma *</span>
+              <input
+                value={firma}
+                onChange={(e) => {
+                  setFirma(e.target.value);
+                  setInvio("fermo");
+                }}
+                disabled={bloccato}
+                placeholder="nome e cognome"
+                className={`mt-1 w-full border-0 border-b border-slate-400 px-1 py-1.5 text-[11px] ${GIALLA} placeholder:text-slate-300`}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── invio ── */}
+      {!bloccato && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={manda}
+            disabled={invio === "lavora"}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Send className="h-4 w-4" />
+            {invio === "lavora" ? "Invio…" : "Invia le risposte"}
+          </button>
+          <span className="text-[11px] text-slate-400">
+            {conteggi.si} SI · {conteggi.no} NO ·{" "}
+            {piano.righe.length - conteggi.si - conteggi.no} senza risposta
+          </span>
           {invio === "fatto" && (
-            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
-              ✅ Risposte inviate, grazie! Se volete correggere qualcosa,
-              cambiate pure le spunte e premete di nuovo «Invia le risposte».
-            </p>
+            <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-medium text-emerald-800">
+              ✅ Risposte inviate, grazie! Può ancora correggere e premere di
+              nuovo «Invia le risposte».
+            </span>
           )}
           {erroreInvio && (
-            <p className="text-sm font-medium text-red-600">{erroreInvio}</p>
+            <span className="text-[11px] font-medium text-red-600">
+              {erroreInvio}
+            </span>
           )}
         </div>
       )}
 
-      <p className="mt-6 text-center text-[11px] text-slate-400">
+      <p className="mt-4 text-[9px] text-slate-400">
         Scalaweb · questo modulo sostituisce il file Excel: le risposte
-        arrivano direttamente a chi segue il vostro piano.
+        arrivano direttamente a chi segue il suo piano.
       </p>
     </main>
   );
