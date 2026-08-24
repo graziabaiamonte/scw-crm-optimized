@@ -22,6 +22,7 @@ import {
   FileSpreadsheet,
   Image as ImageIcon,
   Copy,
+  Link2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -274,6 +275,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         {/* L'Excel per chi preferisce rispondere scrivendo nel file: uguale
             al PDF ma protetto, con libere solo le colonne del cliente. */}
         <ScaricaExcel piano={p} />
+        {/* IL LINK UNIVOCO (24/08/2026): il cliente risponde online, senza
+            Excel — le risposte arrivano da sole nel piano */}
+        <LinkCliente piano={p} />
         <button
           type="button"
           onClick={() => segnaInviato(p.id)}
@@ -313,6 +317,25 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           ✓ Piano approvato: la sezione «Piano» del giro si è spuntata da sola
           e {esitoOk}.
+        </div>
+      )}
+
+      {/* LA RISPOSTA ONLINE DEL CLIENTE: firma + conteggi delle spunte */}
+      {p.firmaCliente && p.rispostaAt && !pianoOk(p) && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+          💬 <strong>Il cliente ha risposto online</strong> il{" "}
+          {new Date(p.rispostaAt).toLocaleString("it-IT", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })}{" "}
+          — firma «{p.firmaCliente}» ·{" "}
+          {p.righe.filter((r) => r.approvataDalCliente === true).length} OK ·{" "}
+          {p.righe.filter((r) => r.approvataDalCliente === false).length} da
+          rivedere. Controlla le righe e premi «È arrivato l&apos;OK» oppure
+          «Chiede modifiche».
         </div>
       )}
       {/* gli indicatori che stavano in coda alla riga delle azioni */}
@@ -501,6 +524,17 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                       </option>
                     ))}
                   </select>
+                  {/* la spunta arrivata dal modulo online del cliente */}
+                  {r.approvataDalCliente === true && (
+                    <span className="mt-0.5 block text-[9px] font-medium text-emerald-700">
+                      ✓ ok del cliente
+                    </span>
+                  )}
+                  {r.approvataDalCliente === false && (
+                    <span className="mt-0.5 block text-[9px] font-medium text-red-600">
+                      ✗ no del cliente
+                    </span>
+                  )}
                 </td>
                 <td className="px-1.5 py-1">
                   <input
@@ -726,6 +760,59 @@ function ContenutiGrafici({ cliente }: { cliente: string }) {
           </div>
         ))}
     </div>
+  );
+}
+
+// ── IL LINK UNIVOCO PER IL CLIENTE ──────────────────────────────────────
+// Al posto dell'Excel: si crea il gettone segreto (una volta per piano),
+// si copia il link e si manda via mail. Il cliente risponde nel modulo
+// online e le risposte arrivano da sole (avviso «novità» in alto).
+function LinkCliente({ piano }: { piano: Piano }) {
+  const [copiato, setCopiato] = useState(false);
+  const url =
+    piano.tokenCliente && typeof window !== "undefined"
+      ? `${window.location.origin}/piano-cliente/${piano.tokenCliente}`
+      : null;
+
+  if (!piano.tokenCliente) {
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          updatePiano(piano.id, {
+            tokenCliente: crypto.randomUUID().replace(/-/g, ""),
+          })
+        }
+        title="Crea il link univoco: il cliente risponde online, senza Excel"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+      >
+        <Link2 className="h-3.5 w-3.5" /> Crea link cliente
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (!url) return;
+        void navigator.clipboard?.writeText(url).then(() => {
+          setCopiato(true);
+          window.setTimeout(() => setCopiato(false), 2500);
+        });
+      }}
+      title={url ?? undefined}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+    >
+      {copiato ? (
+        <>
+          <Check className="h-3.5 w-3.5" /> Link copiato!
+        </>
+      ) : (
+        <>
+          <Copy className="h-3.5 w-3.5" /> Copia link cliente
+        </>
+      )}
+    </button>
   );
 }
 

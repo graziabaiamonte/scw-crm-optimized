@@ -162,6 +162,11 @@ export type Piano = {
   obiettivo?: string;
   /** Nota generale del cliente (oltre a quelle riga per riga). */
   noteCliente?: string;
+  /** Il GETTONE del link univoco per il cliente (24/08/2026): con questo
+   *  apre /piano-cliente/<gettone> e risponde online, senza Excel. */
+  tokenCliente?: string;
+  /** La firma scritta dal cliente nel modulo online. */
+  firmaCliente?: string;
   // Le tappe, copiate dal giro così restano anche se il servizio cambia
   scadenzaInvio?: string;
   scadenzaOk?: string;

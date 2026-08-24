@@ -715,6 +715,9 @@ const TABELLE: Tabella[] = [
       ["stato", "stato", "bozza"],
       ["obiettivo", "obiettivo"],
       ["noteCliente", "note_cliente"],
+      // 24/08/2026: il link univoco del cliente e la sua firma online
+      ["tokenCliente", "token_cliente"],
+      ["firmaCliente", "firma_cliente"],
       ["scadenzaInvio", "scadenza_invio"],
       ["scadenzaOk", "scadenza_ok"],
       ["scadenzaPiano", "scadenza_piano"],

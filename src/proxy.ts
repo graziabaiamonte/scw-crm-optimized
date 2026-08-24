@@ -21,6 +21,10 @@ const APERTE = [
   // La rotta PUBBLICA delle iscrizioni newsletter dal futuro sito: ha già
   // il suo token condiviso, il login qui la strozzerebbe (21/08/2026).
   "/api/newsletter/iscrizione",
+  // Il MODULO ONLINE del piano editoriale (24/08/2026): il cliente apre
+  // il suo link univoco senza account — fa da chiave il gettone segreto.
+  "/piano-cliente",
+  "/api/piano-cliente",
 ];
 
 export async function proxy(request: NextRequest) {
