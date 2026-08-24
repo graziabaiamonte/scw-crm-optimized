@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, MoreHorizontal, X as XIcon } from "lucide-react";
+import { Users, MoreHorizontal, X as XIcon, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
@@ -208,6 +208,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             CRM Scalaweb
           </span>
           <GlobalSearch />
+          {/* NOVITÀ DAI COLLEGHI (24/08/2026): l'avvisino nella colonna di
+              sinistra non lo notava nessuno e le modifiche degli altri
+              «arrivavano dopo molto tempo». Qui sta sotto gli occhi; la
+              ricarica resta UN CLICK — mai strappare la pagina di mano a
+              chi sta scrivendo una bozza. */}
+          <AvvisoNovita />
           {/* CALENDARIO: sta qui, tra le icone in alto a destra */}
           <Link
             href={CALENDARIO.href}
@@ -532,5 +538,26 @@ function RoleSwitcher({
         versione {VERSIONE_APP}
       </span>
     </div>
+  );
+}
+
+// ── L'AVVISO «NOVITÀ DAI COLLEGHI» IN TESTATA (24/08/2026) ──────────────
+// Un collega ha cambiato qualcosa: la pastiglia ambra lampeggia in alto,
+// un click e la pagina si riallinea. (La ricarica automatica resta solo
+// per la scheda in secondo piano: chi sta scrivendo non va interrotto.)
+function AvvisoNovita() {
+  const sync = useSincronizzazione();
+  if (!sync.novita) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      title="Un collega ha modificato qualcosa: clicca per vedere le novità"
+      className="inline-flex shrink-0 animate-pulse items-center gap-1.5 rounded-full border border-amber-300 bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-200"
+    >
+      <RefreshCw className="h-3.5 w-3.5" />
+      <span className="hidden sm:inline">Novità dai colleghi — aggiorna</span>
+      <span className="sm:hidden">Novità</span>
+    </button>
   );
 }

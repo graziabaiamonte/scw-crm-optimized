@@ -1439,6 +1439,12 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         // entro pochi secondi da una nostra spinta è quasi certamente
         // l'eco che rimbalza: si ignora
         if (Date.now() - ultimaSpintaAt < 8000) return;
+        // scheda in secondo piano: si ricarica SUBITO, così al ritorno è
+        // già fresca (prima aspettava il rientro — 24/08/2026)
+        if (document.visibilityState === "hidden") {
+          window.location.reload();
+          return;
+        }
         if (!stato.novita) setStato({ novita: true });
       },
     );
