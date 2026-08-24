@@ -217,7 +217,7 @@ export default function PaginaPianoCliente() {
             <span className="text-slate-400"> · obiettivo: {piano.obiettivo}</span>
           )}
         </p>
-        {!bloccato && (
+        {!bloccato && piano.scadenzaOk && (
           <p className="mt-1 text-[11px] text-slate-500">
             Le chiediamo cortesemente una risposta entro il{" "}
             <strong>{fmt(piano.scadenzaOk)}</strong>. Trascorso quel termine il

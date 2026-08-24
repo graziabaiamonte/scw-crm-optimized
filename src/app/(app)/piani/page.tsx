@@ -48,7 +48,12 @@ import {
   type Piano,
   type RigaPiano,
 } from "@/lib/piani-store";
-import { useLavori, etichettaMese, type Lavoro } from "@/lib/lavori-store";
+import {
+  useLavori,
+  etichettaMese,
+  chiaveMese,
+  type Lavoro,
+} from "@/lib/lavori-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 
 const fmt = (iso?: string) =>
@@ -76,7 +81,10 @@ function Piani() {
   useEffect(() => {
     if (!daGiro) return;
     const l = lavori.find((x) => x.id === daGiro);
-    if (!l?.mese) return;
+    if (!l) return;
+    // le CAMPAGNE non hanno un mese di giro: il loro piano nasce nel mese
+    // in cui lo si apre (24/08/2026: un piano per campagna, in catena)
+    const mese = l.mese ?? chiaveMese(new Date());
     // `trovaOCrea` guarda il dato fresco: niente piani doppi se l'effetto
     // parte due volte
     trovaOCreaPiano({
@@ -85,7 +93,7 @@ function Piani() {
       clienteNome: l.cliente ?? "(cliente non indicato)",
       servizioCodice: l.servizioCodice,
       servizioNome: l.titolo,
-      mese: l.mese,
+      mese,
       scadenzaInvio: l.scadenzaInvio,
       scadenzaOk: l.scadenzaOk,
       scadenzaPiano: l.scadenzaPiano,
@@ -234,8 +242,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         </Link>
       </div>
 
-      {/* LE TAPPE, quelle vere del giro: si vedono sempre, così si sa quanto
-          tempo resta prima di mandarlo e prima che il mese cominci. */}
+      {/* LE TAPPE, quelle vere del giro: si vedono quando ci sono (il mese
+          di avvio e le campagne non le hanno: il loro piano è senza gabbie). */}
+      {(p.scadenzaInvio || p.scadenzaOk || p.scadenzaPiano) && (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
         <span>
           Da mandare entro <strong>{fmt(p.scadenzaInvio)}</strong>
@@ -252,6 +261,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           </span>
         )}
       </div>
+      )}
 
       {/* AZIONI del giro col cliente */}
       <div className="flex flex-wrap items-center gap-2">

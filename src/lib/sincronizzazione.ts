@@ -622,6 +622,8 @@ const TABELLE: Tabella[] = [
       ["numeroGiro", "numero_giro"],
       ["giriTotali", "giri_totali"],
       ["giroDiAvvio", "giro_di_avvio", false],
+      // 24/08/2026: la catena delle campagne (una si sblocca dopo l'altra)
+      ["sbloccaDopoId", "sblocca_dopo_id"],
       ["apreIl", "apre_il"],
       ["scadenzaInvio", "scadenza_invio"],
       ["scadenzaOk", "scadenza_ok"],

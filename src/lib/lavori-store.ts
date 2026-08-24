@@ -14,6 +14,7 @@ import {
   oreStimate,
   sezioniDi,
   ricorrenteMensileDi,
+  eCampagna,
   giorniPreparazioneDi,
   giorniOkClienteDi,
   GIORNI_PREPARAZIONE_DEFAULT,
@@ -142,6 +143,11 @@ export type Lavoro = {
    * dentro questo mese.
    */
   giroDiAvvio?: boolean;
+  /** LA CATENA DELLE CAMPAGNE (24/08/2026): per i servizi «campagna» non
+   *  nascono giri mensili ma un progetto (col suo piano) PER OGNI campagna
+   *  venduta; questo campo punta alla campagna PRECEDENTE — finché quella
+   *  non è completata, questa resta nascosta. */
+  sbloccaDopoId?: string;
   /** Da quando compare nella sveglia: apertura della finestra di
    *  preparazione del piano: il 1° del mese precedente. Prima di questa data
    *  il giro esiste ma non disturba nessuno. */
@@ -233,6 +239,18 @@ export function pianoApprovato(l: Lavoro): boolean {
 export function progettoConcluso(l: Lavoro): boolean {
   const step = stepDi(l);
   return step.length > 0 && step.every((s) => s.fatto);
+}
+
+/**
+ * LA CATENA DELLE CAMPAGNE: questo progetto è sbloccato? Lo è sempre, salvo
+ * quando punta a una campagna precedente non ancora completata (spuntata
+ * tutta, o marcata «completato»). Se la precedente non si trova più, via
+ * libera: una catena rotta non deve murare il lavoro.
+ */
+export function catenaSbloccata(l: Lavoro, tutti: Lavoro[]): boolean {
+  if (!l.sbloccaDopoId) return true;
+  const prima = tutti.find((x) => x.id === l.sbloccaDopoId);
+  return !prima || progettoConcluso(prima) || prima.stato === "completato";
 }
 
 /**
@@ -677,10 +695,16 @@ export function generaTaskDaPreventivo(params: {
     const pezzi = Math.max(1, Math.round(riga.quantita || 1));
     const scadenzaRiga = riga.scadenza || params.scadenza;
 
-    // SERVIZIO RICORRENTE (social, ADS, mail marketing, GBP…): non nasce un
+    // LE CAMPAGNE PUBBLICITARIE (regola del 24/08/2026): niente giri
+    // mensili — un progetto (col suo piano) PER OGNI campagna venduta,
+    // in catena: 6 campagne = 6 piani, visibili uno alla volta, il
+    // successivo si sblocca quando la campagna precedente è completata.
+    const campagna = servizio ? eCampagna(servizio) : false;
+    // SERVIZIO RICORRENTE (social, mail marketing, GBP…): non nasce un
     // progetto solo, ma un GIRO per ogni mese di durata del contratto, e
     // ogni giro rifà tutte le sezioni da capo.
-    const ricorrente = servizio ? ricorrenteMensileDi(servizio) : false;
+    const ricorrente =
+      !campagna && (servizio ? ricorrenteMensileDi(servizio) : false);
     const mesi = ricorrente
       ? Math.max(1, Math.round(params.durataMesi ?? 1))
       : 1;
@@ -721,6 +745,7 @@ export function generaTaskDaPreventivo(params: {
 
     // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
     // se ricorrente, per ogni mese venduto.
+    let campagnaPrecedente: Lavoro | undefined; // la catena delle campagne
     for (let n = 1; n <= pezzi; n++) {
       for (let g = 1; g <= mesi; g++) {
         const mese = ricorrente ? piuMesi(primoMese, g - 1) : undefined;
@@ -752,6 +777,10 @@ export function generaTaskDaPreventivo(params: {
           numeroGiro: mese ? g : undefined,
           giriTotali: mese ? mesi : undefined,
           giroDiAvvio: avvio || undefined,
+          // la campagna dopo la prima resta nascosta finché la precedente
+          // non è completata
+          sbloccaDopoId:
+            campagna && campagnaPrecedente ? campagnaPrecedente.id : undefined,
           apreIl: tappe?.apre.toISOString(),
           scadenzaInvio: tappe?.invio.toISOString(),
           scadenzaOk: tappe?.ok.toISOString(),
@@ -774,6 +803,7 @@ export function generaTaskDaPreventivo(params: {
           creatoDaNome: params.creatoDaNome,
         });
         creati.push(item);
+        if (campagna) campagnaPrecedente = item;
       }
     }
   });

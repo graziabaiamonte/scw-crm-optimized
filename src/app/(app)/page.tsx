@@ -27,6 +27,7 @@ import {
   useLavori,
   progettoConcluso,
   finestraAperta,
+  catenaSbloccata,
   puoVedereProgetto,
   stepDi,
   durataStep,
@@ -122,6 +123,8 @@ export default function DashboardPage() {
   // giorni scorsi e mai spuntati: prima sparivano dalla vista, 20/08/2026)
   lavori.forEach((l) => {
     if ((l.sezioni?.length ?? 0) === 0) return;
+    // le campagne in catena non ancora sbloccate non disturbano la giornata
+    if (!catenaSbloccata(l, lavori)) return;
     stepDi(l).forEach((s) => {
       if (s.fatto || !s.quando || !isDue(s.quando)) return;
       const mio = s.assegnatoA === chiSei?.id;
@@ -145,8 +148,11 @@ export default function DashboardPage() {
   // le TAPPE DEI PIANI in scadenza oggi (o in ritardo): piano da mandare,
   // ok del cliente da incassare — il click apre direttamente il piano
   lavori.forEach((l) => {
-    if (!l.mese || l.giroDiAvvio) return;
+    // anche il mese di avvio può avere il suo piano (24/08/2026); le tappe
+    // le hanno solo i giri che le portano scritte
+    if (!l.mese) return;
     if (progettoConcluso(l) || !finestraAperta(l)) return;
+    if (!catenaSbloccata(l, lavori)) return;
     if (
       !vedeTutto &&
       !puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppi, id))

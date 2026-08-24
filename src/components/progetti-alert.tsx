@@ -44,6 +44,7 @@ import {
   durataStep,
   fuoriScadenza,
   finestraAperta,
+  catenaSbloccata,
   tappaCorrente,
   etichettaMese,
   DURATA_STEP_DEFAULT,
@@ -167,6 +168,9 @@ export function ProgettiAlert() {
     // lista finché non si apre la loro finestra di preparazione: altrimenti
     // 24 mesi di canone seppellirebbero il lavoro di oggi.
     .filter((l) => finestraAperta(l))
+    // Le campagne in catena: la prossima compare solo quando la
+    // precedente è completata (6 campagne = 6 piani, uno alla volta).
+    .filter((l) => catenaSbloccata(l, lavori))
     .filter(
       (l) =>
         vedeTutto ||
@@ -553,15 +557,18 @@ function RigaProgetto({
                 : " · è l'ultimo"}
             </p>
           )}
-          {/* IL PIANO DEL MESE: la tabella sta in una pagina sua, qui c'è la
-              porta. Nel mese di avvio non c'è piano da far approvare. */}
-          {l.mese && !l.giroDiAvvio && (
+          {/* IL PIANO EDITORIALE: la tabella sta in una pagina sua, qui c'è
+              la porta. Dal 24/08/2026 c'è ANCHE nel mese di avvio (si può
+              già preparare, senza obbligo) e sulle campagne in catena. */}
+          {(l.mese || progettoECampagna(l)) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
             >
               <CalendarRange className="h-3.5 w-3.5" />
-              Apri il piano di {etichettaMese(l.mese)}
+              {l.mese
+                ? `Apri il piano di ${etichettaMese(l.mese)}`
+                : "Apri il piano della campagna"}
             </Link>
           )}
           {/* DATI CAMPAGNA: solo se il servizio è marcato campagna a catalogo.
