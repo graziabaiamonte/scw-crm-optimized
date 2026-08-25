@@ -49,6 +49,7 @@ import {
   RIC_LABELS,
   imponibileRiga,
   totaliPerRicorrenza,
+  validitaOfferta,
   type Ricorrenza,
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
@@ -187,6 +188,8 @@ export function PreventivoBuilder() {
             numero: n ? `PREV-${String(n).padStart(4, "0")}` : undefined,
             cliente: prev.cliente || undefined,
             dataTxt: new Date(inArchivio.data).toLocaleDateString("it-IT"),
+            // regola di casa: ogni offerta vale 15 giorni dall'emissione
+            validitaTxt: validitaOfferta(inArchivio.data).toLocaleDateString("it-IT"),
             scadenzaTxt: prev.scadenza
               ? new Date(prev.scadenza).toLocaleDateString("it-IT")
               : undefined,

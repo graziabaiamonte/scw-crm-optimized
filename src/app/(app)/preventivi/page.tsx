@@ -32,6 +32,7 @@ import {
   caricaPreventivo,
   resetPreventivo,
   totaliPreventivo,
+  validitaOfferta,
 } from "@/lib/preventivo-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 
@@ -214,6 +215,30 @@ function PaginaPreventivi() {
       render: (r) => (
         <span className="text-xs text-slate-500">{fmt(r.data)}</span>
       ),
+    },
+    // VALIDITÀ (regola di casa, 24/08/2026): ogni offerta vale 15 giorni
+    // dall'emissione; scaduta e non accettata = rosso, così si vede subito
+    // a chi va rifatta o sollecitata l'offerta.
+    {
+      key: "validita",
+      label: "Valida fino al",
+      render: (r) => {
+        const fine = validitaOfferta(r.data);
+        const scaduta =
+          fine.getTime() < Date.now() && statoPreventivo(r) !== "accettato";
+        return (
+          <span
+            className={cn(
+              "text-xs",
+              scaduta ? "font-medium text-red-600" : "text-slate-500",
+            )}
+            title={scaduta ? "Offerta scaduta (15 giorni passati)" : undefined}
+          >
+            {fine.toLocaleDateString("it-IT")}
+            {scaduta && " · scaduta"}
+          </span>
+        );
+      },
     },
     {
       key: "scadenza",

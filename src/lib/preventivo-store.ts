@@ -49,6 +49,17 @@ export type RigaPreventivo = {
 export const IVA_DEFAULT = 22;
 export const ALIQUOTE_IVA = [22, 10, 5, 4, 0];
 
+// ── VALIDITÀ DELL'OFFERTA (regola di casa, 24/08/2026) ──────────────────
+// Ogni preventivo vale 15 GIORNI dalla data di emissione: la data si
+// CALCOLA (niente campo da compilare), così vale per tutti i preventivi,
+// anche quelli già emessi.
+export const GIORNI_VALIDITA_OFFERTA = 15;
+export function validitaOfferta(dataEmissione: string | Date): Date {
+  const d = new Date(dataEmissione);
+  d.setDate(d.getDate() + GIORNI_VALIDITA_OFFERTA);
+  return d;
+}
+
 export const ivaDi = (r: RigaPreventivo) => r.iva ?? IVA_DEFAULT;
 
 /** Imponibile di una riga: prezzo × quantità meno il suo sconto di riga. */

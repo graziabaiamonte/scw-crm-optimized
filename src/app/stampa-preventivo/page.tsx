@@ -9,6 +9,7 @@ import {
   ivaDi,
   RICORRENZE,
   RIC_LABELS,
+  validitaOfferta,
 } from "@/lib/preventivo-store";
 import { useSconti } from "@/lib/sconti-store";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
@@ -105,6 +106,13 @@ export default function StampaPreventivoPage() {
             </div>
           )}
           <div>Data: {dataDoc.toLocaleDateString("it-IT")}</div>
+          {/* regola di casa (24/08/2026): ogni offerta vale 15 giorni */}
+          <div>
+            Offerta valida fino al{" "}
+            <strong style={{ color: "#0f172a" }}>
+              {validitaOfferta(dataDoc).toLocaleDateString("it-IT")}
+            </strong>
+          </div>
           {inviato?.scadenza && (
             <div>
               Esecuzione lavori entro il{" "}

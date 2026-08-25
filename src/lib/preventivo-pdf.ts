@@ -29,6 +29,8 @@ export type PreventivoPdfDati = {
   numero?: string; // es. "PREV-0003"
   cliente?: string;
   dataTxt: string;
+  /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
+  validitaTxt?: string;
   scadenzaTxt?: string;
   sezioni: SezionePdf[];
   colImponibile: string; // "Imponibile" o "Imponibile (sconto -10%)"
@@ -102,6 +104,8 @@ export type PreventivoVociDati = {
   numero?: string;
   cliente?: string;
   dataTxt: string;
+  /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
+  validitaTxt?: string;
   scadenzaTxt?: string;
   sezioni: {
     titolo: string;
@@ -149,6 +153,7 @@ export async function generaPreventivoVociPdf(
   if (d.numero) meta.push(["Offerta:", d.numero]);
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
+  if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
   if (d.scadenzaTxt) meta.push(["Esecuzione lavori entro il", d.scadenzaTxt]);
   for (const [etichetta, valore] of meta) {
     const lv = font.widthOfTextAtSize(san(valore), 9);
@@ -262,6 +267,7 @@ export async function generaPreventivoPdf(
   if (d.numero) meta.push(["Offerta:", d.numero]);
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
+  if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
   if (d.scadenzaTxt) meta.push(["Esecuzione lavori entro il", d.scadenzaTxt]);
   for (const [etichetta, valore] of meta) {
     const larghezzaV = font.widthOfTextAtSize(san(valore), 9);
