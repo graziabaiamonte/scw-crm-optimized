@@ -33,11 +33,7 @@ import {
   type PersonaContatto,
 } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
-import {
-  useAreeOperative,
-  addAreaOperativa,
-  nomiAree,
-} from "@/lib/aree-operative-store";
+import { useAreeOperative, nomiAree } from "@/lib/aree-operative-store";
 import {
   CONSENSI_NEWSLETTER,
   CONSENSO_LABELS,
@@ -290,10 +286,10 @@ function FormPersona({
     persona?.assegnatiA ?? inizialiAssegnati,
   );
   // Le AREE OPERATIVE (25/08/2026): le nostre aree (Privacy, Siti Web…)
-  // a cui il contatto è interessato — mirano le newsletter
+  // a cui il contatto è interessato — mirano le newsletter. L'anagrafica
+  // delle aree si governa in Super Admin: qui si sceglie soltanto.
   const areeElenco = useAreeOperative();
   const [aree, setAree] = useState<string[]>(persona?.areeOperative ?? []);
-  const [nuovaArea, setNuovaArea] = useState("");
 
   const salva = () => {
     if (!nome.trim()) {
@@ -558,8 +554,9 @@ function FormPersona({
 
       {/* LE AREE OPERATIVE (25/08/2026): le nostre aree (Privacy, Siti
           Web, Grafica…) a cui il contatto è interessato. Spunta = dentro.
-          Servono a MIRARE le newsletter; i nomi si gestiscono qui (nuova)
-          e dalla pagina Newsletter (rinomina/elimina). */}
+          Servono a MIRARE le newsletter. L'ANAGRAFICA delle aree (nuove,
+          rinomina, elimina) sta in Super Admin → Aree operative: qui si
+          sceglie soltanto (decisione dell'utente, 25/08). */}
       <div className="sm:col-span-2 lg:col-span-3">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Aree operative{" "}
@@ -592,20 +589,11 @@ function FormPersona({
               </button>
             );
           })}
-          <input
-            value={nuovaArea}
-            onChange={(e) => setNuovaArea(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              const creata = addAreaOperativa(nuovaArea);
-              if (creata && !aree.includes(creata.id))
-                setAree([...aree, creata.id]);
-              setNuovaArea("");
-            }}
-            placeholder="+ nuova area (Invio)"
-            className="input max-w-[11rem] px-2 py-0.5 text-xs"
-          />
+          {areeElenco.length === 0 && (
+            <span className="text-[11px] text-slate-400">
+              Nessuna area ancora: si creano in Super Admin → Aree operative.
+            </span>
+          )}
         </div>
       </div>
 

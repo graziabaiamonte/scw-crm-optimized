@@ -25,13 +25,7 @@ import {
   type CampagnaNewsletter,
   type DestinatarioNewsletter,
 } from "@/lib/newsletter-store";
-import {
-  useAreeOperative,
-  addAreaOperativa,
-  rinominaAreaOperativa,
-  removeAreaOperativa,
-  type AreaOperativa,
-} from "@/lib/aree-operative-store";
+import { useAreeOperative } from "@/lib/aree-operative-store";
 import {
   usePersone,
   updatePersonaContatto,
@@ -1015,7 +1009,6 @@ function FormCampagna({
                   </option>
                 ))}
               </select>
-              <GestioneAree aree={areeOperative} />
             </div>
             {area && conAziende && (
               <p className="mt-1 text-[11px] text-amber-700">
@@ -1247,81 +1240,5 @@ function FormCampagna({
         </div>
       </div>
     </form>
-  );
-}
-
-// ── LA GESTIONE DELLE AREE OPERATIVE (25/08/2026) ───────────────────────
-// I nomi delle aree non sono definitivi: da qui si rinominano (i contatti
-// restano agganciati, il legame è per id) e si eliminano. La creazione
-// sta anche nella scheda del contatto («+ nuova area»).
-function GestioneAree({ aree }: { aree: AreaOperativa[] }) {
-  const [aperta, setAperta] = useState(false);
-  const [nuova, setNuova] = useState("");
-  if (!aperta) {
-    return (
-      <button
-        type="button"
-        onClick={() => setAperta(true)}
-        className="text-[11px] font-medium text-blue-700 hover:underline"
-      >
-        gestisci le aree
-      </button>
-    );
-  }
-  return (
-    <div className="w-full rounded-lg border border-slate-200 bg-slate-50/60 p-2">
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-[11px] font-semibold text-slate-600">
-          Aree operative — rinomina liberamente: i contatti restano agganciati
-        </span>
-        <button
-          type="button"
-          onClick={() => setAperta(false)}
-          className="text-[11px] font-medium text-blue-700 hover:underline"
-        >
-          chiudi
-        </button>
-      </div>
-      <div className="space-y-1">
-        {aree.map((a) => (
-          <div key={a.id} className="flex items-center gap-1">
-            <input
-              defaultValue={a.nome}
-              onBlur={(e) => {
-                if (e.target.value.trim() && e.target.value.trim() !== a.nome)
-                  rinominaAreaOperativa(a.id, e.target.value);
-              }}
-              className="input max-w-[16rem] px-2 py-0.5 text-xs"
-            />
-            <button
-              type="button"
-              onClick={() => removeAreaOperativa(a.id)}
-              title="Elimina l'area (i contatti perdono solo l'etichetta)"
-              className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
-        {aree.length === 0 && (
-          <p className="text-[11px] text-slate-400">
-            Nessuna area ancora: creane una qui sotto (o dalla scheda di un
-            contatto).
-          </p>
-        )}
-        <input
-          value={nuova}
-          onChange={(e) => setNuova(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            addAreaOperativa(nuova);
-            setNuova("");
-          }}
-          placeholder="+ nuova area (Invio) — es. Privacy, Siti Web…"
-          className="input max-w-[16rem] px-2 py-0.5 text-xs"
-        />
-      </div>
-    </div>
   );
 }

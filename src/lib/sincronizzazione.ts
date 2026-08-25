@@ -480,9 +480,12 @@ const TABELLE: Tabella[] = [
     ],
   },
   // ── LE AREE OPERATIVE (25/08/2026): per mirare le newsletter ──────────
+  // Anagrafica di GOVERNO (si gestisce da Super Admin): la spinge solo
+  // la Proprietà, gli altri la leggono e scelgono.
   {
     chiave: "crm-aree-operative",
     tabella: "aree_operative",
+    soloAdmin: true,
     colonne: [
       ...BASE,
       ["nome", "nome"],

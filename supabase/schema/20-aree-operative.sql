@@ -24,11 +24,13 @@ alter table public.aree_operative enable row level security;
 drop policy if exists "aree_operative_lettura" on public.aree_operative;
 create policy "aree_operative_lettura" on public.aree_operative
   for select to authenticated using (true);
+-- anagrafica di GOVERNO (si gestisce da Super Admin): scrive solo
+-- l'amministratore, tutti gli altri leggono e scelgono
 drop policy if exists "aree_operative_scrittura" on public.aree_operative;
 create policy "aree_operative_scrittura" on public.aree_operative
   for all to authenticated
-  using (public.utente_corrente() is not null)
-  with check (public.utente_corrente() is not null);
+  using (public.e_amministratore())
+  with check (public.e_amministratore());
 
 -- ── il canale live avvisa anche per le aree
 do $$

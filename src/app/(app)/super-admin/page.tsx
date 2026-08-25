@@ -15,7 +15,15 @@ import {
   FileSignature,
   KeyRound,
   Megaphone,
+  Tags,
 } from "lucide-react";
+import {
+  useAreeOperative,
+  addAreaOperativa,
+  rinominaAreaOperativa,
+  removeAreaOperativa,
+} from "@/lib/aree-operative-store";
+import { usePersone } from "@/lib/persone-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
@@ -76,6 +84,10 @@ type Tab = { key: string; label: string };
 const TABS: Tab[] = [
   { key: "utenti", label: "Utenti e Gruppi" },
   { key: "sconti", label: "Sconti" },
+  // Le AREE OPERATIVE (25/08/2026): l'anagrafica delle aree di Scalaweb
+  // (Privacy, Siti Web…) — dai Contatti e dalle Newsletter si sceglie
+  // soltanto, i nomi si governano qui (decisione dell'utente).
+  { key: "aree", label: "Aree operative" },
   { key: "parametri", label: "Parametri" },
   // Le tre schede Documenti/Contratti/Microsoft sono diventate UNA (sera
   // del rientro, richiesta dell'utente: «per non fare confusione»): il
@@ -131,6 +143,7 @@ export default function SuperAdminPage() {
 
       {tab === "utenti" && <PannelloUtenti />}
       {tab === "sconti" && <PannelloSconti />}
+      {tab === "aree" && <PannelloAree />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}
@@ -2088,5 +2101,115 @@ function RigaGruppo({
       </div>
 
     </li>
+  );
+}
+
+// ── AREE OPERATIVE ──────────────────────────────────────────────────────
+// L'anagrafica delle aree di Scalaweb (Privacy, Siti Web, Grafica…): i
+// nomi non sono definitivi, per questo si governano qui — rinominare
+// un'area non tocca nessun contatto (l'aggancio è per codice). Dai
+// Contatti e dalle Newsletter si sceglie soltanto.
+function PannelloAree() {
+  const aree = useAreeOperative();
+  const persone = usePersone();
+  const [nuova, setNuova] = useState("");
+  // conferma di eliminazione IN PAGINA (regola di casa: niente finestrelle
+  // del browser): primo click arma, secondo click elimina
+  const [confermaId, setConfermaId] = useState<string | null>(null);
+
+  const contatti = (id: string) =>
+    persone.filter((p) => (p.areeOperative ?? []).includes(id)).length;
+
+  const aggiungi = () => {
+    addAreaOperativa(nuova);
+    setNuova("");
+  };
+
+  return (
+    <div className="max-w-2xl space-y-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+        <Tags className="h-4 w-4" /> Le aree operative di Scalaweb
+      </p>
+      <p className="text-xs text-slate-500">
+        Privacy, Siti Web, Grafica, Business Intelligence… I contatti si
+        associano alle aree dalla loro scheda, e le newsletter si possono
+        mandare «a tutti quelli di un&apos;area». Rinominare qui non tocca i
+        contatti: l&apos;aggancio è per codice, non per nome.
+      </p>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        {aree.length === 0 && (
+          <p className="px-3 py-4 text-sm text-slate-400">
+            Nessuna area ancora: crea la prima qui sotto.
+          </p>
+        )}
+        <ul className="divide-y divide-slate-100">
+          {aree.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 px-3 py-1.5">
+              <input
+                defaultValue={a.nome}
+                onBlur={(e) => {
+                  if (
+                    e.target.value.trim() &&
+                    e.target.value.trim() !== a.nome
+                  )
+                    rinominaAreaOperativa(a.id, e.target.value);
+                }}
+                aria-label={`Nome dell'area ${a.nome}`}
+                className="input max-w-xs py-1 text-sm"
+              />
+              <span className="min-w-0 flex-1 truncate text-xs text-slate-400">
+                {contatti(a.id) === 1
+                  ? "1 contatto associato"
+                  : `${contatti(a.id)} contatti associati`}
+              </span>
+              {confermaId === a.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeAreaOperativa(a.id);
+                    setConfermaId(null);
+                  }}
+                  className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Confermi? I contatti perdono solo l&apos;etichetta
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfermaId(a.id)}
+                  title="Elimina l'area"
+                  aria-label={`Elimina l'area ${a.nome}`}
+                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-2">
+          <input
+            value={nuova}
+            onChange={(e) => setNuova(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              aggiungi();
+            }}
+            placeholder="Nuova area: es. Privacy, Siti Web…"
+            className="input max-w-xs py-1 text-sm"
+          />
+          <button
+            type="button"
+            onClick={aggiungi}
+            disabled={!nuova.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" /> Aggiungi
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
