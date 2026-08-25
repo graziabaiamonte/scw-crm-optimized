@@ -125,6 +125,41 @@ export const MODELLI_REPORT: ModelloReport[] = [
     ],
     forme: ["tabella"],
   },
+  // 25/08/2026, richiesta dell'utente: il piano approvato «sparisce» col
+  // giro — qui si RITROVA. Solo gli approvati (l'ok vero e quello per
+  // scadenza), con «Apri il piano» che rientra nella scheda completa,
+  // anteprime dei contenuti comprese.
+  {
+    nome: "Piani approvati (archivio)",
+    descrizione:
+      "Tutti i piani già approvati dai clienti, che dal giro sono spariti: filtra per azienda, mese o servizio e con «Apri il piano» rientri nel piano completo, anteprime comprese.",
+    tipologia: "Marketing",
+    fonte: "piani",
+    filtri: [{ campo: "stato", operatore: "contiene", valore: "Approvato" }],
+    colonne: [
+      "cliente",
+      "servizio",
+      "mese",
+      "approvatoIl",
+      "firma",
+      "righe",
+      "giriModifiche",
+      "apri",
+    ],
+    forme: ["tabella"],
+  },
+  {
+    nome: "Piani approvati per azienda",
+    descrizione:
+      "Il conto dei piani approvati, azienda per azienda: quanta produzione approvata ha ricevuto ciascun cliente.",
+    tipologia: "Marketing",
+    fonte: "piani",
+    filtri: [{ campo: "stato", operatore: "contiene", valore: "Approvato" }],
+    raggruppa: "cliente",
+    metrica: "conteggio",
+    colonne: [],
+    forme: ["grafico", "tabella"],
+  },
   {
     nome: "Progetti newsletter delle aziende",
     descrizione:

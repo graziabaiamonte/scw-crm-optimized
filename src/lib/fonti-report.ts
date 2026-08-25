@@ -487,6 +487,11 @@ export const FONTI: FonteReport[] = [
       { id: "giriModifiche", nome: "Giri di modifiche", tipo: "numero" },
       { id: "inviatoIl", nome: "Mandato il", tipo: "data" },
       { id: "approvatoIl", nome: "Approvato il", tipo: "data" },
+      // 25/08/2026 (archivio dei piani approvati): la firma dal modulo
+      // online e il varco per RIENTRARE nel piano completo — la scheda,
+      // anteprime dei contenuti comprese
+      { id: "firma", nome: "Firma del cliente", tipo: "testo" },
+      { id: "apri", nome: "Apri il piano", tipo: "link" },
     ],
     righe: (d) =>
       d.piani.map((p) => ({
@@ -500,6 +505,8 @@ export const FONTI: FonteReport[] = [
         giriModifiche: p.giriDiModifiche,
         inviatoIl: p.inviatoAt ?? "",
         approvatoIl: p.approvatoAt ?? "",
+        firma: p.firmaCliente ?? "",
+        apri: `/piani?apri=${p.id}`,
       })),
   },
 
