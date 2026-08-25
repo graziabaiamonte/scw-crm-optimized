@@ -29,7 +29,12 @@ import {
   etichettaMese,
   type Lavoro,
 } from "@/lib/lavori-store";
-import { usePiani, STATO_PIANO_LABELS, type Piano } from "@/lib/piani-store";
+import {
+  usePiani,
+  STATO_PIANO_LABELS,
+  STATO_RIGA_LABELS,
+  type Piano,
+} from "@/lib/piani-store";
 import {
   useContratti,
   statoEffettivo,
@@ -494,6 +499,52 @@ export const FONTI: FonteReport[] = [
       })),
   },
 
+  // IL DETTAGLIO DEI PIANI (24/08/2026, richiesta dell'utente): una riga
+  // per CONTENUTO — così il report di un cliente (o più) fa VEDERE i suoi
+  // piani editoriali, non solo contarli.
+  {
+    id: "piano_righe",
+    nome: "Contenuti dei piani (dettaglio)",
+    unita: "contenuti",
+    descrizione:
+      "Ogni riga dei piani editoriali: giorno, argomento, contenuto, canali, stato e ok del cliente. Filtra per Azienda per vedere i piani di un cliente (o più, separati da virgola).",
+    campi: [
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
+      { id: "servizio", nome: "Servizio", tipo: "testo" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "giorno", nome: "Giorno", tipo: "data" },
+      { id: "argomento", nome: "Argomento", tipo: "testo" },
+      { id: "contenuto", nome: "Contenuto", tipo: "testo" },
+      { id: "tipologia", nome: "Tipologia", tipo: "testo" },
+      { id: "canali", nome: "Canali", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "okCliente", nome: "Ok del cliente", tipo: "testo" },
+      { id: "notaCliente", nome: "Nota del cliente", tipo: "testo" },
+    ],
+    righe: (d) =>
+      d.piani.flatMap((p) =>
+        p.righe.map((r) => ({
+          id: r.id,
+          cliente: p.clienteNome,
+          servizio: p.servizioNome,
+          mese: p.mese,
+          giorno: r.data ?? "",
+          argomento: r.argomento ?? "",
+          contenuto: r.contenuto ?? "",
+          tipologia: r.tipologia ?? "",
+          canali: (r.canali ?? []).join(" + "),
+          stato: STATO_RIGA_LABELS[r.stato],
+          okCliente:
+            r.approvataDalCliente === true
+              ? "SI"
+              : r.approvataDalCliente === false
+                ? "NO"
+                : "",
+          notaCliente: r.noteCliente ?? "",
+        })),
+      ),
+  },
+
   {
     id: "contratti",
     nome: "Contratti",
@@ -833,8 +884,17 @@ function passaFiltro(v: unknown, f: FiltroReport): boolean {
       return testo === atteso;
     case "diverso":
       return testo !== atteso;
-    case "contiene":
-      return testo.includes(atteso);
+    case "contiene": {
+      // PIÙ VALORI separati da virgola = basta che ci sia UNO dei due
+      // (24/08/2026: «Spatium, Veco» prende i piani di entrambe — serve
+      // ai report "di un cliente o più")
+      const alternative = atteso
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+      if (alternative.length === 0) return true;
+      return alternative.some((a) => testo.includes(a));
+    }
     case "maggiore": {
       const a = numero(v);
       const b = numero(f.valore);

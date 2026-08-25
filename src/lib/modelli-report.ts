@@ -81,6 +81,48 @@ export const MODELLI_REPORT: ModelloReport[] = [
     ],
     forme: ["tabella", "lista"],
   },
+  // I REPORT SUI PIANI EDITORIALI (24/08/2026, richiesta dell'utente):
+  // «un report di un cliente o più, per vedere i loro piani». Il filtro
+  // Azienda parte vuoto (= tutti): ci si scrive il cliente, o più d'uno
+  // separati da virgola.
+  {
+    nome: "Piani editoriali per cliente",
+    descrizione:
+      "Tutti i piani di un cliente, mese per mese, con stato e giri di modifiche. Scrivi il cliente nel filtro (o più clienti separati da virgola).",
+    tipologia: "Marketing",
+    fonte: "piani",
+    filtri: [{ campo: "cliente", operatore: "contiene", valore: "" }],
+    colonne: [
+      "cliente",
+      "servizio",
+      "mese",
+      "stato",
+      "righe",
+      "giriModifiche",
+      "approvatoIl",
+    ],
+    forme: ["tabella", "lista"],
+  },
+  {
+    nome: "Contenuti dei piani editoriali",
+    descrizione:
+      "Il dettaglio riga per riga: giorno, contenuto, canali, stato e ok del cliente. Scrivi il cliente nel filtro (o più clienti separati da virgola).",
+    tipologia: "Marketing",
+    fonte: "piano_righe",
+    filtri: [{ campo: "cliente", operatore: "contiene", valore: "" }],
+    colonne: [
+      "cliente",
+      "mese",
+      "giorno",
+      "argomento",
+      "contenuto",
+      "tipologia",
+      "canali",
+      "stato",
+      "okCliente",
+    ],
+    forme: ["tabella"],
+  },
   {
     nome: "Progetti newsletter delle aziende",
     descrizione:
