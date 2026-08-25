@@ -32,6 +32,12 @@ export type PersonaContatto = {
   consensoNewsletter?: "si" | "no" | "disiscritto";
   consensoData?: string; // ISO: quando è stato dato/tolto
   consensoOrigine?: "sito" | "manuale" | "import";
+  /**
+   * LE AREE OPERATIVE (25/08/2026): id delle aree di Scalaweb (Privacy,
+   * Siti Web, Grafica…) a cui il contatto è interessato — servono a
+   * MIRARE le newsletter. L'elenco vive in aree-operative-store.
+   */
+  areeOperative?: string[];
   assegnatoA?: string; // id persona del team che lo gestisce
   assegnatiA?: string[]; // persone del CRM da tenere informate (Alert)
   // Chi ha inserito il contatto: firmato dallo store, serve ai report

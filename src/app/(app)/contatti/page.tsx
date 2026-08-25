@@ -34,6 +34,11 @@ import {
 } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
 import {
+  useAreeOperative,
+  addAreaOperativa,
+  nomiAree,
+} from "@/lib/aree-operative-store";
+import {
   CONSENSI_NEWSLETTER,
   CONSENSO_LABELS,
   ORIGINE_CONSENSO_LABELS,
@@ -60,6 +65,8 @@ function PaginaContatti() {
   const aziende = useContatti();
   const team = useTeam();
   const gruppi = useGruppi();
+  // sottoscrizione alle aree: la colonna «Aree» si ridisegna se cambiano
+  useAreeOperative();
   const zone = zoneVisibili(role);
   const [formAperto, setFormAperto] = useState(false);
   // Arrivando dalle RELAZIONI (?apri=<id>) la scheda si apre già aperta.
@@ -135,6 +142,20 @@ function PaginaContatti() {
       label: "Ruolo",
       filtro: (r) => r.ruolo ?? "",
       render: (r) => r.ruolo ?? <span className="text-slate-300">—</span>,
+    },
+    // Le AREE OPERATIVE del contatto (25/08/2026): filtrabili per nome
+    {
+      key: "aree",
+      label: "Aree",
+      filtro: (r) => nomiAree(r.areeOperative).join(", "),
+      render: (r) => {
+        const nomi = nomiAree(r.areeOperative);
+        return nomi.length > 0 ? (
+          <span className="text-xs text-slate-600">{nomi.join(", ")}</span>
+        ) : (
+          <span className="text-slate-300">—</span>
+        );
+      },
     },
     {
       key: "telefono",
@@ -268,6 +289,11 @@ function FormPersona({
   const [assegnati, setAssegnati] = useState<string[]>(
     persona?.assegnatiA ?? inizialiAssegnati,
   );
+  // Le AREE OPERATIVE (25/08/2026): le nostre aree (Privacy, Siti Web…)
+  // a cui il contatto è interessato — mirano le newsletter
+  const areeElenco = useAreeOperative();
+  const [aree, setAree] = useState<string[]>(persona?.areeOperative ?? []);
+  const [nuovaArea, setNuovaArea] = useState("");
 
   const salva = () => {
     if (!nome.trim()) {
@@ -294,6 +320,7 @@ function FormPersona({
           ? persona?.consensoData
           : new Date().toISOString(),
       consensoOrigine: consenso ? consensoOrigine : undefined,
+      areeOperative: aree,
       assegnatiA: assegnati,
     };
     const prima = persona?.assegnatiA ?? [];
@@ -528,6 +555,59 @@ function FormPersona({
             `Newsletter ricevute: ${newsletterRicevute(email)}.`}
         </p>
       )}
+
+      {/* LE AREE OPERATIVE (25/08/2026): le nostre aree (Privacy, Siti
+          Web, Grafica…) a cui il contatto è interessato. Spunta = dentro.
+          Servono a MIRARE le newsletter; i nomi si gestiscono qui (nuova)
+          e dalla pagina Newsletter (rinomina/elimina). */}
+      <div className="sm:col-span-2 lg:col-span-3">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Aree operative{" "}
+          <span className="text-slate-400">
+            (per le newsletter mirate: es. Privacy, Siti Web…)
+          </span>
+        </span>
+        <div className="flex flex-wrap items-center gap-1">
+          {areeElenco.map((a) => {
+            const attiva = aree.includes(a.id);
+            return (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() =>
+                  setAree(
+                    attiva
+                      ? aree.filter((x) => x !== a.id)
+                      : [...aree, a.id],
+                  )
+                }
+                className={cn(
+                  "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+                  attiva
+                    ? "border-blue-700 bg-blue-700 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                )}
+              >
+                {a.nome}
+              </button>
+            );
+          })}
+          <input
+            value={nuovaArea}
+            onChange={(e) => setNuovaArea(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const creata = addAreaOperativa(nuovaArea);
+              if (creata && !aree.includes(creata.id))
+                setAree([...aree, creata.id]);
+              setNuovaArea("");
+            }}
+            placeholder="+ nuova area (Invio)"
+            className="input max-w-[11rem] px-2 py-0.5 text-xs"
+          />
+        </div>
+      </div>
 
       {/* Chi va informato di questo contatto */}
       <div className="sm:col-span-2 lg:col-span-3">

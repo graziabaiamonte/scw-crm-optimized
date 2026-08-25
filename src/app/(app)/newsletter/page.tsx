@@ -26,6 +26,13 @@ import {
   type DestinatarioNewsletter,
 } from "@/lib/newsletter-store";
 import {
+  useAreeOperative,
+  addAreaOperativa,
+  rinominaAreaOperativa,
+  removeAreaOperativa,
+  type AreaOperativa,
+} from "@/lib/aree-operative-store";
+import {
   usePersone,
   updatePersonaContatto,
   type PersonaContatto,
@@ -418,6 +425,10 @@ function FormCampagna({
   const [relSel, setRelSel] = useState<Set<Relazione>>(new Set());
   const [settore, setSettore] = useState("");
   const [provincia, setProvincia] = useState("");
+  // L'AREA OPERATIVA (25/08/2026): «manda a tutti i contatti di Privacy».
+  // Vale sui CONTATTI (le aree stanno sulla loro scheda), non sulle aziende.
+  const areeOperative = useAreeOperative();
+  const [area, setArea] = useState("");
   const [esclusi, setEsclusi] = useState<Set<string>>(new Set());
 
   const aziendePerId = useMemo(() => {
@@ -463,6 +474,8 @@ function FormCampagna({
           senzaConsenso++;
           continue;
         }
+        // il filtro AREA OPERATIVA: solo chi è associato a quell'area
+        if (area && !(p.areeOperative ?? []).includes(area)) continue;
         const az = p.aziendaId ? aziendePerId.get(p.aziendaId) : undefined;
         if (az) {
           if (!relOk(relazioneDi(az)) || !settoreOk(az) || !provinciaOk(az))
@@ -478,7 +491,9 @@ function FormCampagna({
         out.push({ email, nome: p.nome, fonte: "contatto", refId: p.id });
       }
     }
-    if (conAziende) {
+    // le aree stanno sui contatti: col filtro area attivo, le caselle
+    // aziendali restano fuori (non si sa a quale area appartengano)
+    if (conAziende && !area) {
       for (const a of aziende) {
         const email = (a.email ?? "").trim().toLowerCase();
         if (!email.includes("@")) continue;
@@ -510,6 +525,7 @@ function FormCampagna({
     relSel,
     settore,
     provincia,
+    area,
     persone,
     aziende,
     aziendePerId,
@@ -984,7 +1000,29 @@ function FormCampagna({
                   </option>
                 ))}
               </select>
+              {/* L'AREA OPERATIVA (25/08/2026): solo i CONTATTI associati
+                  a quest'area (Privacy, Siti Web…) — si assegnano dalla
+                  scheda del contatto */}
+              <select
+                value={area}
+                onChange={(e) => setArea(e.target.value)}
+                className="input max-w-[14rem] py-1 text-xs"
+              >
+                <option value="">— tutte le aree operative —</option>
+                {areeOperative.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.nome}
+                  </option>
+                ))}
+              </select>
+              <GestioneAree aree={areeOperative} />
             </div>
+            {area && conAziende && (
+              <p className="mt-1 text-[11px] text-amber-700">
+                Le aree operative stanno sui CONTATTI: col filtro area attivo,
+                le caselle aziendali senza contatto restano fuori.
+              </p>
+            )}
             <p className="mb-2 text-[11px] text-slate-400">
               {raccolta.senzaConsenso > 0 &&
                 `${raccolta.senzaConsenso} schede con email restano fuori perché senza consenso «Iscritto». `}
@@ -1209,5 +1247,81 @@ function FormCampagna({
         </div>
       </div>
     </form>
+  );
+}
+
+// ── LA GESTIONE DELLE AREE OPERATIVE (25/08/2026) ───────────────────────
+// I nomi delle aree non sono definitivi: da qui si rinominano (i contatti
+// restano agganciati, il legame è per id) e si eliminano. La creazione
+// sta anche nella scheda del contatto («+ nuova area»).
+function GestioneAree({ aree }: { aree: AreaOperativa[] }) {
+  const [aperta, setAperta] = useState(false);
+  const [nuova, setNuova] = useState("");
+  if (!aperta) {
+    return (
+      <button
+        type="button"
+        onClick={() => setAperta(true)}
+        className="text-[11px] font-medium text-blue-700 hover:underline"
+      >
+        gestisci le aree
+      </button>
+    );
+  }
+  return (
+    <div className="w-full rounded-lg border border-slate-200 bg-slate-50/60 p-2">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-[11px] font-semibold text-slate-600">
+          Aree operative — rinomina liberamente: i contatti restano agganciati
+        </span>
+        <button
+          type="button"
+          onClick={() => setAperta(false)}
+          className="text-[11px] font-medium text-blue-700 hover:underline"
+        >
+          chiudi
+        </button>
+      </div>
+      <div className="space-y-1">
+        {aree.map((a) => (
+          <div key={a.id} className="flex items-center gap-1">
+            <input
+              defaultValue={a.nome}
+              onBlur={(e) => {
+                if (e.target.value.trim() && e.target.value.trim() !== a.nome)
+                  rinominaAreaOperativa(a.id, e.target.value);
+              }}
+              className="input max-w-[16rem] px-2 py-0.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => removeAreaOperativa(a.id)}
+              title="Elimina l'area (i contatti perdono solo l'etichetta)"
+              className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+        {aree.length === 0 && (
+          <p className="text-[11px] text-slate-400">
+            Nessuna area ancora: creane una qui sotto (o dalla scheda di un
+            contatto).
+          </p>
+        )}
+        <input
+          value={nuova}
+          onChange={(e) => setNuova(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            addAreaOperativa(nuova);
+            setNuova("");
+          }}
+          placeholder="+ nuova area (Invio) — es. Privacy, Siti Web…"
+          className="input max-w-[16rem] px-2 py-0.5 text-xs"
+        />
+      </div>
+    </div>
   );
 }

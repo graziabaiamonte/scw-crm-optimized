@@ -435,6 +435,8 @@ const TABELLE: Tabella[] = [
       ["consensoNewsletter", "consenso_newsletter"],
       ["consensoData", "consenso_data"],
       ["consensoOrigine", "consenso_origine"],
+      // 25/08/2026: le aree operative del contatto (id delle aree)
+      ["areeOperative", "aree_operative", []],
       ["assegnatoA", "assegnato_a"],
       ...FIRMA,
     ],
@@ -474,6 +476,16 @@ const TABELLE: Tabella[] = [
       ["nome", "nome"],
       ["percentuale", "percentuale"],
       ["note", "note"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  // ── LE AREE OPERATIVE (25/08/2026): per mirare le newsletter ──────────
+  {
+    chiave: "crm-aree-operative",
+    tabella: "aree_operative",
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
       ["createdAt", "creato_at"],
     ],
   },
