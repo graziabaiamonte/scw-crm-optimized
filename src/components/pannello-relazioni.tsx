@@ -51,6 +51,7 @@ import {
   type Documento,
 } from "@/lib/documenti-store";
 import { useChiSei } from "@/lib/team-store";
+import { getContatto } from "@/lib/contatti-store";
 import { CercaSharepoint } from "@/components/cerca-sharepoint";
 
 type ChiaveVoce =
@@ -89,6 +90,12 @@ export function PannelloRelazioni() {
   // preventivo o un ticket, valgono quelli della sua azienda.
   const aziendaId =
     contesto.tipo === "azienda" ? contesto.id : contesto.aziendaId;
+  // Il nome dell'azienda = la sua cartella su «Progetti Attivi»: lo
+  // sfoglia-documenti parte da lì (25/08/2026)
+  const aziendaScheda = aziendaId ? getContatto(aziendaId) : undefined;
+  const cartellaCliente = aziendaScheda
+    ? aziendaScheda.azienda || aziendaScheda.nome
+    : undefined;
 
   // Se sto guardando un PRODOTTO/SERVIZIO le relazioni cambiano senso: non
   // c'è un'azienda sola, ma tutti i preventivi che contengono quella voce —

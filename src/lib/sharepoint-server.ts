@@ -571,6 +571,63 @@ export async function contenutiPianoCliente(
 }
 
 /**
+ * SFOGLIA L'ARCHIVIO CLIENTI (25/08/2026): l'elenco di una cartella della
+ * raccolta «Progetti Attivi» — sottocartelle e file, ognuno col suo link.
+ * Serve alla maschera «Collega documento»: si naviga DENTRO al CRM e un
+ * click sul file compila il collegamento da solo, senza copiare niente.
+ */
+export type VoceArchivio = {
+  nome: string;
+  cartella: boolean;
+  link?: string;
+  modificato?: string;
+};
+
+export async function sfogliaArchivio(
+  percorso: string[],
+): Promise<EsitoSharePoint<{ voci: VoceArchivio[] }>> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  // niente scherzi nel percorso: segmenti semplici, profondità limitata
+  const pulito = percorso
+    .filter((p) => p && !p.includes("/") && !p.includes(".."))
+    .slice(0, 12);
+  const base =
+    pulito.length > 0
+      ? `root:/${pulito.map(encodeURIComponent).join("/")}:`
+      : "root";
+  const r = await chiedi<{
+    value: {
+      name: string;
+      webUrl?: string;
+      folder?: unknown;
+      lastModifiedDateTime?: string;
+    }[];
+  }>(
+    t.dati,
+    `/drives/${drive.dati}/${base}/children?$select=name,webUrl,folder,file,lastModifiedDateTime&$top=200`,
+  );
+  if (!r.ok) return r;
+  const voci: VoceArchivio[] = r.dati.value
+    .map((v) => ({
+      nome: v.name,
+      cartella: !!v.folder,
+      link: v.webUrl,
+      modificato: v.lastModifiedDateTime,
+    }))
+    .sort((a, b) =>
+      a.cartella === b.cartella
+        ? a.nome.localeCompare(b.nome)
+        : a.cartella
+          ? -1
+          : 1,
+    );
+  return { ok: true, dati: { voci } };
+}
+
+/**
  * LA MINIATURA DIETRO A UN LINK SHAREPOINT (24/08/2026, per i report dei
  * contenuti dei piani): dato l'indirizzo di un file su SharePoint, Graph lo
  * risolve con l'API «shares» e risponde con l'indirizzo (a tempo, ~1 ora)
