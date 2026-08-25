@@ -242,7 +242,9 @@ function GruppoTipologia({
   chiSeiId?: string;
   onApri: (id: string) => void;
 }) {
-  const [aperto, setAperto] = useState(true);
+  // chiusi di fabbrica (25/08/2026, richiesta utente): l'elenco si
+  // presenta compatto, il gruppo si apre col click
+  const [aperto, setAperto] = useState(false);
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <button
