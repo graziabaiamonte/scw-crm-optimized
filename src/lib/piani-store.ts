@@ -95,6 +95,10 @@ export type RigaPiano = {
    *  e da qui si collega, senza copiare niente dentro al CRM. */
   linkMedia?: string;
   nomeMedia?: string;
+  /** PIÙ IMMAGINI PER RIGA (25/08/2026, per i caroselli): l'elenco completo
+   *  del materiale. La prima resta specchiata in linkMedia/nomeMedia, così
+   *  PDF, Excel e vecchi dati continuano a funzionare senza sapere niente. */
+  media?: { link: string; nome?: string }[];
   hashtag?: string;
   tipologia?: string;
   canali?: string[];
@@ -389,4 +393,13 @@ export function pianoDiLavoro(lavoroId: string): Piano | undefined {
 /** Quante righe aspettano ancora l'ok del cliente. */
 export function righeDaApprovare(p: Piano): number {
   return p.righe.filter((r) => r.stato === "da_approvare").length;
+}
+
+/** TUTTO il materiale di una riga, vecchi dati compresi: l'elenco `media`
+ *  se c'è, altrimenti il singolo linkMedia di prima. */
+export function mediaDiRiga(
+  r: Pick<RigaPiano, "media" | "linkMedia" | "nomeMedia">,
+): { link: string; nome?: string }[] {
+  if (r.media && r.media.length > 0) return r.media.filter((m) => m.link);
+  return r.linkMedia ? [{ link: r.linkMedia, nome: r.nomeMedia }] : [];
 }

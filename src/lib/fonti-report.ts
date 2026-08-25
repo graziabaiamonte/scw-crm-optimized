@@ -31,6 +31,7 @@ import {
 } from "@/lib/lavori-store";
 import {
   usePiani,
+  mediaDiRiga,
   STATO_PIANO_LABELS,
   STATO_RIGA_LABELS,
   type Piano,
@@ -528,6 +529,7 @@ export const FONTI: FonteReport[] = [
       { id: "contenuto", nome: "Contenuto", tipo: "testo" },
       { id: "anteprima", nome: "Anteprima", tipo: "anteprima" },
       { id: "linkMedia", nome: "Link del contenuto", tipo: "link" },
+      { id: "immagini", nome: "Immagini", tipo: "numero" },
       { id: "tipologia", nome: "Tipologia", tipo: "testo" },
       { id: "canali", nome: "Canali", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
@@ -546,6 +548,7 @@ export const FONTI: FonteReport[] = [
           contenuto: r.contenuto ?? "",
           anteprima: r.linkMedia ?? "",
           linkMedia: r.linkMedia ?? "",
+          immagini: mediaDiRiga(r).length,
           tipologia: r.tipologia ?? "",
           canali: (r.canali ?? []).join(" + "),
           stato: STATO_RIGA_LABELS[r.stato],

@@ -751,6 +751,8 @@ const TABELLE: Tabella[] = [
           ["varianti", "varianti"],
           ["linkMedia", "link_media"],
           ["nomeMedia", "nome_media"],
+          // 25/08/2026: più immagini per riga (caroselli) — elenco jsonb
+          ["media", "media"],
           ["hashtag", "hashtag"],
           ["tipologia", "tipologia"],
           ["canali", "canali", []],

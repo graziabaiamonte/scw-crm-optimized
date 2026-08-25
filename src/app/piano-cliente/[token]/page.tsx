@@ -19,6 +19,8 @@ type RigaCliente = {
   contenuto?: string;
   linkMedia?: string;
   nomeMedia?: string;
+  /** tutto il materiale della riga (caroselli): un link per tavola */
+  media?: { link: string; nome?: string }[];
   hashtag?: string;
   tipologia?: string;
   canali: string[];
@@ -299,18 +301,23 @@ export default function PaginaPianoCliente() {
                   )}
                 </td>
                 <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
-                  {r.linkMedia ? (
-                    <a
-                      href={r.linkMedia}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-medium text-blue-700 underline"
-                    >
-                      {r.nomeMedia || "guarda la grafica"}
-                    </a>
-                  ) : (
-                    (r.nomeMedia ?? "—")
-                  )}
+                  {/* più immagini per riga (caroselli): un link per tavola */}
+                  {(r.media ?? []).length > 0
+                    ? (r.media ?? []).map((m, i) => (
+                        <a
+                          key={i}
+                          href={m.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block font-medium text-blue-700 underline"
+                        >
+                          {m.nome ||
+                            ((r.media ?? []).length > 1
+                              ? `grafica ${i + 1}`
+                              : "guarda la grafica")}
+                        </a>
+                      ))
+                    : (r.nomeMedia ?? "—")}
                 </td>
                 <td className="border border-slate-300 px-1.5 py-1">
                   {r.tipologia ?? "—"}

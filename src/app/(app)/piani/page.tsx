@@ -23,6 +23,7 @@ import {
   Image as ImageIcon,
   Copy,
   Link2,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -436,34 +437,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   />
                 </td>
                 <td className="px-1.5 py-1">
-                  {/* SOLO IL LINK: il materiale sta nelle cartelle SharePoint
-                      del cliente, dentro al CRM non entra nessun file */}
-                  <input
-                    value={r.linkMedia ?? ""}
-                    onChange={(e) =>
-                      set(r.id, { linkMedia: e.target.value || undefined })
-                    }
-                    placeholder="Incolla il link SharePoint"
-                    className="input px-1 py-0.5 text-[10px]"
-                  />
-                  <input
-                    value={r.nomeMedia ?? ""}
-                    onChange={(e) =>
-                      set(r.id, { nomeMedia: e.target.value || undefined })
-                    }
-                    placeholder="nome del file"
-                    className="input mt-1 px-1 py-0.5 text-[10px]"
-                  />
-                  {r.linkMedia && (
-                    <a
-                      href={r.linkMedia}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-blue-700 hover:underline"
-                    >
-                      <ExternalLink className="h-3 w-3" /> apri
-                    </a>
-                  )}
+                  {/* SOLO LINK: il materiale sta su SharePoint, dentro al CRM
+                      non entra nessun file. Dal 25/08/2026 le immagini possono
+                      essere PIÙ D'UNA (caroselli): la prima resta specchiata
+                      in linkMedia/nomeMedia per PDF, Excel e vecchi dati. */}
+                  <CellaMateriale riga={r} onCambia={(patch) => set(r.id, patch)} />
                 </td>
                 <td className="px-1.5 py-1">
                   <select
@@ -607,6 +585,88 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           className="input resize-none text-xs"
         />
       </label>
+    </div>
+  );
+}
+
+// ── LA CELLA «MATERIALE»: più immagini per riga (25/08/2026) ────────────
+// Per i caroselli: un elenco di link (con nome), «+ immagine» per
+// aggiungerne. La PRIMA si specchia in linkMedia/nomeMedia, così PDF,
+// Excel, modulo cliente e report continuano a funzionare come prima.
+function CellaMateriale({
+  riga,
+  onCambia,
+}: {
+  riga: RigaPiano;
+  onCambia: (patch: Partial<RigaPiano>) => void;
+}) {
+  // qui NON si filtrano i link vuoti: una riga appena aggiunta è vuota
+  // finché non ci si incolla il link
+  const lista =
+    riga.media ??
+    (riga.linkMedia
+      ? [{ link: riga.linkMedia, nome: riga.nomeMedia }]
+      : []);
+  const scrivi = (nuova: { link: string; nome?: string }[]) => {
+    const prima = nuova.find((m) => m.link);
+    onCambia({
+      media: nuova.length > 0 ? nuova : undefined,
+      linkMedia: prima?.link || undefined,
+      nomeMedia: prima?.nome || undefined,
+    });
+  };
+  const aggiorna = (i: number, patch: { link?: string; nome?: string }) =>
+    scrivi(lista.map((m, j) => (j === i ? { ...m, ...patch } : m)));
+
+  return (
+    <div className="space-y-1">
+      {lista.map((m, i) => (
+        <div key={i} className="rounded border border-slate-100 p-0.5">
+          <div className="flex items-center gap-0.5">
+            <input
+              value={m.link}
+              onChange={(e) => aggiorna(i, { link: e.target.value })}
+              placeholder="Incolla il link SharePoint"
+              className="input min-w-0 flex-1 px-1 py-0.5 text-[10px]"
+            />
+            <button
+              type="button"
+              onClick={() => scrivi(lista.filter((_, j) => j !== i))}
+              aria-label="Togli l'immagine"
+              title="Togli l'immagine"
+              className="shrink-0 rounded p-0.5 text-slate-300 hover:bg-red-50 hover:text-red-600"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <div className="mt-0.5 flex items-center gap-1">
+            <input
+              value={m.nome ?? ""}
+              onChange={(e) => aggiorna(i, { nome: e.target.value || undefined })}
+              placeholder="nome del file"
+              className="input min-w-0 flex-1 px-1 py-0.5 text-[10px]"
+            />
+            {m.link && (
+              <a
+                href={m.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
+              >
+                <ExternalLink className="h-3 w-3" /> apri
+              </a>
+            )}
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => scrivi([...lista, { link: "" }])}
+        title="Aggiungi un'immagine (es. le tavole di un carosello)"
+        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
+      >
+        <Plus className="h-3 w-3" /> immagine
+      </button>
     </div>
   );
 }

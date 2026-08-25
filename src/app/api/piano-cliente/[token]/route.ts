@@ -25,6 +25,7 @@ type RigaDb = {
   contenuto: string | null;
   link_media: string | null;
   nome_media: string | null;
+  media: { link: string; nome?: string }[] | null;
   hashtag: string | null;
   tipologia: string | null;
   canali: string[] | null;
@@ -75,7 +76,7 @@ export async function GET(
   const { data: righe } = await db
     .from("piano_righe")
     .select(
-      "id, ordine, data, argomento, contenuto, link_media, nome_media, hashtag, tipologia, canali, stato, approvata_dal_cliente, note_cliente",
+      "id, ordine, data, argomento, contenuto, link_media, nome_media, media, hashtag, tipologia, canali, stato, approvata_dal_cliente, note_cliente",
     )
     .eq("piano_id", piano.id)
     .order("ordine", { ascending: true });
@@ -99,6 +100,13 @@ export async function GET(
         contenuto: r.contenuto ?? undefined,
         linkMedia: r.link_media ?? undefined,
         nomeMedia: r.nome_media ?? undefined,
+        // tutto il materiale (caroselli): l'elenco se c'è, sennò il singolo
+        media:
+          r.media && r.media.length > 0
+            ? r.media.filter((m) => m.link)
+            : r.link_media
+              ? [{ link: r.link_media, nome: r.nome_media ?? undefined }]
+              : [],
         hashtag: r.hashtag ?? undefined,
         tipologia: r.tipologia ?? undefined,
         canali: r.canali ?? [],
