@@ -439,9 +439,14 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 <td className="px-1.5 py-1">
                   {/* SOLO LINK: il materiale sta su SharePoint, dentro al CRM
                       non entra nessun file. Dal 25/08/2026 le immagini possono
-                      essere PIÙ D'UNA (caroselli): la prima resta specchiata
-                      in linkMedia/nomeMedia per PDF, Excel e vecchi dati. */}
-                  <CellaMateriale riga={r} onCambia={(patch) => set(r.id, patch)} />
+                      essere PIÙ D'UNA (caroselli) e si vedono IN ANTEPRIMA
+                      QUI nella riga; «scegli» apre la cartella del cliente.
+                      La prima resta specchiata in linkMedia/nomeMedia. */}
+                  <CellaMateriale
+                    riga={r}
+                    cliente={p.clienteNome}
+                    onCambia={(patch) => set(r.id, patch)}
+                  />
                 </td>
                 <td className="px-1.5 py-1">
                   <select
@@ -565,9 +570,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         ))}
       </datalist>
 
-      {/* I CONTENUTI GRAFICI DEFINITIVI, letti dalla cartella SharePoint
-          del cliente: anteprime pronte, i file restano nell'archivio */}
-      <ContenutiGrafici cliente={p.clienteNome} />
+      {/* Le anteprime dei contenuti stanno DENTRO le righe (25/08/2026, su
+          richiesta dell'utente): la galleria della cartella SharePoint si
+          apre come SELETTORE dal pulsante «scegli» di ogni riga. */}
 
       {/* Nota generale del cliente */}
       <label className="block">
@@ -589,24 +594,29 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   );
 }
 
-// ── LA CELLA «MATERIALE»: più immagini per riga (25/08/2026) ────────────
-// Per i caroselli: un elenco di link (con nome), «+ immagine» per
-// aggiungerne. La PRIMA si specchia in linkMedia/nomeMedia, così PDF,
-// Excel, modulo cliente e report continuano a funzionare come prima.
+// ── LA CELLA «MATERIALE»: le anteprime DENTRO la riga (25/08/2026) ──────
+// Ogni riga mostra le miniature delle sue immagini (una o più: caroselli).
+// «scegli» apre la cartella SharePoint del cliente come SELETTORE: un
+// click sull'immagine e si aggancia alla riga. «link» aggiunge una voce
+// a mano (per file fuori dalla cartella). La PRIMA immagine si specchia
+// in linkMedia/nomeMedia, così PDF, Excel e report funzionano come prima.
 function CellaMateriale({
   riga,
+  cliente,
   onCambia,
 }: {
   riga: RigaPiano;
+  cliente: string;
   onCambia: (patch: Partial<RigaPiano>) => void;
 }) {
-  // qui NON si filtrano i link vuoti: una riga appena aggiunta è vuota
-  // finché non ci si incolla il link
+  // qui NON si filtrano i link vuoti: la voce a mano è vuota finché non
+  // ci si incolla il link
   const lista =
     riga.media ??
     (riga.linkMedia
       ? [{ link: riga.linkMedia, nome: riga.nomeMedia }]
       : []);
+  const [scegli, setScegli] = useState(false);
   const scrivi = (nuova: { link: string; nome?: string }[]) => {
     const prima = nuova.find((m) => m.link);
     onCambia({
@@ -620,61 +630,136 @@ function CellaMateriale({
 
   return (
     <div className="space-y-1">
-      {lista.map((m, i) => (
-        <div key={i} className="rounded border border-slate-100 p-0.5">
-          <div className="flex items-center gap-0.5">
-            <input
-              value={m.link}
-              onChange={(e) => aggiorna(i, { link: e.target.value })}
-              placeholder="Incolla il link SharePoint"
-              className="input min-w-0 flex-1 px-1 py-0.5 text-[10px]"
+      {lista.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {lista.map((m, i) => (
+            <MiniMateriale
+              key={i}
+              m={m}
+              onAggiorna={(patch) => aggiorna(i, patch)}
+              onTogli={() => scrivi(lista.filter((_, j) => j !== i))}
             />
-            <button
-              type="button"
-              onClick={() => scrivi(lista.filter((_, j) => j !== i))}
-              aria-label="Togli l'immagine"
-              title="Togli l'immagine"
-              className="shrink-0 rounded p-0.5 text-slate-300 hover:bg-red-50 hover:text-red-600"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-          <div className="mt-0.5 flex items-center gap-1">
-            <input
-              value={m.nome ?? ""}
-              onChange={(e) => aggiorna(i, { nome: e.target.value || undefined })}
-              placeholder="nome del file"
-              className="input min-w-0 flex-1 px-1 py-0.5 text-[10px]"
-            />
-            {m.link && (
-              <a
-                href={m.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
-              >
-                <ExternalLink className="h-3 w-3" /> apri
-              </a>
-            )}
-          </div>
+          ))}
         </div>
-      ))}
-      <button
-        type="button"
-        onClick={() => scrivi([...lista, { link: "" }])}
-        title="Aggiungi un'immagine (es. le tavole di un carosello)"
-        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
-      >
-        <Plus className="h-3 w-3" /> immagine
-      </button>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setScegli(true)}
+          title="Scegli le immagini dalla cartella SharePoint del cliente"
+          className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
+        >
+          <ImageIcon className="h-3 w-3" /> scegli
+        </button>
+        <button
+          type="button"
+          onClick={() => scrivi([...lista, { link: "" }])}
+          title="Aggiungi un link a mano (file fuori dalla cartella)"
+          className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 hover:underline"
+        >
+          <Plus className="h-3 w-3" /> link
+        </button>
+      </div>
+      {scegli && (
+        <ScegliMateriale
+          cliente={cliente}
+          scelte={lista.filter((m) => m.link).length}
+          onAggiungi={(m) => scrivi([...lista, m])}
+          onChiudi={() => setScegli(false)}
+        />
+      )}
     </div>
   );
 }
 
-// ── I CONTENUTI GRAFICI DAL FASCICOLO SHAREPOINT ────────────────────────
+/** Una singola immagine della riga: miniatura (o input a mano) + X. */
+function MiniMateriale({
+  m,
+  onAggiorna,
+  onTogli,
+}: {
+  m: { link: string; nome?: string };
+  onAggiorna: (patch: { link?: string; nome?: string }) => void;
+  onTogli: () => void;
+}) {
+  const [rotta, setRotta] = useState(false);
+  // voce a mano ancora vuota: gli input di link e nome
+  if (!m.link) {
+    return (
+      <div className="w-full rounded border border-slate-100 p-0.5">
+        <div className="flex items-center gap-0.5">
+          <input
+            value={m.link}
+            onChange={(e) => onAggiorna({ link: e.target.value })}
+            placeholder="Incolla il link SharePoint"
+            className="input min-w-0 flex-1 px-1 py-0.5 text-[10px]"
+          />
+          <button
+            type="button"
+            onClick={onTogli}
+            aria-label="Togli"
+            className="shrink-0 rounded p-0.5 text-slate-300 hover:bg-red-50 hover:text-red-600"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+        <input
+          value={m.nome ?? ""}
+          onChange={(e) => onAggiorna({ nome: e.target.value || undefined })}
+          placeholder="nome del file"
+          className="input mt-0.5 min-w-0 w-full px-1 py-0.5 text-[10px]"
+        />
+      </div>
+    );
+  }
+  return (
+    <span className="relative inline-block pr-1 pt-1">
+      {rotta ? (
+        <a
+          href={m.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={m.nome || m.link}
+          className="inline-flex max-w-[7rem] items-center gap-0.5 truncate rounded border border-slate-200 px-1 py-0.5 text-[9px] font-medium text-blue-700 hover:underline"
+        >
+          <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+          {m.nome || "apri"}
+        </a>
+      ) : (
+        <a
+          href={m.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={m.nome || m.link}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element -- miniatura SharePoint a tempo */}
+          <img
+            src={`/api/archivio/miniatura?link=${encodeURIComponent(m.link)}`}
+            alt={m.nome ?? "materiale"}
+            loading="lazy"
+            onError={() => setRotta(true)}
+            className="h-11 w-11 rounded border border-slate-200 bg-slate-50 object-cover"
+          />
+        </a>
+      )}
+      <button
+        type="button"
+        onClick={onTogli}
+        aria-label="Togli l'immagine"
+        title="Togli l'immagine"
+        className="absolute right-0 top-0 grid h-3.5 w-3.5 place-items-center rounded-full bg-red-600 text-white shadow"
+      >
+        <X className="h-2.5 w-2.5" />
+      </button>
+    </span>
+  );
+}
+
+// ── IL SELETTORE DEI CONTENUTI GRAFICI (25/08/2026) ─────────────────────
 // La cartella concordata: {cliente}/Condivisa/Piani Mensili/Contenuti
-// grafici definitivi piani (c'è nel modello «A) Standard Cliente»). Le
-// miniature le fa Microsoft; «copia link» riempie la colonna Materiale.
+// grafici definitivi piani (c'è nel modello «A) Standard Cliente»). Si
+// apre dal pulsante «scegli» della riga: un click su un'immagine e si
+// aggancia alla riga (le miniature le fa Microsoft).
 type Contenuto = {
   nome: string;
   gruppo?: string;
@@ -682,12 +767,23 @@ type Contenuto = {
   link?: string;
 };
 
-function ContenutiGrafici({ cliente }: { cliente: string }) {
+function ScegliMateriale({
+  cliente,
+  scelte,
+  onAggiungi,
+  onChiudi,
+}: {
+  cliente: string;
+  /** quante immagini ha già la riga (per il contatore in fondo) */
+  scelte: number;
+  onAggiungi: (m: { link: string; nome?: string }) => void;
+  onChiudi: () => void;
+}) {
   const [stato, setStato] = useState<"carico" | "ok" | "manca">("carico");
   const [errore, setErrore] = useState("");
   const [cartellaUrl, setCartellaUrl] = useState<string | undefined>();
   const [contenuti, setContenuti] = useState<Contenuto[]>([]);
-  const [copiato, setCopiato] = useState<string | null>(null);
+  const [aggiunte, setAggiunte] = useState(0);
 
   useEffect(() => {
     let vivo = true;
@@ -721,12 +817,10 @@ function ContenutiGrafici({ cliente }: { cliente: string }) {
     };
   }, [cliente]);
 
-  const copia = (c: Contenuto) => {
+  const scegli = (c: Contenuto) => {
     if (!c.link) return;
-    void navigator.clipboard?.writeText(c.link).then(() => {
-      setCopiato(c.nome);
-      window.setTimeout(() => setCopiato(null), 2000);
-    });
+    onAggiungi({ link: c.link, nome: c.nome });
+    setAggiunte((n) => n + 1);
   };
 
   // raggruppati per sottocartella (radice per prima)
@@ -737,13 +831,19 @@ function ContenutiGrafici({ cliente }: { cliente: string }) {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3">
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-3"
+      onClick={onChiudi}
+    >
+      <div
+        className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-          <ImageIcon className="h-4 w-4 text-slate-400" /> Contenuti grafici
-          definitivi
+          <ImageIcon className="h-4 w-4 text-slate-400" /> Scegli il materiale
           <span className="font-normal text-slate-400">
-            — dalla cartella SharePoint del cliente
+            — dalla cartella SharePoint di {cliente}
           </span>
         </p>
         {cartellaUrl && (
@@ -756,7 +856,19 @@ function ContenutiGrafici({ cliente }: { cliente: string }) {
             <ExternalLink className="h-3 w-3" /> apri la cartella
           </a>
         )}
+        <button
+          type="button"
+          onClick={onChiudi}
+          aria-label="Chiudi"
+          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+        >
+          <X className="h-4 w-4" />
+        </button>
       </div>
+      <p className="mb-2 text-[11px] text-slate-400">
+        Un click su un&apos;immagine e si aggancia alla riga: per un carosello
+        cliccane più d&apos;una, poi «Fatto».
+      </p>
 
       {stato === "carico" && (
         <p className="py-2 text-xs text-slate-400">Leggo l&apos;archivio…</p>
@@ -783,52 +895,53 @@ function ContenutiGrafici({ cliente }: { cliente: string }) {
             )}
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
               {voci.map((c) => (
-                <div
+                <button
                   key={(c.gruppo ?? "") + c.nome}
-                  className="group overflow-hidden rounded-lg border border-slate-200"
+                  type="button"
+                  onClick={() => scegli(c)}
+                  disabled={!c.link}
+                  title={`Aggiungi «${c.nome}» alla riga`}
+                  className="group overflow-hidden rounded-lg border border-slate-200 text-left hover:border-blue-400 hover:shadow disabled:opacity-50"
                 >
-                  <a
-                    href={c.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={c.nome}
-                    className="block"
-                  >
-                    {c.miniatura ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- miniatura Microsoft a tempo, niente ottimizzatore
-                      <img
-                        src={c.miniatura}
-                        alt={c.nome}
-                        className="aspect-square w-full bg-slate-50 object-cover"
-                      />
-                    ) : (
-                      <span className="grid aspect-square w-full place-items-center bg-slate-50 px-1 text-center text-[9px] leading-tight text-slate-400">
-                        {c.nome}
-                      </span>
-                    )}
-                  </a>
-                  <div className="flex items-center gap-1 px-1 py-0.5">
-                    <span className="min-w-0 flex-1 truncate text-[9px] text-slate-500">
+                  {c.miniatura ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- miniatura Microsoft a tempo, niente ottimizzatore
+                    <img
+                      src={c.miniatura}
+                      alt={c.nome}
+                      className="aspect-square w-full bg-slate-50 object-cover"
+                    />
+                  ) : (
+                    <span className="grid aspect-square w-full place-items-center bg-slate-50 px-1 text-center text-[9px] leading-tight text-slate-400">
                       {c.nome}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => copia(c)}
-                      title="Copia il link (per la colonna Materiale)"
-                      className="rounded p-0.5 text-slate-300 hover:bg-slate-100 hover:text-slate-600"
-                    >
-                      {copiato === c.nome ? (
-                        <Check className="h-3 w-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="h-3 w-3" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                  )}
+                  <span className="block truncate px-1 py-0.5 text-[9px] text-slate-500">
+                    {c.nome}
+                  </span>
+                </button>
               ))}
             </div>
           </div>
         ))}
+
+      {/* piede: quante ne ha la riga, e chiusura */}
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+        <span className="text-[11px] text-slate-500">
+          {aggiunte > 0
+            ? `${aggiunte} aggiunte ora · la riga ha ${scelte + aggiunte} immagini`
+            : scelte > 0
+              ? `La riga ha già ${scelte} immagini`
+              : "La riga non ha ancora immagini"}
+        </span>
+        <button
+          type="button"
+          onClick={onChiudi}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        >
+          <Check className="h-3.5 w-3.5" /> Fatto
+        </button>
+      </div>
+      </div>
     </div>
   );
 }
