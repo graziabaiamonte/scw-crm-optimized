@@ -9,6 +9,7 @@
 // scelti aggregati (somma per numeri/euro/tempo, media per le percentuali,
 // elenco per i testi) — richiesta dell'utente del 20/08/2026.
 import { useState } from "react";
+import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   formattaValore,
@@ -17,6 +18,50 @@ import {
   type RisultatoReport,
 } from "@/lib/fonti-report";
 import type { TipoGrafico } from "@/lib/report-store";
+
+// ── LE CELLE SPECIALI (24/08/2026, contenuti dei piani) ─────────────────
+// "link" = indirizzo cliccabile; "anteprima" = miniatura dell'immagine
+// dietro al link (la fa SharePoint via /api/archivio/miniatura). Se la
+// miniatura non c'è (file senza anteprima, link esterno), resta il link.
+function CellaLink({ url }: { url: string }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={url}
+      className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+    >
+      <ExternalLink className="h-3 w-3" /> apri
+    </a>
+  );
+}
+
+function CellaAnteprima({ url }: { url: string }) {
+  const [rotta, setRotta] = useState(false);
+  if (rotta) return <CellaLink url={url} />;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" title={url}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- miniatura SharePoint a tempo, niente ottimizzatore */}
+      <img
+        src={`/api/archivio/miniatura?link=${encodeURIComponent(url)}`}
+        alt="anteprima"
+        loading="lazy"
+        onError={() => setRotta(true)}
+        className="h-10 w-10 rounded border border-slate-200 bg-slate-50 object-cover"
+      />
+    </a>
+  );
+}
+
+/** La cella della tabella/lista: i tipi speciali, poi il testo normale. */
+function ValoreCella({ v, tipo }: { v: unknown; tipo: string }) {
+  const s = String(v ?? "");
+  if ((tipo === "link" || tipo === "anteprima") && !s) return <>—</>;
+  if (tipo === "link") return <CellaLink url={s} />;
+  if (tipo === "anteprima") return <CellaAnteprima url={s} />;
+  return <>{formattaValore(v, tipo as Parameters<typeof formattaValore>[1])}</>;
+}
 
 const MAX_FETTE = 12; // oltre, le fette piccole si sommano in «Altre»
 const MAX_FETTE_TORTA = 8; // una torta con troppe fette non si legge
@@ -411,7 +456,7 @@ export function TabellaReport({
                   )}
                   title={String(r[c.id] ?? "")}
                 >
-                  {formattaValore(r[c.id], c.tipo)}
+                  <ValoreCella v={r[c.id]} tipo={c.tipo} />
                 </td>
               ))}
             </tr>

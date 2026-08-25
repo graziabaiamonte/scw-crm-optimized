@@ -70,7 +70,11 @@ export type TipoCampo =
   | "percento"
   | "data"
   | "mese"
-  | "durata";
+  | "durata"
+  // 24/08/2026 (contenuti dei piani): "link" = indirizzo cliccabile,
+  // "anteprima" = miniatura dell'immagine dietro al link (via SharePoint)
+  | "link"
+  | "anteprima";
 
 /** I tipi che si sommano (colonne dei totali, somme nei raggruppamenti). */
 export const sommabile = (t: TipoCampo) =>
@@ -515,6 +519,8 @@ export const FONTI: FonteReport[] = [
       { id: "giorno", nome: "Giorno", tipo: "data" },
       { id: "argomento", nome: "Argomento", tipo: "testo" },
       { id: "contenuto", nome: "Contenuto", tipo: "testo" },
+      { id: "anteprima", nome: "Anteprima", tipo: "anteprima" },
+      { id: "linkMedia", nome: "Link del contenuto", tipo: "link" },
       { id: "tipologia", nome: "Tipologia", tipo: "testo" },
       { id: "canali", nome: "Canali", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
@@ -531,6 +537,8 @@ export const FONTI: FonteReport[] = [
           giorno: r.data ?? "",
           argomento: r.argomento ?? "",
           contenuto: r.contenuto ?? "",
+          anteprima: r.linkMedia ?? "",
+          linkMedia: r.linkMedia ?? "",
           tipologia: r.tipologia ?? "",
           canali: (r.canali ?? []).join(" + "),
           stato: STATO_RIGA_LABELS[r.stato],

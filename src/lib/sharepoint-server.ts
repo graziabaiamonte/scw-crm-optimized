@@ -538,33 +538,68 @@ export async function contenutiPianoCliente(
 
   const SELECT =
     "$select=name,webUrl,lastModifiedDateTime,folder,file&$expand=thumbnails($select=large)&$top=200";
-  const figli = await chiedi<{ value: VoceContenuto[] }>(
-    t.dati,
-    `/drives/${drive.dati}/root:/${base}:/children?${SELECT}`,
-  );
-  if (!figli.ok) return figli;
 
+  // Si scende nelle sottocartelle FINO A 4 LIVELLI (25/08/2026: i clienti
+  // organizzano in profondità — «social 2026 → agosto → griglie…") e ci si
+  // ferma a 300 file: il riquadro deve restare leggero.
   const contenuti: ContenutoPiano[] = [];
-  const traduci = (v: VoceContenuto, gruppo?: string) =>
-    contenuti.push({
-      nome: v.name,
-      gruppo,
-      miniatura: v.thumbnails?.[0]?.large?.url,
-      link: v.webUrl,
-      modificato: v.lastModifiedDateTime,
-    });
-  for (const v of figli.dati.value) if (!v.folder) traduci(v);
-  // un livello di sottocartelle (es. una cartella per ogni mese)
-  for (const v of figli.dati.value.filter((x) => x.folder)) {
-    const dentro = await chiedi<{ value: VoceContenuto[] }>(
+  const raccogli = async (sotto: string[], livello: number): Promise<void> => {
+    if (livello > 4 || contenuti.length >= 300) return;
+    const dove = [base, ...sotto.map(encodeURIComponent)].join("/");
+    const r = await chiedi<{ value: VoceContenuto[] }>(
       t.dati,
-      `/drives/${drive.dati}/root:/${base}/${encodeURIComponent(v.name)}:/children?${SELECT}`,
+      `/drives/${drive.dati}/root:/${dove}:/children?${SELECT}`,
     );
-    if (dentro.ok)
-      for (const f of dentro.dati.value) if (!f.folder) traduci(f, v.name);
-  }
+    if (!r.ok) return;
+    for (const v of r.dati.value) {
+      if (v.folder || contenuti.length >= 300) continue;
+      contenuti.push({
+        nome: v.name,
+        gruppo: sotto.length > 0 ? sotto.join(" / ") : undefined,
+        miniatura: v.thumbnails?.[0]?.large?.url,
+        link: v.webUrl,
+        modificato: v.lastModifiedDateTime,
+      });
+    }
+    for (const v of r.dati.value.filter((x) => x.folder)) {
+      await raccogli([...sotto, v.name], livello + 1);
+    }
+  };
+  await raccogli([], 1);
 
   return { ok: true, dati: { cartellaUrl: c.dati.webUrl, contenuti } };
+}
+
+/**
+ * LA MINIATURA DIETRO A UN LINK SHAREPOINT (24/08/2026, per i report dei
+ * contenuti dei piani): dato l'indirizzo di un file su SharePoint, Graph lo
+ * risolve con l'API «shares» e risponde con l'indirizzo (a tempo, ~1 ora)
+ * della miniatura pronta. Sola lettura, funziona per i file che l'app
+ * «archivio» può vedere.
+ */
+export async function miniaturaDaLink(
+  link: string,
+): Promise<EsitoSharePoint<{ url: string }>> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  // la codifica «u!» dell'API shares: base64 senza padding, con -_ al
+  // posto di +/
+  const codificato =
+    "u!" +
+    Buffer.from(link, "utf8")
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+  const r = await chiedi<{
+    value: { large?: { url?: string }; medium?: { url?: string } }[];
+  }>(t.dati, `/shares/${codificato}/driveItem/thumbnails?$select=large,medium`);
+  if (!r.ok) return r;
+  const url = r.dati.value?.[0]?.large?.url ?? r.dati.value?.[0]?.medium?.url;
+  if (!url) {
+    return { ok: false, errore: "Questo file non ha una miniatura." };
+  }
+  return { ok: true, dati: { url } };
 }
 
 /** I file (e le cartelle) della raccolta Documenti del sito dei contratti. */

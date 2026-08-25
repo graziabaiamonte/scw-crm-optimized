@@ -116,6 +116,8 @@ export const MODELLI_REPORT: ModelloReport[] = [
       "giorno",
       "argomento",
       "contenuto",
+      "anteprima",
+      "linkMedia",
       "tipologia",
       "canali",
       "stato",
