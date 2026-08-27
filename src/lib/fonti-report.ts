@@ -390,6 +390,8 @@ export const FONTI: FonteReport[] = [
       { id: "minuti", nome: "Tempo", tipo: "durata" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "quando", nome: "Fatto il", tipo: "data" },
+      // 27/08/2026: il perché degli step nati duplicando (doppio lavoro)
+      { id: "motivo", nome: "Motivo", tipo: "testo" },
     ],
     righe: (d) =>
       stepFatti(d).map(({ lavoro: l, step: s }) => ({
@@ -401,6 +403,7 @@ export const FONTI: FonteReport[] = [
         minuti: durataStep(s),
         mese: mese(s.fattoAt ?? s.quando),
         quando: s.fattoAt ?? s.quando ?? "",
+        motivo: s.motivo ?? "",
       })),
   },
 

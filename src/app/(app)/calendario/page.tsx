@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Check,
   CalendarDays,
+  Copy,
   Wrench,
   Flag,
   Phone,
@@ -31,6 +32,7 @@ import {
   removeLavoro,
   updateLavoro,
   aggiornaStep,
+  duplicaStep,
   togliDalCalendario,
   stepDi,
   stepProgrammati,
@@ -232,6 +234,9 @@ export default function CalendarioPage() {
 
   // Evento aperto nella scheda (popup stile Outlook).
   const [schedaId, setSchedaId] = useState<string | null>(null);
+  // DUPLICA DI UNO STEP (27/08/2026): il tasto destro su un blocco-step
+  // apre la finestrella per copiarlo su un altro giorno/orario col motivo.
+  const [duplicaEv, setDuplicaEv] = useState<EventoCal | null>(null);
 
   // Chi può MODIFICARE una task (non solo lo stato): capo tutte; direttore le
   // operative; venditore quelle destinate ai venditori; operativo nessuna.
@@ -856,6 +861,7 @@ export default function CalendarioPage() {
               eventiDi={delGiorno}
               onNuovo={apriNuovo}
               onApri={(e) => setSchedaId(e.id)}
+              onDuplica={(e) => setDuplicaEv(e)}
             />
           )}
         </div>
@@ -882,6 +888,39 @@ export default function CalendarioPage() {
           <SchedaEvento e={ev} onClose={() => setSchedaId(null)} />
         ) : null;
       })()}
+
+      {/* La finestrella del DUPLICA (tasto destro su uno step) */}
+      {duplicaEv?.step && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
+          onClick={() => setDuplicaEv(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-2xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <h3 className="min-w-0 text-sm font-semibold text-slate-900">
+                <Copy className="mr-1 inline h-4 w-4 text-slate-400" />
+                {duplicaEv.step.step.testo}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDuplicaEv(null)}
+                aria-label="Chiudi"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <DuplicaStepForm
+              lavoro={duplicaEv.step.lavoro}
+              step={duplicaEv.step.step}
+              onFatto={() => setDuplicaEv(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1188,6 +1227,7 @@ function GrigliaOraria({
   eventiDi,
   onNuovo,
   onApri,
+  onDuplica,
 }: {
   giorni: Date[];
   eventiDi: (d: Date) => EventoCal[];
@@ -1197,6 +1237,8 @@ function GrigliaOraria({
     ora?: string,
   ) => void;
   onApri: (e: EventoCal) => void;
+  /** tasto destro su uno step: apre la finestrella del duplica */
+  onDuplica: (e: EventoCal) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [adesso, setAdesso] = useState(() => new Date());
@@ -1246,6 +1288,8 @@ function GrigliaOraria({
     e: EventoCal,
     modo: "sposta" | "durata" | "banda",
   ) => {
+    // si trascina solo col tasto principale: il destro apre il Duplica
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
     if (modo !== "durata" && !e.sposta) return;
     if (modo === "durata" && !e.ridimensiona) return;
     ev.stopPropagation();
@@ -1535,6 +1579,15 @@ function GrigliaOraria({
                           onPointerUp={() => concludi(e)}
                           onPointerCancel={() => setTrascina(null)}
                           onClick={(ev) => ev.stopPropagation()}
+                          // tasto destro stile Outlook: duplica lo step su
+                          // un altro giorno/orario (doppio lavoro)
+                          onContextMenu={(ev) => {
+                            if (!e.step) return;
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            setTrascina(null);
+                            onDuplica(e);
+                          }}
                           onKeyDown={(k) => {
                             if (k.key === "Enter") {
                               k.stopPropagation();
@@ -2379,6 +2432,9 @@ function PannelloStep({
   const [durata, setDurata] = useState(durataStep(s));
   const [errore, setErrore] = useState("");
   const [salvato, setSalvato] = useState(false);
+  // la copia su un altro giorno/orario (doppio lavoro), col suo motivo
+  const [duplica, setDuplica] = useState(false);
+  const [esitoDuplica, setEsitoDuplica] = useState("");
   const stato = statoStep(s);
 
   const salva = (concludi?: boolean) => {
@@ -2444,6 +2500,13 @@ function PannelloStep({
           <> · consegna {new Date(lavoro.scadenza).toLocaleDateString("it-IT")}</>
         )}
       </p>
+      {/* se lo step è nato duplicandone un altro, il perché resta qui */}
+      {s.motivo && (
+        <p className="rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+          <Copy className="mr-1 inline h-3 w-3" /> Nato da una duplica —
+          motivo: {s.motivo}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-1.5">
         <input
@@ -2498,6 +2561,23 @@ function PannelloStep({
             Fatto
           </button>
         )}
+        {/* Copia dello step su un altro giorno/orario (doppio lavoro) */}
+        <button
+          type="button"
+          onClick={() => {
+            setDuplica((v) => !v);
+            setEsitoDuplica("");
+          }}
+          title="Duplica lo step su un altro giorno/orario (anche col tasto destro sul calendario)"
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium",
+            duplica
+              ? "border-slate-900 bg-slate-900 text-white"
+              : "border-slate-200 text-slate-600 hover:bg-slate-50",
+          )}
+        >
+          <Copy className="h-3 w-3" /> Duplica
+        </button>
         {/* Via dal calendario: lo step torna nella sveglia come da fare */}
         <button
           type="button"
@@ -2509,11 +2589,127 @@ function PannelloStep({
         </button>
       </div>
 
+      {duplica && (
+        <DuplicaStepForm
+          lavoro={lavoro}
+          step={s}
+          onFatto={(esito) => {
+            setDuplica(false);
+            setEsitoDuplica(esito);
+          }}
+        />
+      )}
+
       {errore ? (
         <p className="text-[11px] font-medium text-red-700">{errore}</p>
       ) : salvato ? (
         <p className="text-[11px] font-medium text-emerald-700">Salvato.</p>
+      ) : esitoDuplica ? (
+        <p className="text-[11px] font-medium text-emerald-700">
+          {esitoDuplica}
+        </p>
       ) : null}
+    </div>
+  );
+}
+
+// ── Duplica di uno step (27/08/2026, stile Outlook) ─────────────────────
+// La copia nasce NELLO STESSO progetto dell'originale (cliente, servizio e
+// tutto viaggiano con lei), su giorno/orario scelti, con la MOTIVAZIONE che
+// resta registrata: si legge nella scheda e nel report «Step fatti».
+// Parte «da fare»: la spunta chi la lavora, così i conteggi ore registrano
+// chi e quanto, come per ogni altro step.
+function DuplicaStepForm({
+  lavoro,
+  step: s,
+  onFatto,
+}: {
+  lavoro: Lavoro;
+  step: StepProgetto;
+  onFatto: (esito: string) => void;
+}) {
+  const [quando, setQuando] = useState(
+    s.quando ? perInputLocale(new Date(s.quando)) : "",
+  );
+  const [durata, setDurata] = useState(durataStep(s));
+  const [motivo, setMotivo] = useState("");
+  const [errore, setErrore] = useState("");
+
+  const invia = () => {
+    if (!quando) {
+      setErrore("Scegli giorno e orario della copia.");
+      return;
+    }
+    duplicaStep(lavoro.id, s.id, {
+      quando: new Date(quando).toISOString(),
+      minuti: durata,
+      motivo,
+    });
+    onFatto(
+      `Step duplicato: «${s.testo}» anche ${new Date(quando).toLocaleString(
+        "it-IT",
+        {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+        },
+      )}.`,
+    );
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+      <p className="text-xs font-semibold text-slate-800">
+        Duplica: stessa attività, altro giorno/orario
+      </p>
+      <p className="text-[11px] text-slate-500">
+        La copia nasce nello stesso progetto — {titoloProgetto(lavoro)} —
+        parte «da fare» e, una volta spuntata, conta nei report ore come
+        ogni altro step.
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <input
+          type="datetime-local"
+          value={quando}
+          onChange={(ev) => {
+            setQuando(ev.target.value);
+            setErrore("");
+          }}
+          aria-label="Giorno e orario della copia"
+          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+        />
+        <select
+          value={durata}
+          onChange={(ev) => setDurata(Number(ev.target.value))}
+          aria-label="Tempo di realizzo della copia"
+          className="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs"
+        >
+          {DURATE_STEP.map((m) => (
+            <option key={m} value={m}>
+              {oreMinuti(m)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <textarea
+        value={motivo}
+        onChange={(ev) => setMotivo(ev.target.value)}
+        rows={2}
+        placeholder="Perché lo duplichi? (es. doppio lavoro: il cliente ha chiesto una seconda versione) — resta registrato"
+        className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+      />
+      {errore && (
+        <p className="text-[11px] font-medium text-red-700">{errore}</p>
+      )}
+      <button
+        type="button"
+        onClick={invia}
+        className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+      >
+        <Copy className="h-3 w-3" /> Duplica lo step
+      </button>
     </div>
   );
 }

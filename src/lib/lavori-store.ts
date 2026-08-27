@@ -90,6 +90,10 @@ export type StepProgetto = {
    *  report ("chi ha fatto cosa e in quanto tempo") leggono questo. */
   fattoDaId?: string;
   fattoDaNome?: string;
+  /** Se lo step è NATO DUPLICANDONE un altro (doppio lavoro sulla stessa
+   *  attività), qui resta scritto il perché — si legge nella scheda e nel
+   *  report «Step fatti». Colonna `motivo` (blocco 21). */
+  motivo?: string;
 };
 
 export type SezioneProgetto = {
@@ -900,6 +904,56 @@ export function setStatoLavoro(id: string, stato: StatoLavoro) {
 
 export function removeLavoro(id: string) {
   write(read().filter((l) => l.id !== id));
+}
+
+/**
+ * DUPLICA UNO STEP CALENDARIZZATO (27/08/2026, stile Outlook): quando la
+ * stessa attività ha richiesto un secondo lavoro, la copia nasce NELLO
+ * STESSO progetto e nella stessa sezione, subito dopo l'originale — così
+ * si porta dietro cliente, servizio e tutto, e appena spuntata «fatto»
+ * entra nei report ore come qualsiasi step. La copia parte DA FARE (la
+ * spunta chi la lavora) e il perché resta scritto nel campo `motivo`.
+ * Il `rigaPianoId` NON si copia: la riga del piano l'ha già timbrata
+ * l'originale, un secondo timbro non avrebbe senso.
+ */
+export function duplicaStep(
+  lavoroId: string,
+  stepId: string,
+  dati: { quando: string; minuti?: number; motivo?: string },
+): boolean {
+  const lavoro = read().find((l) => l.id === lavoroId);
+  const sezione = lavoro?.sezioni?.find((s) =>
+    s.step.some((x) => x.id === stepId),
+  );
+  if (!lavoro || !sezione) return false;
+  const orig = sezione.step.find((x) => x.id === stepId)!;
+  const copia: StepProgetto = {
+    id: crypto.randomUUID(),
+    testo: orig.testo,
+    fatto: false,
+    minuti: dati.minuti ?? orig.minuti,
+    quando: dati.quando,
+    assegnatoA: orig.assegnatoA,
+    assegnatoNome: orig.assegnatoNome,
+    ...(dati.motivo?.trim() ? { motivo: dati.motivo.trim() } : {}),
+  };
+  write(
+    read().map((l) =>
+      l.id !== lavoroId
+        ? l
+        : {
+            ...l,
+            sezioni: (l.sezioni ?? []).map((sez) => {
+              const i = sez.step.findIndex((x) => x.id === stepId);
+              if (i < 0) return sez;
+              const step = [...sez.step];
+              step.splice(i + 1, 0, copia);
+              return { ...sez, step };
+            }),
+          },
+    ),
+  );
+  return true;
 }
 
 function subscribe(l: () => void) {

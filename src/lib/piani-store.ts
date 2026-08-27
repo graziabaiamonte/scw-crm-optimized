@@ -164,6 +164,11 @@ export type Piano = {
    *  visibilità, nuovi rivenditori… Dice al cliente e a chi lavora PERCHÉ
    *  si pubblica quello che c'è nelle righe. */
   obiettivo?: string;
+  /** LA CAMPAGNA FATTA FUORI (27/08/2026): per i piani di mail marketing /
+   *  newsletter la campagna vive su un portale esterno (Brevo, Mailchimp…).
+   *  Qui si incolla il suo indirizzo, così anche riaprendo il piano tra un
+   *  anno la si ritrova con un click. Colonna `link_campagna` (blocco 21). */
+  linkCampagna?: string;
   /** Nota generale del cliente (oltre a quelle riga per riga). */
   noteCliente?: string;
   /** Il GETTONE del link univoco per il cliente (24/08/2026): con questo

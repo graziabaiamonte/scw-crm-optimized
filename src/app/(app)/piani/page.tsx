@@ -234,6 +234,37 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             placeholder="Obiettivo: lead generation, visibilità…"
             className="mt-1 w-full max-w-md rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
           />
+          {/* LA CAMPAGNA ESTERNA (27/08/2026): mail marketing/newsletter si
+              fanno su Brevo o altri portali — qui si incolla il link della
+              campagna, così anche riaprendo un piano salvato la si ritrova
+              con un click. Va bene qualsiasi indirizzo del portale. */}
+          <div className="mt-1 flex w-full max-w-md items-center gap-1.5">
+            <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <input
+              defaultValue={p.linkCampagna ?? ""}
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                // incollato senza protocollo? si aggiusta da sé
+                const link =
+                  v && !/^https?:\/\//i.test(v) ? `https://${v}` : v;
+                if (link !== v) e.target.value = link;
+                updatePiano(p.id, { linkCampagna: link || undefined });
+              }}
+              placeholder="Campagna esterna: incolla il link (Brevo, Mailchimp…)"
+              className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
+            />
+            {p.linkCampagna && (
+              <a
+                href={p.linkCampagna}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Apri la campagna sul portale esterno"
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50"
+              >
+                <ExternalLink className="h-3 w-3" /> Apri
+              </a>
+            )}
+          </div>
         </div>
         <Link
           href="/piani"

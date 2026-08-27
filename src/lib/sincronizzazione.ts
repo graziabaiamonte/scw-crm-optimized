@@ -693,6 +693,8 @@ const TABELLE: Tabella[] = [
           ["fattoDaId", "fatto_da_id"],
           ["fattoDaNome", "fatto_da_nome"],
           ["rigaPianoId", "riga_piano_id"],
+          // 27/08/2026: il perché di uno step nato duplicando (blocco 21)
+          ["motivo", "motivo"],
         ],
       },
     ],
@@ -731,6 +733,8 @@ const TABELLE: Tabella[] = [
       ["mese", "mese"],
       ["stato", "stato", "bozza"],
       ["obiettivo", "obiettivo"],
+      // 27/08/2026: la campagna fatta su un portale esterno (blocco 21)
+      ["linkCampagna", "link_campagna"],
       ["noteCliente", "note_cliente"],
       // 24/08/2026: il link univoco del cliente e la sua firma online
       ["tokenCliente", "token_cliente"],
