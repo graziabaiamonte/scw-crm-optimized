@@ -758,6 +758,21 @@ export function generaTaskDaPreventivo(params: {
         const avvio = conAvvio && g === 1;
         const tappe =
           mese && !avvio ? tappePiano(mese, giorniPrep, giorniOk) : null;
+        // LA CONSEGNA PATTUITA VALE SUL PRIMO MESE (27/08/2026, richiesta
+        // utente): se il preventivo (o la singola voce) dice «lavori entro
+        // il…», il PRIMO giro rispetta QUELLA data invece di prendersi
+        // tutto il mese — è quello che il cliente si aspetta di vedere per
+        // primo. Dal secondo mese in poi comanda il calendario dei mesi:
+        // si lavora dentro il mese e il piano segue la regola 15+5.
+        // Una consegna che cade PRIMA che il mese cominci non si potrebbe
+        // rispettare (nessuno step ci starebbe dentro): lì resta fine mese.
+        const consegnaPattuita =
+          mese &&
+          g === 1 &&
+          scadenzaRiga &&
+          new Date(scadenzaRiga) >= primoDelMese(mese)
+            ? scadenzaRiga
+            : undefined;
         const sezioniGiro = sezioniServizio();
         const item = addLavoro({
           titolo: riga.nome,
@@ -768,9 +783,12 @@ export function generaTaskDaPreventivo(params: {
           assegnatiNomi: operatori.length
             ? operatori.map((o) => o.nome)
             : undefined,
-          // il giro si lavora DENTRO il suo mese; la scadenza del piano è
-          // un'altra cosa e sta in `scadenzaPiano`
-          scadenza: mese ? fineDelMese(mese).toISOString() : scadenzaRiga,
+          // il giro si lavora DENTRO il suo mese (salvo la consegna pattuita
+          // sul primo); la scadenza del piano è un'altra cosa e sta in
+          // `scadenzaPiano`
+          scadenza: mese
+            ? (consegnaPattuita ?? fineDelMese(mese).toISOString())
+            : scadenzaRiga,
           stato: "da_fare",
           preventivoId: params.preventivoId,
           servizioCodice: riga.codice,

@@ -387,6 +387,8 @@ export function PreventivoBuilder() {
             />
             <span className="mt-0.5 block text-[11px] text-slate-400">
               Si copia su tutte le voci; poi ogni voce può avere la sua data.
+              Sui servizi a canone vale per il <strong>primo mese</strong>: dal
+              secondo si lavora entro fine mese, col piano alla regola 15+5.
             </span>
           </label>
 
