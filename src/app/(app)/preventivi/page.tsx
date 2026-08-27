@@ -5,7 +5,7 @@
 // per farne uno nuovo. Gli sconti si gestiscono in Super Admin → Sconti.
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { FileText, Plus, ArrowLeft } from "lucide-react";
+import { FileText, Plus, ArrowLeft, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
@@ -14,11 +14,14 @@ import { colonnaNumero } from "@/components/numero-progressivo";
 import { useNumeri } from "@/lib/progressivi-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { AssegnatiTesto, testoAssegnati } from "@/components/assegnato-a";
-import { useTeam } from "@/lib/team-store";
-import { useGruppi } from "@/lib/gruppi-store";
+import { useTeam, useChiSei } from "@/lib/team-store";
+import { useGruppi, livelloDiPersona } from "@/lib/gruppi-store";
+import { useLavori } from "@/lib/lavori-store";
+import { usePiani } from "@/lib/piani-store";
 import {
   useArchivioPreventivi,
   removeInviato,
+  eliminaPreventivoConProgetti,
   cambiaStatoPreventivo,
   statoPreventivo,
   STATI_PREVENTIVO,
@@ -31,6 +34,7 @@ import {
   usePreventivo,
   caricaPreventivo,
   resetPreventivo,
+  duplicaPreventivo,
   totaliPreventivo,
   validitaOfferta,
 } from "@/lib/preventivo-store";
@@ -71,6 +75,23 @@ function PaginaPreventivi() {
   // L'esito dell'archivio SharePoint quando dall'elenco si mette
   // «Accettato SÌ» (cartella del cliente creata / riusata).
   const [esitoArchivio, setEsitoArchivio] = useState("");
+  // ── ELIMINAZIONE DI UN PREVENTIVO ACCETTATO (27/08/2026) ───────────────
+  // Riservata all'amministrazione, con AVVISO in pagina che spiega le
+  // conseguenze (mai window.confirm): cadono anche i progetti nati dal
+  // preventivo, con le loro task calendarizzate e i piani mensili dei giri.
+  // Amministrazione = ruolo admin sulla SCHEDA della persona, oppure
+  // livello admin di uno dei suoi gruppi (vale per la Proprietà).
+  const chiSei = useChiSei();
+  const eAdmin =
+    !!chiSei &&
+    (chiSei.ruolo === "admin" ||
+      livelloDiPersona(gruppi, chiSei.id) === "admin");
+  const lavori = useLavori();
+  const piani = usePiani();
+  const [daEliminare, setDaEliminare] = useState<PreventivoInviato | null>(
+    null,
+  );
+  const [avviso, setAvviso] = useState("");
 
   // Arrivando dalle RELAZIONI (?apri=<id di un preventivo>) si apre QUEL
   // preventivo; tornando dalla scheda azienda (?apri=bozza) si riprende
@@ -135,6 +156,58 @@ function PaginaPreventivi() {
     setEditor(true);
     vaiSopra();
   };
+
+  // DUPLICA (27/08/2026): stesse voci, cliente nuovo — per fare prima
+  // quando serve un preventivo simile. Nasce come "Nuovo preventivo";
+  // l'originale non si tocca (gli sconti non viaggiano con la copia).
+  const duplica = (p: PreventivoInviato) => {
+    duplicaPreventivo(p);
+    setEditor(true);
+    vaiSopra();
+  };
+
+  const conta = (n: number, uno: string, tanti: string) =>
+    `${n} ${n === 1 ? uno : tanti}`;
+
+  // La X dell'elenco: un preventivo ACCETTATO lo elimina solo
+  // l'amministrazione, e solo dopo l'avviso di conferma qui sotto.
+  const chiediElimina = (r: PreventivoInviato) => {
+    if (statoPreventivo(r) !== "accettato") {
+      removeInviato(r.id);
+      return;
+    }
+    if (!eAdmin) {
+      setDaEliminare(null);
+      setAvviso(
+        `Il preventivo di ${r.cliente} è ACCETTATO: può eliminarlo solo l'amministrazione (con lui cadrebbero anche i progetti e le task in calendario).`,
+      );
+      return;
+    }
+    setAvviso("");
+    setDaEliminare(r);
+  };
+
+  const confermaElimina = () => {
+    if (!daEliminare) return;
+    const esito = eliminaPreventivoConProgetti(daEliminare.id);
+    setAvviso(
+      `Eliminato il preventivo di ${daEliminare.cliente}, con ${conta(esito.progetti, "progetto", "progetti")} e le task calendarizzate` +
+        (esito.piani > 0
+          ? ` + ${conta(esito.piani, "piano mensile", "piani mensili")}`
+          : "") +
+        ". I file su SharePoint non sono stati toccati.",
+    );
+    setDaEliminare(null);
+  };
+
+  // Cosa cadrebbe con il preventivo in attesa di conferma (per l'avviso).
+  const progettiDelDaEliminare = daEliminare
+    ? lavori.filter((l) => l.preventivoId === daEliminare.id)
+    : [];
+  const idProgDaEliminare = new Set(progettiDelDaEliminare.map((l) => l.id));
+  const pianiDelDaEliminare = daEliminare
+    ? piani.filter((p) => idProgDaEliminare.has(p.lavoroId)).length
+    : 0;
 
   const colonne: Colonna<PreventivoInviato>[] = [
     colonnaNumero<PreventivoInviato>("preventivi", numeri),
@@ -285,13 +358,25 @@ function PaginaPreventivi() {
               Aggiungi le voci dal catalogo, applica gli sconti e salva.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={chiudiEditor}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
-          </button>
+          <div className="flex items-center gap-2">
+            {apertoInArchivio && (
+              <button
+                type="button"
+                onClick={() => duplica(apertoInArchivio)}
+                title="Stesse voci, cliente nuovo: nasce un preventivo nuovo, questo non si tocca"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                <Copy className="h-4 w-4" /> Duplica
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={chiudiEditor}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+            </button>
+          </div>
         </div>
 
         <PreventivoBuilder />
@@ -309,7 +394,9 @@ function PaginaPreventivi() {
           </h1>
           <p className="text-sm text-slate-500">
             Tutti i preventivi: clicca il cliente per aprirlo e modificarlo. In
-            elenco si cambia solo la colonna <strong>Accettato</strong>.
+            elenco si cambia solo la colonna <strong>Accettato</strong>;
+            l&apos;icona <Copy className="inline h-3 w-3" /> duplica il
+            preventivo (stesse voci, cliente nuovo).
           </p>
         </div>
         <button
@@ -327,11 +414,84 @@ function PaginaPreventivi() {
         </div>
       )}
 
+      {/* Esiti e blocchi dell'eliminazione (per i non-admin sui preventivi
+          accettati, e il resoconto dopo un'eliminazione confermata). */}
+      {avviso && (
+        <div className="flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <span>{avviso}</span>
+          <button
+            type="button"
+            onClick={() => setAvviso("")}
+            aria-label="Chiudi l'avviso"
+            className="font-medium text-amber-600 hover:text-amber-800"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* L'AVVISO DI CONFERMA (in pagina, mai window.confirm): l'admin vede
+          PRIMA cosa comporta eliminare un preventivo accettato. */}
+      {daEliminare && (
+        <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-800">
+          <p className="font-semibold">
+            ⚠️ Eliminare il preventivo ACCETTATO di {daEliminare.cliente}?
+          </p>
+          <p>
+            Con lui il CRM elimina per sempre anche tutto ciò che ne è nato:{" "}
+            <strong>
+              {conta(progettiDelDaEliminare.length, "progetto", "progetti")}
+            </strong>{" "}
+            con tutte le task calendarizzate (spariscono da sveglia e
+            calendario)
+            {pianiDelDaEliminare > 0 && (
+              <>
+                {" "}
+                e{" "}
+                <strong>
+                  {conta(pianiDelDaEliminare, "piano mensile", "piani mensili")}
+                </strong>{" "}
+                coi loro contenuti
+              </>
+            )}
+            . I file su SharePoint (cartella del cliente, contratti) restano
+            dove sono e il contatto resta cliente. Non si può annullare.
+          </p>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={confermaElimina}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+            >
+              Sì, elimina tutto
+            </button>
+            <button
+              type="button"
+              onClick={() => setDaEliminare(null)}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Annulla
+            </button>
+          </div>
+        </div>
+      )}
+
       <ListaTabella
         righe={preventivi}
         colonne={colonne}
         onApri={apri}
-        onElimina={(r) => removeInviato(r.id)}
+        azioni={(r) => (
+          <button
+            type="button"
+            onClick={() => duplica(r)}
+            aria-label="Duplica"
+            title="Duplica: stesse voci, cliente nuovo"
+            className="grid h-6 w-6 place-items-center rounded text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+          >
+            <Copy className="h-3.5 w-3.5" />
+          </button>
+        )}
+        onElimina={chiediElimina}
         vuoto="Nessun preventivo. Tocca Crea per farne uno."
       />
     </div>

@@ -259,6 +259,19 @@ export function removePiano(id: string) {
   write(read().filter((p) => p.id !== id));
 }
 
+/**
+ * Via i piani dei progetti eliminati (27/08/2026): serve alla cancellazione
+ * di un preventivo accettato — cadono i progetti e con loro i piani dei
+ * giri, righe comprese. Torna quanti piani sono stati tolti.
+ */
+export function rimuoviPianiDeiProgetti(lavoroIds: string[]): number {
+  const morti = new Set(lavoroIds);
+  const tutti = read();
+  const vivi = tutti.filter((p) => !morti.has(p.lavoroId));
+  if (vivi.length !== tutti.length) write(vivi);
+  return tutti.length - vivi.length;
+}
+
 // ── LE RIGHE ────────────────────────────────────────────────────────────
 
 export function addRigaPiano(pianoId: string, data?: string): RigaPiano {

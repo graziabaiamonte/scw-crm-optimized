@@ -210,9 +210,11 @@ export function ScegliServizio({
       <button
         type="button"
         onClick={onLibera}
+        title="Al salvataggio del preventivo la voce si registra da sola nel catalogo (codice NUOVO-…), così non restano voci fuori anagrafica"
         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
-        <PencilLine className="h-4 w-4" /> Voce scritta a mano (fuori listino)
+        <PencilLine className="h-4 w-4" /> Voce scritta a mano (al salvataggio
+        entra nel catalogo)
       </button>
     </div>
   );

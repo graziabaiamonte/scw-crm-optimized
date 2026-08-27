@@ -25,7 +25,13 @@ import {
   avvisaAssegnati,
 } from "@/components/assegnato-a";
 import { ScegliServizio } from "@/components/scegli-servizio";
-import { useServizi, ricorrenteMensileDi } from "@/lib/servizi-store";
+import {
+  useServizi,
+  ricorrenteMensileDi,
+  addServizio,
+  getServizioByNome,
+  codicePerNuovoServizio,
+} from "@/lib/servizi-store";
 import {
   usePreventivo,
   addRiga,
@@ -39,6 +45,7 @@ import {
   setScadenza,
   setDurataMesi,
   setIdArchivio,
+  sostituisciRighe,
   resetPreventivo,
   totaliPreventivo,
   totaleRiga,
@@ -224,10 +231,10 @@ export function PreventivoBuilder() {
     }
   };
   // Dati del preventivo così come vanno in archivio.
-  const daArchiviare = () => ({
+  const daArchiviare = (righe: RigaPreventivo[] = prev.righe) => ({
     cliente: prev.cliente || "(cliente non indicato)",
     contattoId: prev.clienteId,
-    righe: prev.righe,
+    righe,
     scontoPct: pct,
     scontoId: prev.scontoId || undefined,
     scadenza: prev.scadenza,
@@ -235,17 +242,76 @@ export function PreventivoBuilder() {
     assegnatiA: assegnati,
   });
 
+  // ── LE VOCI LIBERE FINISCONO IN ANAGRAFICA (27/08/2026) ────────────────
+  // Una voce scritta a mano non resta un "buco" fuori dal catalogo: al
+  // salvataggio si registra da sola in Prodotti/Servizi (codice NUOVO-…,
+  // scheda da completare poi con ore, gruppo e sezioni) e la riga resta
+  // COLLEGATA a quel codice. Se un servizio con lo stesso nome c'è già,
+  // ci si aggancia senza creare doppioni. Per registrarla serve il nome.
+  const [errVoce, setErrVoce] = useState("");
+  const [vociRegistrate, setVociRegistrate] = useState(0);
+  const vociSenzaNome = () => {
+    const quante = prev.righe.filter(
+      (r) => r.codice.startsWith("LIB-") && !r.nome.trim(),
+    ).length;
+    if (quante === 0) return false;
+    setErrVoce(
+      "Dai un nome alle voci scritte a mano (o toglile): al salvataggio si registrano nel catalogo, e senza nome non si può.",
+    );
+    return true;
+  };
+  const registraVociLibere = (): {
+    righe: RigaPreventivo[];
+    registrate: number;
+  } => {
+    let registrate = 0;
+    const nuove = prev.righe.map((r) => {
+      if (!r.codice.startsWith("LIB-") || !r.nome.trim()) return r;
+      const nome = r.nome.trim();
+      const servizio =
+        getServizioByNome(nome) ??
+        (() => {
+          registrate++;
+          return addServizio({
+            codice: codicePerNuovoServizio(nome),
+            nome,
+            ricorrenza: r.ricorrenza,
+            descrizione: r.descrizione?.trim() || undefined,
+            prezzoNetto: r.prezzoNetto,
+          });
+        })();
+      return { ...r, codice: servizio.codice, nome: servizio.nome };
+    });
+    // Se due righe finiscono sullo stesso codice (stesso nome scritto due
+    // volte, o voce libera uguale a un servizio già nel preventivo) si
+    // sommano le quantità: il codice è la chiave delle righe.
+    const perCodice = new Map<string, RigaPreventivo>();
+    for (const r of nuove) {
+      const gia = perCodice.get(r.codice);
+      perCodice.set(
+        r.codice,
+        gia ? { ...gia, quantita: gia.quantita + r.quantita } : r,
+      );
+    }
+    return { righe: [...perCodice.values()], registrate };
+  };
+
   // Salva senza inviare: il preventivo compare in elenco come BOZZA.
   const salva = () => {
     if (clienteMancante()) return;
+    if (vociSenzaNome()) return;
+    setErrVoce("");
+    const { righe, registrate } = registraVociLibere();
+    sostituisciRighe(righe); // la bozza aperta segue i codici nuovi
+    setVociRegistrate(registrate);
     let id = prev.idArchivio;
     if (id) {
-      updateInviato(id, daArchiviare());
+      updateInviato(id, daArchiviare(righe));
     } else {
       // primo salvataggio: nasce "Da finire" (lo stato si cambia in elenco).
       // Nessuna destinazione: non è ancora stato mandato a nessuno.
       const nuovo = archiviaPreventivo({
-        ...daArchiviare(),
+        ...daArchiviare(righe),
         stato: "da_finire",
       });
       id = nuovo.id;
@@ -591,6 +657,11 @@ export function PreventivoBuilder() {
           {/* Chi va informato del preventivo */}
           <AssegnatoA value={assegnati} onChange={setAssegnati} />
 
+          {errVoce && (
+            <p className="rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-600">
+              {errVoce}
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -603,6 +674,8 @@ export function PreventivoBuilder() {
             {salvato && (
               <span className="self-center text-xs font-medium text-emerald-700">
                 Salvato.
+                {vociRegistrate > 0 &&
+                  ` ${vociRegistrate === 1 ? "La voce scritta a mano è stata registrata" : `${vociRegistrate} voci scritte a mano sono state registrate`} nel catalogo (codice NUOVO-…): completa la scheda in Prodotti/Servizi.`}
               </span>
             )}
             {/* I pulsanti "Invia al cliente/capo/venditore" sono stati tolti

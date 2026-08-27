@@ -913,6 +913,19 @@ export function esistonoProgettiDiPreventivo(preventivoId: string): boolean {
   return read().some((l) => l.preventivoId === preventivoId);
 }
 
+/**
+ * ELIMINA tutti i progetti nati da un preventivo (27/08/2026): le task
+ * calendarizzate vivono DENTRO al progetto (sezioni e step con le loro
+ * fasce orarie), quindi cadono con lui. Torna gli id dei progetti tolti,
+ * così chi chiama può far cadere anche i piani mensili dei loro giri.
+ */
+export function rimuoviProgettiDiPreventivo(preventivoId: string): string[] {
+  const suoi = read().filter((l) => l.preventivoId === preventivoId);
+  if (suoi.length > 0)
+    write(read().filter((l) => l.preventivoId !== preventivoId));
+  return suoi.map((l) => l.id);
+}
+
 export function useLavori(): Lavoro[] {
   return useSyncExternalStore(
     subscribe,

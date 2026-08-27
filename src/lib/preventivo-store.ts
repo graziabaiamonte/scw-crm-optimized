@@ -282,6 +282,11 @@ export function setDurataMesi(mesi: number | null) {
 export function inviaA(dest: Destinazione, at: string) {
   write({ ...read(), inviatoA: dest, inviatoAt: at });
 }
+/** Le righe nuove tutte insieme: serve al salvataggio, quando le voci
+ *  libere vengono registrate in catalogo e cambiano codice. */
+export function sostituisciRighe(righe: RigaPreventivo[]) {
+  write({ ...read(), righe });
+}
 /** Aggancia la bozza al record d'archivio appena creato. */
 export function setIdArchivio(idArchivio: string) {
   write({ ...read(), idArchivio });
@@ -317,6 +322,34 @@ export function caricaPreventivo(p: {
     // la data di invio VERA se c'è; per i record vecchi resta quella storica
     inviatoAt: p.inviatoAt ?? p.data,
     idArchivio: p.id,
+  });
+}
+
+/**
+ * DUPLICA un preventivo dell'archivio (27/08/2026): le voci — con prezzi,
+ * descrizioni, IVA, quantità e ricorrenze — diventano una bozza NUOVA,
+ * senza cliente e senza date, da riusare per un preventivo simile.
+ * Al salvataggio nasce un record SUO (numero, data e stato «Da finire»);
+ * l'originale non si tocca. Gli SCONTI non viaggiano con la copia (di riga
+ * né finale): erano su misura per quel cliente, e chi duplica senza vedere
+ * i prezzi non si accorgerebbe di star scontando — si rimettono a mano.
+ */
+export function duplicaPreventivo(p: {
+  righe: RigaPreventivo[];
+  durataMesi?: number;
+}) {
+  write({
+    righe: p.righe.map((r) => ({
+      ...r,
+      scadenza: undefined,
+      scontoId: undefined,
+      scontoPct: undefined,
+    })),
+    cliente: "",
+    clienteId: undefined,
+    scadenza: undefined,
+    durataMesi: p.durataMesi,
+    scontoId: "",
   });
 }
 

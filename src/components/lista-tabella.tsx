@@ -18,6 +18,7 @@ export function ListaTabella<T extends { id: string }>({
   righe,
   colonne,
   onApri,
+  azioni,
   onElimina,
   perPagina = 15,
   vuoto = "Nessun elemento.",
@@ -25,6 +26,8 @@ export function ListaTabella<T extends { id: string }>({
   righe: T[];
   colonne: Colonna<T>[];
   onApri?: (r: T) => void;
+  /** Azioni IN PIÙ nella colonna Azione, tra la matita e la X (es. Duplica). */
+  azioni?: (r: T) => React.ReactNode;
   onElimina?: (r: T) => void;
   perPagina?: number;
   vuoto?: string;
@@ -92,7 +95,7 @@ export function ListaTabella<T extends { id: string }>({
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-slate-100 bg-slate-50 text-left text-xs text-slate-500">
-              {(onApri || onElimina) && (
+              {(onApri || azioni || onElimina) && (
                 <th className="w-16 px-2 py-2 font-medium">Azione</th>
               )}
               {colonne.map((c) => (
@@ -106,7 +109,7 @@ export function ListaTabella<T extends { id: string }>({
             </tr>
             {/* Riga dei filtri per colonna */}
             <tr className="border-b border-slate-100">
-              {(onApri || onElimina) && <td className="px-2 py-1" />}
+              {(onApri || azioni || onElimina) && <td className="px-2 py-1" />}
               {colonne.map((c) => (
                 <td key={c.key} className="px-2 py-1">
                   {c.filtro && (
@@ -137,7 +140,7 @@ export function ListaTabella<T extends { id: string }>({
                   key={r.id}
                   className="border-b border-slate-50 hover:bg-slate-50/60"
                 >
-                  {(onApri || onElimina) && (
+                  {(onApri || azioni || onElimina) && (
                     <td className="px-2 py-2">
                       <span className="inline-flex items-center gap-1">
                         {onApri && (
@@ -150,6 +153,7 @@ export function ListaTabella<T extends { id: string }>({
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
                         )}
+                        {azioni?.(r)}
                         {onElimina && (
                           <button
                             type="button"

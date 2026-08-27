@@ -7,7 +7,9 @@ import { firma, chiSeiAdesso, elencoTeam } from "@/lib/team-store";
 import {
   generaTaskDaPreventivo,
   esistonoProgettiDiPreventivo,
+  rimuoviProgettiDiPreventivo,
 } from "@/lib/lavori-store";
+import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
 import { spostaInZona, updateContatto, getContatto } from "@/lib/contatti-store";
 import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
@@ -216,6 +218,25 @@ export function updateInviato(
 
 export function removeInviato(id: string) {
   write(read().filter((x) => x.id !== id));
+}
+
+/**
+ * ELIMINAZIONE DI UN PREVENTIVO ACCETTATO (27/08/2026) — riservata
+ * all'amministrazione (la pagina mostra il gesto solo a lei, dopo un
+ * avviso di conferma che spiega le conseguenze): via il preventivo E
+ * tutto ciò che ne era nato — i progetti con le loro task calendarizzate
+ * e i piani mensili dei loro giri. I file su SharePoint (cartella del
+ * cliente, contratti) NON si toccano, e il contatto resta cliente.
+ * Torna i conteggi per il messaggio di esito.
+ */
+export function eliminaPreventivoConProgetti(id: string): {
+  progetti: number;
+  piani: number;
+} {
+  const progettoIds = rimuoviProgettiDiPreventivo(id);
+  const piani = rimuoviPianiDeiProgetti(progettoIds);
+  removeInviato(id);
+  return { progetti: progettoIds.length, piani };
 }
 
 function subscribe(l: () => void) {
