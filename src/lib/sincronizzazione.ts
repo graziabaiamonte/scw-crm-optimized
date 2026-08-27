@@ -48,6 +48,9 @@ type Record_ = Record<string, unknown>;
 /** Un pezzo FIGLIO di un archivio annidato (le sezioni di un progetto…). */
 type Figlio = {
   tabella: string;
+  /** La chiave della tabella per l'upsert (colonne DB, separate da virgola).
+   *  Senza indicazione vale "id"; le tabelle-ponte hanno chiavi composte. */
+  pk?: string;
   colonne: Colonne;
   /** le righe locali del figlio, col padre già scritto dentro */
   estrai: (padre: Record_) => Record_[];
@@ -129,6 +132,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "utente_specializzazioni",
+        pk: "utente_id,specializzazione_id",
         cancellaPer: "utente_id",
         estrai: (p) =>
           ((p.capabilities as string[]) ?? []).map((c) => ({
@@ -164,6 +168,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "gruppo_membri",
+        pk: "gruppo_id,utente_id",
         cancellaPer: "gruppo_id",
         estrai: (g) =>
           ((g.membri as string[]) ?? []).map((m) => ({
@@ -177,6 +182,7 @@ const TABELLE: Tabella[] = [
       },
       {
         tabella: "gruppo_sezioni",
+        pk: "gruppo_id,sezione",
         cancellaPer: "gruppo_id",
         estrai: (g) =>
           ((g.sezioni as string[]) ?? [])
@@ -310,6 +316,7 @@ const TABELLE: Tabella[] = [
       },
       {
         tabella: "servizio_specializzazioni",
+        pk: "servizio_id,specializzazione_id",
         cancellaPer: "servizio_id",
         estrai: (s) =>
           ((s.specializzazioni as string[]) ?? []).map((c) => ({
@@ -573,6 +580,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "preventivo_righe",
+        pk: "preventivo_id,codice",
         cancellaPer: "preventivo_id",
         estrai: (p) =>
           ((p.righe as Record_[]) ?? []).map((r, i) => ({
@@ -880,6 +888,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "newsletter_destinatari",
+        pk: "campagna_id,email",
         cancellaPer: "campagna_id",
         estrai: (c) =>
           ((c.destinatari as Record_[]) ?? []).map((d) => ({
@@ -938,6 +947,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "contratto_righe",
+        pk: "contratto_id,codice",
         cancellaPer: "contratto_id",
         estrai: (c) =>
           ((c.righe as Record_[]) ?? []).map((r, i) => ({
@@ -995,6 +1005,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "evento_partecipanti",
+        pk: "evento_id,utente_id",
         cancellaPer: "evento_id",
         estrai: (e) =>
           ((e.personaIds as string[]) ?? []).map((id) => ({
@@ -1052,6 +1063,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "compito_checklist",
+        pk: "compito_id,tipo,ordine",
         cancellaPer: "compito_id",
         estrai: (c) => {
           const avvio = (c.checklistAvvio as Record_[]) ?? [];
@@ -1287,10 +1299,14 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   if (cambiati.length > 0) {
     const basi = cambiati.map((l) => (t.prima ? t.prima(l) : l));
     const padri = basi.map((l) => versoTabella(t.colonne, l));
+    // negli errori si tiene anche il DETTAGLIO (es. quale chiave era
+    // duplicata): senza, la spia diceva solo il titolo e si indagava al buio
+    const conDettaglio = (e: { message: string; details?: string | null }) =>
+      e.details ? `${e.message} — ${e.details}` : e.message;
     const { error } = await supabase
       .from(t.tabella)
       .upsert(padri, { onConflict: t.pkColonna ?? "id" });
-    if (error) return fallito(`${t.tabella}: ${error.message}`);
+    if (error) return fallito(`${t.tabella}: ${conDettaglio(error)}`);
     operazioni += padri.length;
 
     const idCambiati = basi.map((l) => String(l.id));
@@ -1302,15 +1318,28 @@ async function spingi(t: Tabella, elenco: Record_[]) {
           .from(f.tabella)
           .delete()
           .in(f.cancellaPer, idCambiati);
-        if (e1) return fallito(`${f.tabella}: ${e1.message}`);
+        if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
       }
       const righe = basi.flatMap((l) =>
         f.estrai(l).map((r) => versoTabella(f.colonne, r)),
       );
       if (righe.length > 0) {
-        const { error: e2 } = await supabase.from(f.tabella).insert(righe);
-        if (e2) return fallito(`${f.tabella}: ${e2.message}`);
-        operazioni += righe.length;
+        // UPSERT, non insert (27/08/2026): l'inserimento secco moriva di
+        // «duplicate key» (successo su progetto_step accettando il
+        // preventivo Canobbio) e una riga avvelenata bloccava la spinta di
+        // TUTTA la tabella. Con l'upsert una chiave già presente si
+        // AGGIORNA e la spinta converge da sola. Nello stesso lotto la
+        // chiave si de-duplica prima (l'upsert rifiuta la stessa riga due
+        // volte): vince l'ultima, come nella fusione.
+        const chiavi = (f.pk ?? "id").split(",");
+        const perChiave = new Map<string, Record_>();
+        for (const r of righe)
+          perChiave.set(chiavi.map((c) => String(r[c])).join(" "), r);
+        const { error: e2 } = await supabase
+          .from(f.tabella)
+          .upsert([...perChiave.values()], { onConflict: f.pk ?? "id" });
+        if (e2) return fallito(`${f.tabella}: ${conDettaglio(e2)}`);
+        operazioni += perChiave.size;
       }
     }
   }
