@@ -5,7 +5,8 @@
 // filtro per categoria e per tipo di pagamento. Sostituisce il vecchio
 // elenco lungo del catalogo che stava sotto al preventivo.
 import { useMemo, useState } from "react";
-import { Search, Plus, Lock, X, PencilLine } from "lucide-react";
+import Link from "next/link";
+import { Search, Plus, Lock, X, PackagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useServizi, type Servizio } from "@/lib/servizi-store";
 import { RIC_LABELS, type Ricorrenza } from "@/lib/preventivo-store";
@@ -20,14 +21,12 @@ export function ScegliServizio({
   vedePrezzi,
   giaInseriti,
   onScelto,
-  onLibera,
   onChiudi,
 }: {
   vedePrezzi: boolean;
   /** codici già nel preventivo: si segnalano, ma restano aggiungibili */
   giaInseriti: string[];
   onScelto: (s: Servizio) => void;
-  onLibera: () => void;
   onChiudi: () => void;
 }) {
   const servizi = useServizi();
@@ -207,15 +206,18 @@ export function ScegliServizio({
         </ul>
       )}
 
-      <button
-        type="button"
-        onClick={onLibera}
-        title="Al salvataggio del preventivo la voce si registra da sola nel catalogo (codice NUOVO-…), così non restano voci fuori anagrafica"
+      {/* NIENTE PIÙ VOCI LIBERE (27/08/2026, richiesta utente): un prodotto
+          nuovo si CREA in Prodotti/Servizi con la scheda completa — ore,
+          gruppo e sezioni servono ai progetti calendarizzati — e al
+          salvataggio si torna qui con la voce già inserita e collegata. */}
+      <Link
+        href={`/prodotti?nuovo=1&ritorno=${encodeURIComponent("/preventivi?apri=bozza")}`}
+        title="La scheda nasce completa in anagrafica: al salvataggio del prodotto torni al preventivo e la voce è già inserita e collegata"
         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
-        <PencilLine className="h-4 w-4" /> Voce scritta a mano (al salvataggio
-        entra nel catalogo)
-      </button>
+        <PackagePlus className="h-4 w-4" /> Prodotto nuovo, fuori listino? Si
+        crea in Prodotti/Servizi e torni qui con la voce già inserita
+      </Link>
     </div>
   );
 }

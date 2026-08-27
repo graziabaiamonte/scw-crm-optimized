@@ -184,35 +184,11 @@ export function aggiornaRiga(codice: string, patch: Partial<RigaPreventivo>) {
   });
 }
 
-/**
- * Voce scritta a mano, non presa dal listino: prende un codice suo (LIB-…)
- * così resta distinguibile e non si mescola con i servizi dell'anagrafica.
- */
-export function addRigaLibera(): string {
-  const d = read();
-  let codice = `LIB-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-  // il codice è chiave insieme al preventivo: se per sfortuna esce uguale
-  // a una riga già presente, se ne pesca un altro
-  while (d.righe.some((x) => x.codice === codice))
-    codice = `LIB-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-  write({
-    ...d,
-    righe: [
-      ...d.righe,
-      {
-        codice,
-        nome: "",
-        ricorrenza: "una_tantum",
-        prezzoNetto: null,
-        quantita: 1,
-        scadenza: d.scadenza,
-      },
-    ],
-    inviatoA: undefined,
-    inviatoAt: undefined,
-  });
-  return codice;
-}
+// La «voce libera» (codici LIB-…) NON esiste più (27/08/2026, richiesta
+// utente): un prodotto nuovo si CREA in Prodotti/Servizi con la scheda
+// completa — ore, gruppo, sezioni servono ai progetti calendarizzati — e
+// si torna al preventivo con la voce già collegata (?aggiungi=<codice>).
+// Le righe LIB- dei preventivi vecchi restano leggibili come sempre.
 
 export function setRicorrenzaRiga(codice: string, ricorrenza: Ricorrenza) {
   const d = read();
@@ -281,11 +257,6 @@ export function setDurataMesi(mesi: number | null) {
 }
 export function inviaA(dest: Destinazione, at: string) {
   write({ ...read(), inviatoA: dest, inviatoAt: at });
-}
-/** Le righe nuove tutte insieme: serve al salvataggio, quando le voci
- *  libere vengono registrate in catalogo e cambiano codice. */
-export function sostituisciRighe(righe: RigaPreventivo[]) {
-  write({ ...read(), righe });
 }
 /** Aggancia la bozza al record d'archivio appena creato. */
 export function setIdArchivio(idArchivio: string) {

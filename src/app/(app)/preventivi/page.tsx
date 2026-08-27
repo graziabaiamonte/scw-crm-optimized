@@ -3,7 +3,7 @@
 // PREVENTIVI — come le altre anagrafiche: prima l'ELENCO di tutti i
 // preventivi; si clicca per entrarci dentro e modificarlo, oppure "+ Crea"
 // per farne uno nuovo. Gli sconti si gestiscono in Super Admin → Sconti.
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FileText, Plus, ArrowLeft, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,7 @@ import { useTeam, useChiSei } from "@/lib/team-store";
 import { useGruppi, livelloDiPersona } from "@/lib/gruppi-store";
 import { useLavori } from "@/lib/lavori-store";
 import { usePiani } from "@/lib/piani-store";
+import { getServizioByCodice } from "@/lib/servizi-store";
 import {
   useArchivioPreventivi,
   removeInviato,
@@ -35,8 +36,10 @@ import {
   caricaPreventivo,
   resetPreventivo,
   duplicaPreventivo,
+  addRiga,
   totaliPreventivo,
   validitaOfferta,
+  type Ricorrenza,
 } from "@/lib/preventivo-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 
@@ -104,6 +107,29 @@ function PaginaPreventivi() {
     // l'editor è già aperto: `editor` parte da true quando c'è ?apri
     if (p) caricaPreventivo({ ...p, data: p.destinazione ? p.data : undefined });
   }, [daAprire, preventivi, prev.idArchivio]);
+
+  // RITORNO DA PRODOTTI (27/08/2026): ?aggiungi=<codice> è il prodotto
+  // appena creato in anagrafica per QUESTO preventivo — entra da solo
+  // nella bozza, già collegato al catalogo, e il parametro si toglie
+  // dall'indirizzo (la guardia evita il doppio inserimento).
+  const daAggiungere = params.get("aggiungi");
+  const aggiunto = useRef<string | null>(null);
+  useEffect(() => {
+    if (!daAggiungere || aggiunto.current === daAggiungere) return;
+    const s = getServizioByCodice(daAggiungere);
+    if (!s) return; // catalogo non ancora caricato: si riprova al giro dopo
+    aggiunto.current = daAggiungere;
+    addRiga({
+      codice: s.codice,
+      nome: s.nome,
+      ricorrenza: (s.ricorrenza as Ricorrenza) || "una_tantum",
+      prezzoNetto: s.prezzoNetto ?? null,
+      descrizione: s.descrizione,
+    });
+    const q = new URLSearchParams(params.toString());
+    q.delete("aggiungi");
+    router.replace(q.size ? `/preventivi?${q}` : "/preventivi");
+  }, [daAggiungere, params, router]);
 
   // Le RELAZIONI di destra seguono il preventivo aperto.
   useContestoAttivo(

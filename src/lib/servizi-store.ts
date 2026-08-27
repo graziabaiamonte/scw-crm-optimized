@@ -765,36 +765,6 @@ export function getServizioByCodice(codice: string): Servizio | undefined {
   return read().find((s) => s.codice === codice);
 }
 
-/** Lookup per NOME (maiuscole e spazi non contano): serve alle voci libere
- *  del preventivo per agganciarsi a un servizio già in catalogo senza
- *  creare doppioni. Legge il dato FRESCO, non una fotografia. */
-export function getServizioByNome(nome: string): Servizio | undefined {
-  const cerca = nome.trim().toLowerCase();
-  if (!cerca) return undefined;
-  return read().find((s) => s.nome.trim().toLowerCase() === cerca);
-}
-
-/**
- * Codice per un servizio nato da una VOCE LIBERA del preventivo
- * (27/08/2026): «NUOVO-» + le iniziali del nome, con un numero se il
- * codice è già preso. Riconoscibile in Prodotti/Servizi come scheda da
- * completare (ore, gruppo, sezioni di lavoro…).
- */
-export function codicePerNuovoServizio(nome: string): string {
-  const iniziali =
-    nome
-      .trim()
-      .split(/\s+/)
-      .map((p) => p.replace(/[^a-z0-9]/gi, "").charAt(0))
-      .join("")
-      .toUpperCase()
-      .slice(0, 6) || "SERV";
-  const base = `NUOVO-${iniziali}`;
-  if (!getServizioByCodice(base)) return base;
-  let n = 2;
-  while (getServizioByCodice(`${base}${n}`)) n++;
-  return `${base}${n}`;
-}
 
 function subscribe(l: () => void) {
   listeners.add(l);

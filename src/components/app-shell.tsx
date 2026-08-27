@@ -203,7 +203,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Colonna principale */}
       <div className="flex flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur">
+        {/* z-40: la testata fa da contesto di impilamento per le sue tendine
+            (sveglia, campana…) — a z-10 le task del calendario (z-10/z-30 in
+            trascinamento) ci passavano sopra. Le modali (z-50) vincono. */}
+        <header className="sticky top-0 z-40 flex h-14 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur">
           <span className="font-semibold text-slate-800 md:hidden">
             CRM Scalaweb
           </span>

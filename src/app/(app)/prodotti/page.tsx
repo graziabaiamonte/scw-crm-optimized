@@ -3,7 +3,8 @@
 // PRODOTTI/SERVIZI — anagrafica gestibile: prezzi (gated), sotto-task
 // template per gli operativi e Tempo di realizzo con la formula del capo.
 import { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Package, Plus, X, Clock, ArrowLeft, Check } from "lucide-react";
 import { useRole } from "@/components/role-context";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
@@ -89,7 +90,23 @@ function PaginaProdotti() {
   );
   const aperto = servizi.find((s) => s.id === apertoId) ?? null;
   const setAperto = (s: Servizio | null) => setApertoId(s?.id ?? null);
-  const [creaAperto, setCreaAperto] = useState(false);
+  // ── IL GIRO DAL PREVENTIVO (27/08/2026) ────────────────────────────────
+  // Dal preventivo si arriva qui con ?nuovo=1&ritorno=…: il modulo «Crea»
+  // si apre da solo e, salvato il prodotto, si torna al preventivo con
+  // ?aggiungi=<codice> — la voce entra nel preventivo già collegata.
+  // Così la scheda nasce COMPLETA in anagrafica (ore, gruppo, sezioni:
+  // servono ai progetti calendarizzati), niente voci-buco fuori listino.
+  const router = useRouter();
+  const ritornoParam = params.get("ritorno");
+  // solo percorsi interni: un indirizzo esterno nel parametro non ci porta via
+  const ritorno =
+    ritornoParam && ritornoParam.startsWith("/") ? ritornoParam : null;
+  const [creaAperto, setCreaAperto] = useState(() => !!params.get("nuovo"));
+  const dopoCrea = (creato?: Servizio) => {
+    setCreaAperto(false);
+    if (creato && ritorno)
+      router.push(`${ritorno}&aggiungi=${encodeURIComponent(creato.codice)}`);
+  };
   const numeri = useNumeri("servizi", servizi);
   // Le RELAZIONI di destra seguono il servizio aperto (per ora: documenti).
   useContestoAttivo(
@@ -208,9 +225,25 @@ function PaginaProdotti() {
         )}
       </div>
 
-      {creaAperto && isAdmin && (
-        <CreaServizio onDone={() => setCreaAperto(false)} />
+      {/* La striscia del giro dal preventivo: dice dove si torna (e ai
+          profili che non possono creare prodotti spiega come uscirne). */}
+      {ritorno && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
+          <span>
+            {isAdmin
+              ? "Stai creando un prodotto per il preventivo in composizione: compila la scheda e al salvataggio torni al preventivo con la voce già inserita."
+              : "Il tuo profilo non può creare prodotti: chiedi all'amministrazione di creare la scheda, poi riprendi il preventivo."}
+          </span>
+          <Link
+            href={ritorno}
+            className="font-medium text-blue-700 underline hover:text-blue-900"
+          >
+            Torna al preventivo senza creare
+          </Link>
+        </div>
       )}
+
+      {creaAperto && isAdmin && <CreaServizio onDone={dopoCrea} />}
 
       {/* O l'elenco O la scheda: aperto un servizio, la lista generale sparisce
           (vedere di nuovo tutta l'anagrafica sotto confondeva). */}
@@ -832,7 +865,9 @@ function CampagnaPubblicitaria({
 }
 
 // ── Nuovo servizio a mano (solo Admin) ──────────────────────────────────
-function CreaServizio({ onDone }: { onDone: () => void }) {
+// `onDone` riceve il servizio appena creato: serve al giro dal preventivo
+// per tornare indietro con la voce nuova (chiuso senza creare = undefined).
+function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
   const [codice, setCodice] = useState("");
   const [nome, setNome] = useState("");
   const [categoria, setCategoria] = useState("");
@@ -879,7 +914,7 @@ function CreaServizio({ onDone }: { onDone: () => void }) {
       daId: chiSei?.id,
       daNome: chiSei?.nome,
     });
-    onDone();
+    onDone(creato);
   };
 
   return (
@@ -1027,7 +1062,7 @@ function CreaServizio({ onDone }: { onDone: () => void }) {
       <div className="flex items-end justify-end gap-2 lg:col-span-4">
         <button
           type="button"
-          onClick={onDone}
+          onClick={() => onDone()}
           className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
         >
           Annulla

@@ -61,7 +61,7 @@ import {
   ListaReport,
 } from "@/components/risultato-report";
 import { addWidget, FORME_WIDGET, FORMA_WIDGET_LABELS, type FormaWidget } from "@/lib/widget-store";
-import { MODELLI_REPORT } from "@/lib/modelli-report";
+import { MODELLI_REPORT, type ModelloReport } from "@/lib/modelli-report";
 
 export default function PaginaReport() {
   return (
@@ -108,6 +108,11 @@ function Pagina() {
   const searchParams = useSearchParams();
   const apri = searchParams.get("apri");
   const [nuovo, setNuovo] = useState(false);
+  // MODELLO APERTO IN LETTURA (27/08/2026, richiesta utente): il modello
+  // pronto si apre e mostra i risultati SENZA salvarsi tra i report di
+  // sopra — diventa un report custom solo se si preme Salva (tipicamente
+  // dopo aver ritoccato i filtri).
+  const [modello, setModello] = useState<ModelloReport | null>(null);
 
   const isAdmin = role === "admin";
   const vedeSoldi = role === "admin" || role === "responsabile";
@@ -141,11 +146,12 @@ function Pagina() {
 
   const vai = (id: string | null) => {
     setNuovo(false);
+    setModello(null);
     router.push(id ? `/report?apri=${id}` : "/report");
   };
 
   // scheda aperta o maschera nuova ⇒ l'elenco sparisce (convenzione CRM)
-  const schedaAperta = !!aperto || nuovo;
+  const schedaAperta = !!aperto || nuovo || !!modello;
 
   return (
     <div className="space-y-4">
@@ -158,7 +164,9 @@ function Pagina() {
             {schedaAperta
               ? aperto
                 ? `Report — ${aperto.nome}`
-                : "Nuovo report"
+                : modello
+                  ? `Modello «${modello.nome}» — i risultati sono questi; con Salva diventa un tuo report`
+                  : "Nuovo report"
               : "I tuoi report e quelli condivisi con te, raggruppati per tipologia."}
           </p>
         </div>
@@ -182,6 +190,7 @@ function Pagina() {
       {schedaAperta ? (
         <SchedaReport
           report={aperto ?? null}
+          modello={aperto ? undefined : (modello ?? undefined)}
           onChiudi={() => vai(null)}
           vedeSoldi={vedeSoldi}
           isAdmin={isAdmin}
@@ -220,7 +229,13 @@ function Pagina() {
 
           {/* MODELLI PRONTI: i report degli Excel aziendali, già configurati */}
           {chiSei && (
-            <ModelliPronti vedeSoldi={vedeSoldi} onCreato={(id) => vai(id)} />
+            <ModelliPronti
+              vedeSoldi={vedeSoldi}
+              onApri={(m) => {
+                setNuovo(false);
+                setModello(m);
+              }}
+            />
           )}
         </>
       )}
@@ -321,12 +336,14 @@ function GruppoTipologia({
 }
 
 // ── I MODELLI PRONTI (dagli Excel aziendali) ────────────────────────────
+// Il click APRE il modello coi risultati, non lo salva (27/08/2026): tra i
+// report di sopra finisce solo se dalla scheda si preme Salva.
 function ModelliPronti({
   vedeSoldi,
-  onCreato,
+  onApri,
 }: {
   vedeSoldi: boolean;
-  onCreato: (id: string) => void;
+  onApri: (m: ModelloReport) => void;
 }) {
   const chiSei = useChiSei();
   const disponibili = MODELLI_REPORT.filter(
@@ -339,22 +356,16 @@ function ModelliPronti({
         <Sparkles className="h-4 w-4 text-amber-500" /> Modelli pronti
       </p>
       <p className="mb-2 text-xs text-slate-500">
-        I report dei vecchi Excel, già configurati: un click e sono tuoi (poi
-        li ritocchi come vuoi).
+        I report dei vecchi Excel, già configurati: un click e vedi i
+        risultati. Se lo ritocchi (o lo vuoi tenere), con Salva finisce tra i
+        tuoi report qui sopra.
       </p>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {disponibili.map((m) => (
           <button
             key={m.nome}
             type="button"
-            onClick={() => {
-              const creato = addReport({
-                ...m,
-                condivisoCon: [],
-                proprietario: chiSei.id,
-              });
-              onCreato(creato.id);
-            }}
+            onClick={() => onApri(m)}
             className="rounded-lg border border-slate-200 bg-white p-2.5 text-left hover:border-slate-300 hover:bg-slate-50"
           >
             <span className="block text-sm font-medium text-slate-800">
@@ -373,11 +384,15 @@ function ModelliPronti({
 // ── LA SCHEDA DEL REPORT: costruttore + anteprima ───────────────────────
 function SchedaReport({
   report,
+  modello,
   onChiudi,
   vedeSoldi,
   isAdmin,
 }: {
   report: Report | null; // null = nuovo
+  /** modello pronto aperto in lettura: la bozza parte già configurata, ma
+   *  NON è salvata — diventa un report solo col pulsante Salva */
+  modello?: ModelloReport;
   onChiudi: () => void;
   vedeSoldi: boolean;
   isAdmin: boolean;
@@ -391,24 +406,30 @@ function SchedaReport({
   const [bozza, setBozza] = useState<Omit<Report, "id" | "createdAt">>(() =>
     report
       ? { ...report }
-      : {
-          nome: "",
-          tipologia: "",
-          fonte: FONTI.find((f) => vedeSoldi || !f.gated)?.id ?? "aziende",
-          filtri: [],
-          colonne: [],
-          forme: ["tabella"],
-          condivisoCon: [],
-          proprietario: chiSei?.id ?? "",
-        },
+      : modello
+        ? { ...modello, condivisoCon: [], proprietario: chiSei?.id ?? "" }
+        : {
+            nome: "",
+            tipologia: "",
+            fonte: FONTI.find((f) => vedeSoldi || !f.gated)?.id ?? "aziende",
+            filtri: [],
+            colonne: [],
+            forme: ["tabella"],
+            condivisoCon: [],
+            proprietario: chiSei?.id ?? "",
+          },
   );
   const [salvatoOra, setSalvatoOra] = useState(false);
   const [daSalvare, setDaSalvare] = useState(!report);
+  // il report NATO QUI col primo Salva (da "nuovo" o da un modello): i
+  // salvataggi successivi lo AGGIORNANO invece di crearne un doppione
+  const [creatoId, setCreatoId] = useState<string | null>(null);
   // se cambia il report aperto (navigazione), la bozza si riallinea
   useEffect(() => {
     if (report) {
       setBozza({ ...report });
       setDaSalvare(false);
+      setCreatoId(null);
     }
   }, [report]);
 
@@ -444,8 +465,10 @@ function SchedaReport({
       proprietario: bozza.proprietario || chiSei.id,
     };
     if (report) updateReport(report.id, pulita);
+    else if (creatoId) updateReport(creatoId, pulita);
     else {
       const creato = addReport(pulita);
+      setCreatoId(creato.id);
       // si resta sulla scheda appena creata
       window.history.replaceState(null, "", `/report?apri=${creato.id}`);
     }
