@@ -78,7 +78,7 @@ function Piani() {
   const daAprire = params.get("apri");
 
   // Arrivando dal giro mensile: se il piano di quel mese non c'è ancora, si
-  // crea qui, con le tappe copiate dal giro.
+  // crea qui.
   useEffect(() => {
     if (!daGiro) return;
     const l = lavori.find((x) => x.id === daGiro);
@@ -95,9 +95,6 @@ function Piani() {
       servizioCodice: l.servizioCodice,
       servizioNome: l.titolo,
       mese,
-      scadenzaInvio: l.scadenzaInvio,
-      scadenzaOk: l.scadenzaOk,
-      scadenzaPiano: l.scadenzaPiano,
       creatoDaId: chiSei?.id,
       creatoDaNome: chiSei?.nome,
     });
@@ -276,25 +273,6 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
 
       {/* LE TAPPE, quelle vere del giro: si vedono quando ci sono (il mese
           di avvio e le campagne non le hanno: il loro piano è senza gabbie). */}
-      {(p.scadenzaInvio || p.scadenzaOk || p.scadenzaPiano) && (
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-        <span>
-          Da mandare entro <strong>{fmt(p.scadenzaInvio)}</strong>
-        </span>
-        <span>
-          OK del cliente entro <strong>{fmt(p.scadenzaOk)}</strong>
-        </span>
-        <span>
-          Definitivo il <strong>{fmt(p.scadenzaPiano)}</strong>
-        </span>
-        {giro?.scadenza && (
-          <span className="text-amber-700/80">
-            (i lavori del mese entro {fmt(giro.scadenza)})
-          </span>
-        )}
-      </div>
-      )}
-
       {/* AZIONI del giro col cliente */}
       <div className="flex flex-wrap items-center gap-2">
         <button

@@ -77,6 +77,31 @@ export function bonificaContattiProva(): boolean {
 }
 
 /**
+ * 🧹 RIPARTENZA DEL CALCOLO SCADENZE (28/08/2026, una volta per browser).
+ * È cambiata la regola con cui nascono i giri mensili: via il «15 + 5»,
+ * via le date sulle singole voci del preventivo, e il primo piano nel mese
+ * della «Scadenza esecuzione lavori». I progetti e i piani nati con le
+ * regole vecchie porterebbero date che non vogliono più dire niente:
+ * l'utente ha chiesto di buttarli (erano ancora prove) e di rimettere i
+ * preventivi come NON accettati, così si riaccettano col calcolo nuovo.
+ * Qui si svuota la copia locale; il database lo pulisce il blocco SQL
+ * `supabase/ripartenza-scadenze.sql`.
+ */
+export function ripartenzaScadenze(): boolean {
+  const FLAG = "crm-ripartenza-scadenze-20260828";
+  if (leggiLocale(FLAG)) return false;
+  salvaLocale("crm-lavori", "[]");
+  salvaLocale("crm-piani", "[]");
+  // i preventivi restano, ma tornano «Pronto»: nessuno è più accettato
+  const prev = leggi("crm-archivio-preventivi").map((p) =>
+    p.stato === "accettato" ? { ...p, stato: "pronto" } : p,
+  );
+  salvaLocale("crm-archivio-preventivi", JSON.stringify(prev));
+  salvaLocale(FLAG, new Date().toISOString());
+  return true;
+}
+
+/**
  * ⚰️ LE CANCELLATE PER SEMPRE (23/08/2026): la fusione della
  * sincronizzazione è un'UNIONE — una riga eliminata in un browser può
  * risorgere dalla copia locale di un altro. Per le cancellazioni volute e

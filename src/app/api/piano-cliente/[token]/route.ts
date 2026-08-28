@@ -42,7 +42,7 @@ async function pianoDelToken(token: string) {
   const { data } = await db
     .from("piani")
     .select(
-      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, scadenza_ok, risposta_at, creato_da_id",
+      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, risposta_at, creato_da_id",
     )
     .eq("token_cliente", token)
     .maybeSingle();
@@ -91,7 +91,6 @@ export async function GET(
       obiettivo: piano.obiettivo ?? undefined,
       osservazioni: piano.note_cliente ?? undefined,
       firma: piano.firma_cliente ?? undefined,
-      scadenzaOk: piano.scadenza_ok ?? undefined,
       rispostaAt: piano.risposta_at ?? undefined,
       righe: ((righe ?? []) as RigaDb[]).map((r) => ({
         id: r.id,

@@ -35,7 +35,6 @@ type PianoCliente = {
   obiettivo?: string;
   osservazioni?: string;
   firma?: string;
-  scadenzaOk?: string;
   rispostaAt?: string;
   righe: RigaCliente[];
 };
@@ -219,13 +218,6 @@ export default function PaginaPianoCliente() {
             <span className="text-slate-400"> · obiettivo: {piano.obiettivo}</span>
           )}
         </p>
-        {!bloccato && piano.scadenzaOk && (
-          <p className="mt-1 text-[11px] text-slate-500">
-            Le chiediamo cortesemente una risposta entro il{" "}
-            <strong>{fmt(piano.scadenzaOk)}</strong>. Trascorso quel termine il
-            piano si intende approvato e le lavorazioni partono come indicato.
-          </p>
-        )}
       </header>
 
       {bloccato ? (

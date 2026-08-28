@@ -434,18 +434,15 @@ export function SchedaAzienda({
             gestione: i promemoria si mettono a CALENDARIO, non in
             anagrafica. I campi tipo/quando/fatto restano nel dato. */}
 
-        {/* TAPPE DEI PIANI MENSILI SU MISURA: vuote valgono quelle del
-            prodotto/servizio. Servono per i clienti che rispondono in due
-            giorni e per quelli che ne vogliono due settimane. */}
+        {/* Il monte ore pattuito col cliente. I «tempi dei piani» che
+            stavano qui accanto (15 + 5) sono stati tolti il 28/08/2026. */}
         <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 sm:col-span-2 lg:col-span-3">
           <span className="block text-xs font-medium text-slate-600">
-            Lavoro mensile — ore pattuite e tempi dei piani
+            Lavoro mensile — ore pattuite
           </span>
           <span className="mb-2 block text-[11px] text-slate-400">
-            Le ore/mese concordate col cliente servono ai report (residuo =
-            pattuite meno fatte). I tempi valgono solo per i servizi che si
-            ripetono ogni mese: vuoti, comandano quelli del prodotto/servizio
-            (di fabbrica: piano entro il 15, poi 5 giorni al cliente).
+            Le ore/mese concordate col cliente servono ai report: il residuo
+            del mese sono le ore pattuite meno quelle davvero fatte.
           </span>
           <div className="flex flex-wrap gap-3">
             {/* Il monte ore pattuito: serve al Residuo dei report (ore
@@ -465,52 +462,6 @@ export function SchedaAzienda({
                   set({
                     oreMese:
                       e.target.value === "" ? undefined : Number(e.target.value),
-                  })
-                }
-                className="input max-w-[9rem]"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">
-                Piano al cliente entro il giorno
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={28}
-                step={1}
-                inputMode="numeric"
-                placeholder="come il servizio"
-                value={c.giorniPreparazione ?? ""}
-                onChange={(e) =>
-                  set({
-                    giorniPreparazione:
-                      e.target.value === ""
-                        ? undefined
-                        : Number(e.target.value),
-                  })
-                }
-                className="input max-w-[9rem]"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-medium text-slate-500">
-                Giorni per il suo ok
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                step={1}
-                inputMode="numeric"
-                placeholder="come il servizio"
-                value={c.giorniOkCliente ?? ""}
-                onChange={(e) =>
-                  set({
-                    giorniOkCliente:
-                      e.target.value === ""
-                        ? undefined
-                        : Number(e.target.value),
                   })
                 }
                 className="input max-w-[9rem]"

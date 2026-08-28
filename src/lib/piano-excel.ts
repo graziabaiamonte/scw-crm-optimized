@@ -98,7 +98,7 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
 
   f.mergeCells("A3:H3");
   f.getCell("A3").value =
-    `Le chiediamo cortesemente una risposta entro il ${fmt(p.scadenzaOk)}. ` +
+    "Le chiediamo cortesemente di farci avere una risposta. " +
     "Trascorso quel termine il piano si intende approvato e le lavorazioni partono come indicato.";
   f.getCell("A3").font = { size: 10, color: { argb: "FF475569" } };
   f.getCell("A3").alignment = { wrapText: true, vertical: "top" };

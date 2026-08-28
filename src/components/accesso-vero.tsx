@@ -90,6 +90,7 @@ export function AccessoVero() {
         riparaPerUtente,
         bonificaFineCollaudo,
         bonificaContattiProva,
+        ripartenzaScadenze,
         rimuoviCancellatePerSempre,
         scollegaAziendeMorte,
       } = await import("@/lib/riparazioni");
@@ -97,6 +98,7 @@ export function AccessoVero() {
       // la fusione poi riscarica dal database solo ciò che esiste davvero
       bonificaFineCollaudo();
       bonificaContattiProva();
+      ripartenzaScadenze();
       // e le righe cancellate apposta, che l'unione farebbe risorgere
       rimuoviCancellatePerSempre();
       // e via i collegamenti ad aziende/persone che non esistono più:

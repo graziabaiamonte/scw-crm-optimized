@@ -15,10 +15,6 @@ import {
   sezioniDi,
   ricorrenteMensileDi,
   eCampagna,
-  giorniPreparazioneDi,
-  giorniOkClienteDi,
-  GIORNI_PREPARAZIONE_DEFAULT,
-  GIORNI_OK_CLIENTE_DEFAULT,
 } from "@/lib/servizi-store";
 import { areaDiServizio } from "@/lib/roles";
 import type { DatiCampagna } from "@/lib/campagne";
@@ -139,30 +135,20 @@ export type Lavoro = {
   mese?: string;
   numeroGiro?: number; // 3 di 24
   giriTotali?: number;
-  /**
-   * MESE DI AVVIO: il primo mese pieno dopo l'accettazione serve a preparare
-   * il materiale e a far partire gli step iniziali (linee guida, tono di
-   * voce, accessi, template). Non ha un piano da far approvare al cliente:
-   * il primo piano ufficiale è quello del mese dopo, e si prepara proprio
-   * dentro questo mese.
-   */
+  /** STORICO: il vecchio «mese di avvio» (tolto il 28/08/2026, quando il
+   *  piano ha smesso di essere un cancello). Nessuno lo legge più. */
   giroDiAvvio?: boolean;
   /** STORICO: la vecchia catena delle campagne (tolta il 28/08/2026).
    *  Nessuno lo legge più; resta perché i dati vecchi ce l'hanno scritto. */
   sbloccaDopoId?: string;
-  /** Da quando compare nella sveglia: apertura della finestra di
-   *  preparazione del piano: il 1° del mese precedente. Prima di questa data
-   *  il giro esiste ma non disturba nessuno. */
+  /** DA QUANDO COMPARE NELLA SVEGLIA (28/08/2026): l'ultimo giorno del mese
+   *  precedente al suo. Prima di allora il giro esiste ma non disturba
+   *  nessuno. Il primo giro di un contratto non ce l'ha: si vede subito. */
   apreIl?: string;
-  /** Entro quando il piano va PREPARATO E MANDATO al cliente (di fabbrica il
-   *  15 del mese precedente). */
+  /** STORICO: le vecchie tappe del «15 + 5», tolte il 28/08/2026. Nessuno
+   *  le legge più; restano perché i dati vecchi le hanno scritte. */
   scadenzaInvio?: string;
-  /** Entro quando ci si aspetta l'OK del cliente (5 giorni dopo l'invio): se
-   *  non risponde, l'ok si dà per dato. */
   scadenzaOk?: string;
-  /** Entro quando il piano è DEFINITIVO, modifiche comprese: il giorno prima
-   *  che il mese cominci. Diversa da `scadenza`, che è la fine del mese in
-   *  cui il lavoro va eseguito. */
   scadenzaPiano?: string;
   /**
    * DATI CAMPAGNA — solo per i progetti/giri di un servizio marcato «È una
@@ -207,35 +193,10 @@ export function avvioFatto(l: Lavoro): boolean {
     .every((s) => s.step.every((x) => x.fatto));
 }
 
-/**
- * Il piano del mese è pronto e approvato? È la prima sezione dei giri
- * mensili. Serve alla sveglia per sapere quale scadenza mostrare: prima
- * quella del piano, poi quella dei lavori del mese.
- */
-/**
- * La tappa del piano che l'operativo ha davanti ADESSO: mandarlo al cliente,
- * oppure aspettare il suo ok. Torna null se il piano è chiuso, se è il mese
- * di avvio o se il progetto non è un giro mensile: in quel caso la data che
- * conta è la consegna dei lavori.
- */
-export function tappaCorrente(
-  l: Lavoro,
-): { nome: "invio" | "ok"; quando?: string } | null {
-  if (!l.mese || l.giroDiAvvio) return null;
-  const sez = (l.sezioni ?? [])[0];
-  if (!sez) return null;
-  const [prep, ok] = sez.step;
-  if (prep && !prep.fatto) return { nome: "invio", quando: l.scadenzaInvio };
-  if (ok && !ok.fatto) return { nome: "ok", quando: l.scadenzaOk };
-  return null;
-}
-
-export function pianoApprovato(l: Lavoro): boolean {
-  // il mese di avvio non ha un piano da far approvare
-  if (!l.mese || l.giroDiAvvio) return true;
-  const sez = (l.sezioni ?? [])[0];
-  return !sez || sez.step.every((s) => s.fatto);
-}
+// LE TAPPE DEL PIANO NON ESISTONO PIÙ (28/08/2026): niente «piano da
+// mandare entro», niente «ok atteso entro», niente cancello che chiude il
+// mese in attesa del cliente. Nella sveglia si mostra sempre e solo la
+// consegna dei lavori del giro.
 
 /** Il progetto è concluso quando TUTTI gli step di TUTTE le sezioni sono fatti. */
 export function progettoConcluso(l: Lavoro): boolean {
@@ -409,43 +370,6 @@ export function fineDelMese(mese: string): Date {
   return new Date(a, m, 0, 23, 59, 0, 0);
 }
 
-/**
- * LE TAPPE DEL PIANO di un mese, che si svolgono tutte dentro il mese
- * PRECEDENTE (regola dell'azienda):
- * - `apre`: il 1° del mese precedente, quando gli operativi possono partire;
- * - `invio`: entro il giorno 15 il piano va preparato e mandato al cliente;
- * - `ok`: il cliente ha 5 giorni per rispondere (quindi entro il 20); se non
- *    risponde, l'ok si dà per dato;
- * - `definitivo`: i giorni che restano fino a fine mese servono alle
- *    modifiche, e all'ultimo istante il piano è definitivo e va in calendario.
- * Esempio per il piano di novembre: apre il 1° ottobre, invio entro il 15
- * ottobre, ok entro il 20, definitivo il 31 — e novembre parte.
- */
-export function tappePiano(
-  mese: string,
-  giorniPreparazione: number,
-  giorniOkCliente: number,
-): { apre: Date; invio: Date; ok: Date; definitivo: Date } {
-  const primo = primoDelMese(mese);
-  const precedente = piuMesi(mese, -1);
-  const apre = primoDelMese(precedente);
-  const fine = fineDelMese(precedente);
-  // fine giornata del giorno indicato, senza sbordare dal mese
-  const aFineGiorno = (giorno: number) => {
-    const d = new Date(apre);
-    d.setDate(Math.min(Math.max(1, Math.round(giorno)), fine.getDate()));
-    d.setHours(23, 59, 0, 0);
-    return d;
-  };
-  const invio = aFineGiorno(giorniPreparazione);
-  const ok = aFineGiorno(giorniPreparazione + giorniOkCliente);
-  // il definitivo è l'ultimo istante del mese precedente: il giorno prima
-  // che il mese di lavoro cominci
-  const definitivo = new Date(primo);
-  definitivo.setMinutes(definitivo.getMinutes() - 1);
-  return { apre, invio, ok, definitivo };
-}
-
 /** La sveglia lo mostra? I giri dei mesi lontani restano fuori dai piedi
  *  finché non si apre la loro finestra di preparazione. */
 export function finestraAperta(l: Lavoro, adesso: Date = new Date()): boolean {
@@ -462,7 +386,7 @@ export function titoloProgetto(l: Lavoro): string {
       : "";
   // per i giri mensili il mese conta più del numero: "· settembre 2026"
   const mese = l.mese
-    ? ` · ${etichettaMese(l.mese)}${l.giroDiAvvio ? " (avvio)" : ""}`
+    ? ` · ${etichettaMese(l.mese)}`
     : "";
   return `${l.cliente ? `${l.cliente} · ` : ""}${l.titolo}${pezzo}${mese}`;
 }
@@ -571,10 +495,7 @@ function riparaSezioni(elenco: Lavoro[]): boolean {
         fatto: false,
       })),
     }));
-    l.sezioni =
-      l.mese && !l.giroDiAvvio
-        ? [sezionePiano(l.mese), ...base]
-        : base;
+    l.sezioni = base;
     riparato = true;
   }
   return riparato;
@@ -620,33 +541,6 @@ export function addLavoro(l: NuovoLavoro): Lavoro {
 // (formula, ritoccabile dall'Admin al passaggio) e scadenza concordata col
 // cliente. Auto-assegnata all'operativo dell'area, con NOTIFICA anche al
 // referente operativo. I compiti li creerà l'operativo prendendola in carico.
-/**
- * La sezione BLOCCANTE che apre ogni giro mensile: finché il piano del mese
- * non è pronto e il cliente non ha detto sì, il resto del giro resta chiuso
- * — è la regola dell'utente («solo con l'ok del cliente si va in calendario»).
- * Quando ci sarà la tabella del piano, questi due step si spunteranno da soli.
- */
-function sezionePiano(mese: string): SezioneProgetto {
-  return {
-    id: crypto.randomUUID(),
-    nome: `Piano di ${etichettaMese(mese)}`,
-    bloccante: true,
-    step: [
-      {
-        id: crypto.randomUUID(),
-        testo: `Preparare il piano di ${etichettaMese(mese)} e mandarlo al cliente`,
-        fatto: false,
-      },
-      {
-        id: crypto.randomUUID(),
-        testo:
-          "OK del cliente (se non risponde entro la scadenza vale come dato)",
-        fatto: false,
-      },
-    ],
-  };
-}
-
 export function generaTaskDaPreventivo(params: {
   preventivoId: string;
   clienteNome: string;
@@ -657,14 +551,11 @@ export function generaTaskDaPreventivo(params: {
   durataMesi?: number;
   /** Tappe dei piani su misura per QUESTO cliente: se ci sono vincono su
    *  quelle del prodotto/servizio. */
-  giorniPreparazioneCliente?: number;
-  giorniOkClienteCliente?: number;
   righe: {
     codice: string;
     nome: string;
     quantita: number;
     ore?: number;
-    scadenza?: string; // scadenza pattuita per QUESTA riga
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
   creatoDaId?: string;
@@ -695,7 +586,6 @@ export function generaTaskDaPreventivo(params: {
     const oreUnitarie =
       riga.ore ?? (servizio ? (oreStimate(servizio) ?? undefined) : undefined);
     const pezzi = Math.max(1, Math.round(riga.quantita || 1));
-    const scadenzaRiga = riga.scadenza || params.scadenza;
 
     // LE CAMPAGNE PUBBLICITARIE: niente giri mensili — un progetto (col
     // suo piano) PER OGNI campagna venduta, tante quante ne dice la
@@ -710,24 +600,15 @@ export function generaTaskDaPreventivo(params: {
     const mesi = ricorrente
       ? Math.max(1, Math.round(params.durataMesi ?? 1))
       : 1;
-    // A CASCATA: prima quello che è scritto sul cliente, poi quello del
-    // prodotto/servizio, e solo alla fine il valore di fabbrica.
-    const giorniPrep =
-      params.giorniPreparazioneCliente ??
-      (servizio ? giorniPreparazioneDi(servizio) : GIORNI_PREPARAZIONE_DEFAULT);
-    const giorniOk =
-      params.giorniOkClienteCliente ??
-      (servizio ? giorniOkClienteDi(servizio) : GIORNI_OK_CLIENTE_DEFAULT);
-    // Il primo giro è il mese SUCCESSIVO all'accettazione, e qualunque sia il
-    // giorno in cui il preventivo è stato accettato quel mese è INTERO: è il
-    // MESE DI AVVIO, dedicato a preparare il materiale e a far partire gli
-    // step iniziali. Il primo mese ufficiale, quello col piano da far
-    // approvare, è quello dopo — e il suo piano si prepara proprio durante
-    // l'avvio. Dei mesi venduti, quindi, il primo è di avvio e gli altri
-    // hanno il piano.
-    const primoMese = piuMesi(chiaveMese(new Date()), 1);
-    // con un mese solo venduto non ha senso bruciarlo in avvio: si pianifica
-    const conAvvio = ricorrente && mesi >= 2;
+    // IL MESE DEL PRIMO GIRO (28/08/2026, regola dell'utente): è il mese
+    // della data «Scadenza esecuzione lavori» del preventivo — è quella
+    // data a dire quando il lavoro comincia davvero, non il giorno in cui
+    // si accetta. Senza quella data si ripiega sul mese corrente.
+    // Il primo giro si vede SUBITO nella sveglia; i successivi compaiono
+    // l'ultimo giorno del mese precedente al loro.
+    const primoMese = chiaveMese(
+      params.scadenza ? new Date(params.scadenza) : new Date(),
+    );
 
     // Le sezioni del servizio, copiate NUOVE ogni volta: due giri non devono
     // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.
@@ -750,26 +631,12 @@ export function generaTaskDaPreventivo(params: {
     for (let n = 1; n <= pezzi; n++) {
       for (let g = 1; g <= mesi; g++) {
         const mese = ricorrente ? piuMesi(primoMese, g - 1) : undefined;
-        // il primo giro dei ricorrenti è l'avvio: nessun piano da approvare,
-        // e si vede subito nella sveglia perché il lavoro parte adesso
-        const avvio = conAvvio && g === 1;
-        const tappe =
-          mese && !avvio ? tappePiano(mese, giorniPrep, giorniOk) : null;
-        // LA CONSEGNA PATTUITA VALE SUL PRIMO MESE (27/08/2026, richiesta
-        // utente): se il preventivo (o la singola voce) dice «lavori entro
-        // il…», il PRIMO giro rispetta QUELLA data invece di prendersi
-        // tutto il mese — è quello che il cliente si aspetta di vedere per
-        // primo. Dal secondo mese in poi comanda il calendario dei mesi:
-        // si lavora dentro il mese e il piano segue la regola 15+5.
-        // Una consegna che cade PRIMA che il mese cominci non si potrebbe
-        // rispettare (nessuno step ci starebbe dentro): lì resta fine mese.
-        const consegnaPattuita =
-          mese &&
-          g === 1 &&
-          scadenzaRiga &&
-          new Date(scadenzaRiga) >= primoDelMese(mese)
-            ? scadenzaRiga
-            : undefined;
+        // il primo giro non aspetta niente: si vede subito. Gli altri
+        // compaiono l'ultimo giorno del mese precedente al loro, così c'è
+        // il tempo di preparare il piano prima che il mese cominci.
+        const apreIl =
+          mese && g > 1 ? fineDelMese(piuMesi(mese, -1)) : undefined;
+
         const sezioniGiro = sezioniServizio();
         const item = addLavoro({
           titolo: riga.nome,
@@ -780,12 +647,11 @@ export function generaTaskDaPreventivo(params: {
           assegnatiNomi: operatori.length
             ? operatori.map((o) => o.nome)
             : undefined,
-          // il giro si lavora DENTRO il suo mese (salvo la consegna pattuita
-          // sul primo); la scadenza del piano è un'altra cosa e sta in
-          // `scadenzaPiano`
+          // il giro si lavora DENTRO il suo mese; una tantum e campagne
+          // prendono la consegna scritta sul preventivo
           scadenza: mese
-            ? (consegnaPattuita ?? fineDelMese(mese).toISOString())
-            : scadenzaRiga,
+            ? fineDelMese(mese).toISOString()
+            : params.scadenza,
           stato: "da_fare",
           preventivoId: params.preventivoId,
           servizioCodice: riga.codice,
@@ -795,20 +661,13 @@ export function generaTaskDaPreventivo(params: {
           mese,
           numeroGiro: mese ? g : undefined,
           giriTotali: mese ? mesi : undefined,
-          giroDiAvvio: avvio || undefined,
-          apreIl: tappe?.apre.toISOString(),
-          scadenzaInvio: tappe?.invio.toISOString(),
-          scadenzaOk: tappe?.ok.toISOString(),
-          scadenzaPiano: tappe?.definitivo.toISOString(),
+          apreIl: apreIl?.toISOString(),
           // chi potrà vederlo e lavorarlo (dall'anagrafica del servizio)
           gruppoId: servizio?.gruppoId,
           specializzazioni: servizio?.specializzazioni,
-          // gli step del servizio, congelati su questo progetto; nei giri
-          // mensili davanti a tutto c'è il piano da far approvare
-          sezioni:
-            mese && !avvio
-              ? [sezionePiano(mese), ...(sezioniGiro ?? [])]
-              : sezioniGiro,
+          // gli step del servizio, congelati su questo progetto: dal
+          // 28/08/2026 il piano non è più una sezione bloccante davanti
+          sezioni: sezioniGiro,
           // il budget ore è per pezzo (ogni pezzo è un progetto a sé)
           oreBudget:
             riga.ore != null

@@ -19,10 +19,6 @@ import {
   ricorrenteMensileDi,
   eCampagna,
   PIATTAFORME_CAMPAGNA,
-  giorniPreparazioneDi,
-  giorniOkClienteDi,
-  GIORNI_PREPARAZIONE_DEFAULT,
-  GIORNI_OK_CLIENTE_DEFAULT,
   type SezioneServizio,
   COSTO_ORARIO,
   MARGINE,
@@ -45,7 +41,6 @@ import {
   chiaveMese,
   piuMesi,
   etichettaMese,
-  tappePiano,
   fineDelMese,
 } from "@/lib/lavori-store";
 import { useNumeri, numeroDi } from "@/lib/progressivi-store";
@@ -674,20 +669,6 @@ function RicorrenteMensile({
   aggiorna: (patch: Partial<Servizio>) => void;
 }) {
   const acceso = ricorrenteMensileDi(s);
-  const prep = giorniPreparazioneDi(s);
-  const okCliente = giorniOkClienteDi(s);
-  // l'esempio si fa sul primo mese davvero pianificabile: il mese di avvio è
-  // quello prossimo, quindi il primo piano è quello del mese dopo
-  const meseEsempio = piuMesi(chiaveMese(new Date()), 2);
-  const { apre, invio, ok, definitivo } = tappePiano(
-    meseEsempio,
-    prep,
-    okCliente,
-  );
-  const gg = (d: Date) =>
-    d.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
-  // quanti giorni restano per le modifiche, dopo l'ok del cliente
-  const perModifiche = fineDelMese(piuMesi(meseEsempio, -1)).getDate() - (prep + okCliente);
 
   return (
     <div
@@ -712,90 +693,12 @@ function RicorrenteMensile({
             (social, campagne, mail marketing, Google Business Profile…).
             Accendendolo, il preventivo accettato non crea un progetto solo:
             crea <strong className="font-medium">un giro per ogni mese</strong>{" "}
-            venduto, e ogni giro comincia dal piano da far approvare al
-            cliente.
+            venduto. Il primo si vede subito, gli altri compaiono da soli
+            l&apos;ultimo giorno del mese precedente.
           </span>
         </span>
       </label>
 
-      {acceso && (
-        <div className="mt-2 border-t border-amber-200/70 pt-2">
-          {/* Le tappe: si preparano i piani nei primi giorni del mese, poi il
-              cliente ha i suoi giorni per l'ok, e quel che resta del mese
-              serve alle modifiche. */}
-          <div className="flex flex-wrap gap-3">
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-500">
-                Piano al cliente entro il giorno
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={28}
-                step={1}
-                inputMode="numeric"
-                placeholder={String(GIORNI_PREPARAZIONE_DEFAULT)}
-                value={s.giorniPreparazione ?? ""}
-                onChange={(e) =>
-                  aggiorna({
-                    giorniPreparazione:
-                      e.target.value === ""
-                        ? undefined
-                        : Number(e.target.value),
-                  })
-                }
-                className="input max-w-[7rem]"
-              />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-500">
-                Giorni al cliente per l&apos;ok
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                step={1}
-                inputMode="numeric"
-                placeholder={String(GIORNI_OK_CLIENTE_DEFAULT)}
-                value={s.giorniOkCliente ?? ""}
-                onChange={(e) =>
-                  aggiorna({
-                    giorniOkCliente:
-                      e.target.value === ""
-                        ? undefined
-                        : Number(e.target.value),
-                  })
-                }
-                className="input max-w-[7rem]"
-              />
-            </label>
-          </div>
-          <span className="mt-1.5 block text-[11px] text-slate-500">
-            Esempio col piano di{" "}
-            <strong className="font-medium">
-              {etichettaMese(meseEsempio)}
-            </strong>
-            : gli operativi lo preparano dal{" "}
-            <strong className="font-medium">{gg(apre)}</strong> e lo mandano al
-            cliente entro il{" "}
-            <strong className="font-medium">{gg(invio)}</strong>; il cliente
-            risponde entro il <strong className="font-medium">{gg(ok)}</strong>{" "}
-            (se non risponde, l&apos;ok si dà per dato)
-            {perModifiche > 0 && (
-              <>
-                ; restano{" "}
-                <strong className="font-medium">
-                  {perModifiche} giorni
-                </strong>{" "}
-                per le modifiche
-              </>
-            )}
-            , e il <strong className="font-medium">{gg(definitivo)}</strong> il
-            piano è definitivo e va in calendario.
-          </span>
-        </div>
-      )}
     </div>
   );
 }

@@ -644,13 +644,9 @@ const TABELLE: Tabella[] = [
       ["mese", "mese"],
       ["numeroGiro", "numero_giro"],
       ["giriTotali", "giri_totali"],
-      ["giroDiAvvio", "giro_di_avvio", false],
       // 24/08/2026: la catena delle campagne (una si sblocca dopo l'altra)
       ["sbloccaDopoId", "sblocca_dopo_id"],
       ["apreIl", "apre_il"],
-      ["scadenzaInvio", "scadenza_invio"],
-      ["scadenzaOk", "scadenza_ok"],
-      ["scadenzaPiano", "scadenza_piano"],
       // 19/08/2026: i numeri della campagna del mese (oggetto jsonb intero)
       ["campagna", "campagna"],
       ["fatto", "fatto", false],
@@ -747,9 +743,6 @@ const TABELLE: Tabella[] = [
       // 24/08/2026: il link univoco del cliente e la sua firma online
       ["tokenCliente", "token_cliente"],
       ["firmaCliente", "firma_cliente"],
-      ["scadenzaInvio", "scadenza_invio"],
-      ["scadenzaOk", "scadenza_ok"],
-      ["scadenzaPiano", "scadenza_piano"],
       ["inviatoAt", "inviato_at"],
       ["rispostaAt", "risposta_at"],
       ["approvatoAt", "approvato_at"],

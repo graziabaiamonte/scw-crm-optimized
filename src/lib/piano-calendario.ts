@@ -2,15 +2,14 @@
 
 // L'ANELLO CHE CHIUDE IL FLUSSO — righe approvate ⇒ impegni in calendario.
 //
-// Quando arriva l'OK del cliente (vero o tacito):
+// Quando arriva l'OK del cliente (dal 28/08/2026 il piano non è più un
+// cancello: nessuna sezione bloccante da spuntare, il lavoro può partire
+// anche prima):
 //   1. il piano si timbra approvato (piani-store);
-//   2. nella sezione bloccante «Piano di <mese>» del giro i due step si
-//      spuntano DA SOLI — l'ok del cliente È il loro compimento — e così
-//      il mese si sblocca;
-//   3. ogni riga approvata con una data diventa uno STEP del giro nella
+//   2. ogni riga approvata con una data diventa uno STEP del giro nella
 //      sezione «Contenuti approvati dal cliente», programmato al suo
 //      giorno: da lì sta in calendario e nella sveglia come tutto il resto;
-//   4. la riga si timbra "programmato"; quando poi lo step si spunta, la
+//   3. la riga si timbra "programmato"; quando poi lo step si spunta, la
 //      riga diventa "pubblicato" (lo fa aggiornaStep in lavori-store).
 //
 // Questo modulo è il PONTE tra i due store: importa entrambi, e nessuno
@@ -91,26 +90,6 @@ export function approvaEManda(
     ...sez,
     step: [...sez.step],
   }));
-
-  // ── 2. la sezione «Piano di <mese>» si spunta da sola ────────────────
-  // L'ok del cliente È il compimento dei suoi due step: tenerli da spuntare
-  // a mano sarebbe un doppio lavoro (e il mese resterebbe bloccato).
-  for (const sez of sezioni) {
-    if (!sez.nome.startsWith("Piano di ")) continue;
-    sez.step = sez.step.map((s) =>
-      s.fatto
-        ? s
-        : {
-            ...s,
-            fatto: true,
-            fattoAt: adesso,
-            fattoDaId: opts?.daId,
-            fattoDaNome: opts?.daNome
-              ? `${opts.daNome} (ok del cliente)`
-              : "OK del cliente",
-          },
-    );
-  }
 
   // ── 3. le righe approvate diventano step programmati ─────────────────
   let contenuti = sezioni.find((s) => s.nome === SEZIONE_CONTENUTI);

@@ -176,10 +176,8 @@ export type Piano = {
   tokenCliente?: string;
   /** La firma scritta dal cliente nel modulo online. */
   firmaCliente?: string;
-  // Le tappe, copiate dal giro così restano anche se il servizio cambia
-  scadenzaInvio?: string;
-  scadenzaOk?: string;
-  scadenzaPiano?: string;
+  // (Le tappe copiate dal giro sono state tolte il 28/08/2026 insieme al
+  // «15 + 5»: il piano non ha più scadenze proprie.)
   // ── TIMBRI: da questi escono le statistiche (puntualità di invio, tempo di
   // risposta del cliente, quanti giri di modifiche, % approvata al primo
   // invio). Li mette il CRM da sé, non si scrivono a mano.
@@ -236,9 +234,6 @@ type Parametri = {
   servizioCodice?: string;
   servizioNome: string;
   mese: string;
-  scadenzaInvio?: string;
-  scadenzaOk?: string;
-  scadenzaPiano?: string;
   creatoDaId?: string;
   creatoDaNome?: string;
 };

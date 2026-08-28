@@ -35,9 +35,6 @@ export type RigaPreventivo = {
   quantita: number;
   descrizione?: string; // testo che il cliente legge sotto la voce
   iva?: number; // % IVA della riga (senza indicazione vale il 22%)
-  /** Scadenza pattuita per QUESTA voce: parte da quella del preventivo e
-   *  poi si può cambiare riga per riga (progetti diversi, tempi diversi). */
-  scadenza?: string;
   // Sconto DI RIGA (dall'anagrafica Sconti del Super Admin, oppure scritto a
   // mano). Si salva anche la percentuale, non solo l'id: così un preventivo
   // già inviato non cambia valore se poi quello sconto viene modificato.
@@ -153,8 +150,7 @@ export function addRiga(r: Omit<RigaPreventivo, "quantita">) {
     ? d.righe.map((x) =>
         x.codice === r.codice ? { ...x, quantita: x.quantita + 1 } : x,
       )
-    : // la voce nuova nasce con la scadenza del preventivo
-      [...d.righe, { ...r, quantita: 1, scadenza: r.scadenza ?? d.scadenza }];
+    : [...d.righe, { ...r, quantita: 1 }];
   write({ ...d, righe, inviatoA: undefined, inviatoAt: undefined });
 }
 
@@ -228,21 +224,13 @@ export function setScontoRiga(codice: string, scontoId: string, pct: number) {
   });
 }
 /**
- * Scadenza generale del preventivo. Si porta dietro le righe: quelle che
- * seguivano la vecchia data si aggiornano, quelle a cui hai messo una data
- * tua restano come stanno.
+ * LA SOLA DATA DEL PREVENTIVO (28/08/2026): «Scadenza esecuzione lavori».
+ * Da qui il CRM ricava il mese in cui parte il primo piano e, sui canoni,
+ * la scadenza finale del contratto. Le singole voci non hanno più una data
+ * loro: c'era, ed è stata tolta perché faceva solo confusione.
  */
 export function setScadenza(scadenza: string) {
-  const d = read();
-  const nuova = scadenza || undefined;
-  const vecchia = d.scadenza;
-  write({
-    ...d,
-    scadenza: nuova,
-    righe: d.righe.map((r) =>
-      !r.scadenza || r.scadenza === vecchia ? { ...r, scadenza: nuova } : r,
-    ),
-  });
+  write({ ...read(), scadenza: scadenza || undefined });
 }
 /**
  * Durata del contratto in mesi. Vuoto = non concordata (il contratto non si
@@ -312,7 +300,6 @@ export function duplicaPreventivo(p: {
   write({
     righe: p.righe.map((r) => ({
       ...r,
-      scadenza: undefined,
       scontoId: undefined,
       scontoPct: undefined,
     })),

@@ -44,7 +44,6 @@ import {
   durataStep,
   fuoriScadenza,
   finestraAperta,
-  tappaCorrente,
   etichettaMese,
   DURATA_STEP_DEFAULT,
   PASSO_MINUTI,
@@ -117,7 +116,7 @@ function titoloSenzaCliente(l: Lavoro): string {
   // nei giri mensili il mese è l'informazione che conta, col contatore del
   // canone: si vede un mese alla volta, ma si sa a che punto si è
   const mese = l.mese
-    ? ` · ${etichettaMese(l.mese)}${l.giroDiAvvio ? " (avvio)" : ""}` +
+    ? ` · ${etichettaMese(l.mese)}` +
       (l.giriTotali && l.giriTotali > 1
         ? ` [${l.numeroGiro} di ${l.giriTotali}]`
         : "")
@@ -356,8 +355,7 @@ function RigaCanone({
   const totali = prossimo?.giriTotali;
   const step = ordinati.flatMap((l) => stepDi(l));
   const fatti = step.filter((s) => s.fatto).length;
-  const tappa = prossimo ? tappaCorrente(prossimo) : null;
-  const gg = giorniAlla(tappa?.quando ?? prossimo?.scadenza);
+  const gg = giorniAlla(prossimo?.scadenza);
   const inRitardo = gg != null && gg < 0;
 
   return (
@@ -400,8 +398,7 @@ function RigaCanone({
               : undefined
           }
         >
-          {tappa ? `${tappa.nome} ` : ""}
-          {fmtScadenzaBreve(tappa?.quando ?? prossimo?.scadenza)}
+          {fmtScadenzaBreve(prossimo?.scadenza)}
         </span>
       </button>
 
@@ -444,11 +441,10 @@ function RigaProgetto({
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
   const avvio = avvioFatto(l);
-  // Nei giri mensili la data che conta non è la consegna dei lavori ma la
-  // tappa del piano che si ha davanti: prima mandarlo al cliente, poi
-  // aspettare il suo ok. Solo dopo subentra la consegna del mese.
-  const tappa = tappaCorrente(l);
-  const gg = giorniAlla(tappa?.quando ?? l.scadenza);
+  // Dal 28/08/2026 la data mostrata è sempre e solo la CONSEGNA dei
+  // lavori: le tappe del piano («da mandare entro», «ok entro») non
+  // esistono più.
+  const gg = giorniAlla(l.scadenza);
   const inRitardo = gg != null && gg < 0;
   const oggiDomani = gg != null && gg >= 0 && gg <= 1;
   const riga = useRef<HTMLLIElement>(null);
@@ -505,28 +501,15 @@ function RigaProgetto({
                 ? "bg-amber-100 text-amber-800"
                 : "bg-slate-100 text-slate-500",
           )}
-          title={
-            tappa
-              ? `${tappa.nome === "invio" ? "Piano da mandare al cliente entro" : "OK del cliente atteso entro"} ${fmtScadenza(tappa.quando)} (i lavori del mese entro ${fmtScadenza(l.scadenza)})${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`
-              : `Consegna ${fmtScadenza(l.scadenza)}${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`
-          }
+          title={`Consegna ${fmtScadenza(l.scadenza)}${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`}
         >
-          {tappa ? `${tappa.nome} ` : ""}
-          {fmtScadenzaBreve(tappa?.quando ?? l.scadenza)}
+          {fmtScadenzaBreve(l.scadenza)}
         </span>
       </button>
 
       {espanso && (
         <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5">
           <p className="text-[11px] text-slate-500">
-            {/* le tre tappe del piano, tutte dentro il mese precedente */}
-            {l.scadenzaInvio && (
-              <span className="font-medium text-amber-700">
-                Piano: invio entro {fmtScadenzaBreve(l.scadenzaInvio)} · ok del
-                cliente entro {fmtScadenzaBreve(l.scadenzaOk)} · definitivo{" "}
-                {fmtScadenzaBreve(l.scadenzaPiano)} ·{" "}
-              </span>
-            )}
             {l.mese ? "Lavori entro " : "Consegna "}
             {fmtScadenza(l.scadenza)}
             {inRitardo ? ` · in ritardo di ${Math.abs(gg!)} gg` : ""}
@@ -546,16 +529,15 @@ function RigaProgetto({
             <p className="text-[11px] text-slate-500">
               Canone di{" "}
               <span className="font-medium">{l.giriTotali} mesi</span>: questo è
-              il {l.numeroGiro}
-              {l.giroDiAvvio ? "° (avvio)" : "°"}
+              il {l.numeroGiro}°
               {l.giriTotali - (l.numeroGiro ?? 0) > 0
                 ? ` · ne restano ${l.giriTotali - (l.numeroGiro ?? 0)} dopo questo`
                 : " · è l'ultimo"}
             </p>
           )}
           {/* IL PIANO EDITORIALE: la tabella sta in una pagina sua, qui c'è
-              la porta. Dal 24/08/2026 c'è ANCHE nel mese di avvio (si può
-              già preparare, senza obbligo) e sulle campagne in catena. */}
+              la porta. Dal 28/08/2026 il piano non blocca più niente: è uno
+              strumento, non un cancello. */}
           {(l.mese || progettoECampagna(l)) && (
             <Link
               href={`/piani?lavoro=${l.id}`}

@@ -146,13 +146,6 @@ export type Contatto = {
   tags?: string[]; // etichette libere
   clienteDal?: string; // ISO: quando è stato promosso a cliente
   /**
-   * TAPPE DEI PIANI MENSILI SU MISURA PER QUESTO CLIENTE. Se compilate
-   * vincono su quelle del prodotto/servizio: c'è chi risponde in due giorni
-   * e chi ha bisogno di due settimane. Vuote = valgono quelle del servizio.
-   */
-  giorniPreparazione?: number;
-  giorniOkCliente?: number;
-  /**
    * MONTE ORE MENSILE pattuito col cliente (la colonna «Ore/mese» della
    * check-list aziendale): serve al Residuo dei report — ore pattuite meno
    * ore fatte (step spuntati) nel mese.

@@ -405,9 +405,9 @@ export function PreventivoBuilder() {
               className="input max-w-xs"
             />
             <span className="mt-0.5 block text-[11px] text-slate-400">
-              Si copia su tutte le voci; poi ogni voce può avere la sua data.
-              Sui servizi a canone vale per il <strong>primo mese</strong>: dal
-              secondo si lavora entro fine mese, col piano alla regola 15+5.
+              È l'unica data del preventivo: da qui il CRM ricava il mese in
+              cui parte il primo piano e, sui canoni, la scadenza finale del
+              contratto (questa data più i mesi di durata).
             </span>
           </label>
 
@@ -816,24 +816,6 @@ function RigaVoce({
             inputMode="numeric"
             className="input text-right"
             title="Ogni pezzo diventerà un progetto a sé per gli operativi"
-          />
-        </label>
-        {/* Scadenza di QUESTA voce: parte da quella del preventivo */}
-        <label className="sm:col-span-2">
-          <span className="mb-1 block text-[11px] font-medium text-slate-400">
-            Consegna entro
-          </span>
-          <input
-            type="date"
-            value={r.scadenza ? r.scadenza.slice(0, 10) : ""}
-            onChange={(e) =>
-              aggiornaRiga(r.codice, {
-                scadenza: e.target.value
-                  ? new Date(e.target.value).toISOString()
-                  : undefined,
-              })
-            }
-            className="input px-1"
           />
         </label>
         <div className="flex items-end justify-end sm:col-span-1">

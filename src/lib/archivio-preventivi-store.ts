@@ -180,15 +180,10 @@ export function cambiaStatoPreventivo(
     // quanti mesi dura il contratto: per i servizi ricorrenti è il numero
     // di giri mensili da creare
     durataMesi: p.durataMesi,
-    // tappe dei piani su misura per questo cliente, se le ha (vincono su
-    // quelle del prodotto/servizio)
-    giorniPreparazioneCliente: getContatto(p.contattoId)?.giorniPreparazione,
-    giorniOkClienteCliente: getContatto(p.contattoId)?.giorniOkCliente,
     righe: p.righe.map((r) => ({
       codice: r.codice,
       nome: r.nome,
       quantita: r.quantita,
-      scadenza: r.scadenza,
     })),
     team: elencoTeam().map((x) => ({
       id: x.id,

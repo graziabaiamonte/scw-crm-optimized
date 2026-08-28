@@ -66,17 +66,6 @@ export type Servizio = {
    */
   ricorrenteMensile?: boolean;
   /**
-   * LE TAPPE DEL PIANO, dentro il mese che precede quello di lavoro (regola
-   * dell'azienda, 17/08/2026):
-   * - dal 1° al giorno `giorniPreparazione` (15) gli operativi preparano il
-   *   piano del mese successivo e lo mandano al cliente;
-   * - il cliente ha altri `giorniOkCliente` (5) giorni per dare l'ok;
-   * - i giorni che restano fino a fine mese servono alle modifiche, e poi il
-   *   lavoro va ufficialmente in calendario.
-   */
-  giorniPreparazione?: number;
-  giorniOkCliente?: number;
-  /**
    * CAMPAGNA PUBBLICITARIA. Interruttore VERO sulla scheda — mai dedotto da
    * nome o descrizione, stessa regola delle figure: se acceso, i progetti e
    * i giri nati da questo servizio portano il riquadro «Dati campagna»
@@ -127,28 +116,15 @@ export function tipoContrattoDi(s: Servizio): TipoContratto {
 }
 
 // ── LAVORO RICORRENTE MENSILE ───────────────────────────────────────────
-// Le tappe di fabbrica: primi 15 giorni del mese per preparare e mandare il
-// piano, poi 5 giorni al cliente per l'ok, e il resto del mese per le
-// eventuali modifiche prima di mandare il lavoro in calendario.
-export const GIORNI_PREPARAZIONE_DEFAULT = 15;
-export const GIORNI_OK_CLIENTE_DEFAULT = 5;
+// Dal 28/08/2026 il mensile è solo una CADENZA: un giro per ogni mese
+// venduto. Le vecchie tappe «15 + 5» (giorni per preparare il piano e
+// giorni per l'ok del cliente) sono state tolte ovunque su richiesta
+// dell'utente: il piano non ha più scadenze proprie e non blocca il lavoro.
 
 /** Questo servizio genera i giri mensili? Solo l'interruttore, nessun
  *  indovinello: se è spento, è spento. */
 export function ricorrenteMensileDi(s: Servizio): boolean {
   return s.ricorrenteMensile === true;
-}
-
-/** Entro che giorno del mese il piano va preparato e mandato al cliente. */
-export function giorniPreparazioneDi(s: Servizio): number {
-  const n = s.giorniPreparazione;
-  return n != null && n > 0 ? Math.round(n) : GIORNI_PREPARAZIONE_DEFAULT;
-}
-
-/** Quanti giorni ha il cliente per rispondere, dopo l'invio. */
-export function giorniOkClienteDi(s: Servizio): number {
-  const n = s.giorniOkCliente;
-  return n != null && n > 0 ? Math.round(n) : GIORNI_OK_CLIENTE_DEFAULT;
 }
 
 export const nuovoIdSezione = () => crypto.randomUUID();

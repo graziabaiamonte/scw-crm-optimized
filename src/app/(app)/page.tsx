@@ -32,7 +32,6 @@ import {
   durataStep,
   oreMinuti,
   titoloProgetto,
-  tappaCorrente,
   etichettaMese,
   type Lavoro,
 } from "@/lib/lavori-store";
@@ -142,35 +141,9 @@ export default function DashboardPage() {
     });
   });
 
-  // le TAPPE DEI PIANI in scadenza oggi (o in ritardo): piano da mandare,
-  // ok del cliente da incassare — il click apre direttamente il piano
-  lavori.forEach((l) => {
-    // anche il mese di avvio può avere il suo piano (24/08/2026); le tappe
-    // le hanno solo i giri che le portano scritte
-    if (!l.mese) return;
-    if (progettoConcluso(l) || !finestraAperta(l)) return;
-    if (
-      !vedeTutto &&
-      !puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppi, id))
-    )
-      return;
-    const tappa = tappaCorrente(l);
-    if (!tappa?.quando) return;
-    const gg = giorniA(tappa.quando);
-    if (gg == null || gg > 0) return;
-    voci.push({
-      id: "tappa-" + l.id,
-      titolo:
-        tappa.nome === "invio"
-          ? `Piano di ${etichettaMese(l.mese)} da mandare al cliente`
-          : `Piano di ${etichettaMese(l.mese)}: ok del cliente da incassare`,
-      sotto: `${l.cliente ?? "—"} · ${l.titolo}`,
-      icona: CalendarRange,
-      href: `/piani?lavoro=${l.id}`,
-      pillola: gg === 0 ? "entro oggi" : `ritardo ${-gg} gg`,
-      urgente: gg < 0,
-    });
-  });
+  // (Le TAPPE DEI PIANI stavano qui: tolte il 28/08/2026 insieme al 15+5.
+  // I piani non hanno più scadenze proprie, quindi non c'è niente da
+  // ricordare in cima alla giornata.)
 
   // gli EVENTI di oggi a cui partecipo (il capo: tutti)
   eventi.forEach((e) => {
@@ -274,7 +247,7 @@ export default function DashboardPage() {
           label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
           value={totaleGiornata}
           icon={Sun}
-          nota="step (anche in ritardo), tappe dei piani, eventi, compiti e ricorrenze"
+          nota="step (anche in ritardo), eventi, compiti e ricorrenze"
           aperto={aperto === "giornata"}
           onToggle={() =>
             setAperto(aperto === "giornata" ? "" : "giornata")
@@ -418,7 +391,6 @@ function Riquadro({
 function RigaProgettoAperto({ l }: { l: Lavoro }) {
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
-  const tappa = tappaCorrente(l);
   return (
     <li>
       <button
@@ -439,9 +411,7 @@ function RigaProgettoAperto({ l }: { l: Lavoro }) {
           {fatti}/{step.length}
         </span>
         <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-slate-500">
-          {tappa
-            ? `${tappa.nome} ${fmtData(tappa.quando)}`
-            : fmtData(l.scadenza)}
+          {fmtData(l.scadenza)}
         </span>
       </button>
     </li>

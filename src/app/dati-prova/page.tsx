@@ -298,7 +298,6 @@ export default function DatiProvaPage() {
           quantita: 2, // due pezzi → due progetti numerati
           descrizione: logo.descrizione,
           iva: 22,
-          scadenza: giorno(12, 18, 0), // consegna della riga, più stretta
         },
       ],
     });
@@ -339,7 +338,6 @@ export default function DatiProvaPage() {
         codice: r.codice,
         nome: r.nome,
         quantita: r.quantita,
-        scadenza: r.scadenza,
       })),
       team: squadra,
       creatoDaId: chiSei?.id,
@@ -354,7 +352,6 @@ export default function DatiProvaPage() {
         codice: r.codice,
         nome: r.nome,
         quantita: r.quantita,
-        scadenza: r.scadenza,
       })),
       team: squadra,
       creatoDaId: chiSei?.id,
@@ -382,8 +379,6 @@ export default function DatiProvaPage() {
         prezzoNetto: 400,
         // il contratto Rateale/Mensile si ricava da `ricorrenza: "mensile"`
         ricorrenteMensile: true,
-        giorniPreparazione: 15,
-        giorniOkCliente: 5,
         sezioni: [
           {
             id: crypto.randomUUID(),
@@ -408,12 +403,8 @@ export default function DatiProvaPage() {
         ],
         assegnatiA: chiSei ? [chiSei.id] : [],
       });
-    // l'interruttore e le tappe anche se il servizio esisteva già
-    updateServizio(social.id, {
-      ricorrenteMensile: true,
-      giorniPreparazione: 15,
-      giorniOkCliente: 5,
-    });
+    // l'interruttore anche se il servizio esisteva già
+    updateServizio(social.id, { ricorrenteMensile: true });
     const p3 = archiviaPreventivo({
       cliente: beta.azienda!,
       contattoId: beta.id,
@@ -448,7 +439,7 @@ export default function DatiProvaPage() {
       creatoDaNome: chiSei?.nome ?? "Dati di prova",
     });
     // i due mesi con il piano (il primo giro è il mese di avvio, senza piano)
-    const conPiano = giri.filter((l) => l.mese && !l.giroDiAvvio).slice(0, 2);
+    const conPiano = giri.filter((l) => l.mese).slice(0, 2);
     const CONTENUTI: [string, string, string][] = [
       ["Tecnico", "5 curiosità sul prodotto che pochi conoscono", "Carosello"],
       ["Educativo", "Come si scegle il servizio giusto: guida rapida", "Immagine"],
@@ -466,9 +457,6 @@ export default function DatiProvaPage() {
         servizioCodice: social.codice,
         servizioNome: social.nome,
         mese: giro.mese!,
-        scadenzaInvio: giro.scadenzaInvio,
-        scadenzaOk: giro.scadenzaOk,
-        scadenzaPiano: giro.scadenzaPiano,
         creatoDaId: chiSei?.id,
         creatoDaNome: chiSei?.nome ?? "Dati di prova",
       });
@@ -498,15 +486,15 @@ export default function DatiProvaPage() {
         // primo mese: mandato, approvato e chiuso
         updatePiano(piano.id, {
           stato: "approvato",
-          inviatoAt: giro.scadenzaInvio,
-          rispostaAt: giro.scadenzaOk,
-          approvatoAt: giro.scadenzaOk,
+          inviatoAt: new Date().toISOString(),
+          rispostaAt: new Date().toISOString(),
+          approvatoAt: new Date().toISOString(),
         });
       } else {
         // secondo mese: mandato al cliente, che ha chiesto una modifica
         updatePiano(piano.id, {
           stato: "da_rivedere",
-          inviatoAt: giro.scadenzaInvio,
+          inviatoAt: new Date().toISOString(),
           rispostaAt: new Date().toISOString(),
           giriDiModifiche: 1,
           noteCliente: "Nel complesso va bene, solo una data da spostare.",
