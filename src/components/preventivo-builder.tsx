@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Trash2,
@@ -97,6 +97,25 @@ export function PreventivoBuilder() {
   });
   const durataMancante =
     ricorrentiInPreventivo.length > 0 && !prev.durataMesi;
+  // I MESI SI SCRIVONO SOLO SE CONTANO (28/08/2026, richiesta utente):
+  // il campo resta BLOCCATO finche' nel preventivo non c'e' qualcosa che
+  // dura nel tempo, cosi' nessuno scrive un numero che non fara' niente.
+  // Due casi lo sbloccano, e sono diversi:
+  //  - un prodotto con l'interruttore «Si ripete ogni mese» → i mesi
+  //    diventano i GIRI mensili degli operativi;
+  //  - una voce a CANONE (pagamento diverso da una tantum) → i mesi vanno
+  //    nella durata del CONTRATTO (la zona verde del modello), anche se
+  //    di lavoro mensile non ce n'e' (un canone di hosting, per dire).
+  const canoniInPreventivo = prev.righe.filter(
+    (r) => r.ricorrenza !== "una_tantum",
+  );
+  const durataServe =
+    ricorrentiInPreventivo.length > 0 || canoniInPreventivo.length > 0;
+  // se il preventivo torna tutto una tantum, un numero rimasto li' dentro
+  // finirebbe nel contratto senza motivo: si azzera da se'
+  useEffect(() => {
+    if (!durataServe && prev.durataMesi != null) setDurataMesi(null);
+  }, [durataServe, prev.durataMesi]);
   const inviati = useArchivioPreventivi();
   const gruppi = useGruppi();
   const chiSei = useChiSei();
@@ -403,7 +422,13 @@ export function PreventivoBuilder() {
               min={1}
               step={1}
               inputMode="numeric"
-              placeholder="es. 24"
+              disabled={!durataServe}
+              placeholder={durataServe ? "es. 24" : "—"}
+              title={
+                durataServe
+                  ? undefined
+                  : "Si sblocca con una voce a canone o un prodotto che si ripete ogni mese"
+              }
               value={prev.durataMesi ?? ""}
               onChange={(e) =>
                 setDurataMesi(
@@ -413,10 +438,26 @@ export function PreventivoBuilder() {
               className={cn(
                 "input max-w-xs",
                 durataMancante && "border-amber-400 bg-amber-50",
+                !durataServe &&
+                  "cursor-not-allowed bg-slate-100 text-slate-400",
               )}
             />
             <span className="mt-0.5 block text-[11px] text-slate-400">
-              Quanti mesi dura l&apos;impegno: finisce nel contratto.
+              {durataServe ? (
+                <>
+                  Quanti mesi dura l&apos;impegno: finisce nel contratto
+                  {ricorrentiInPreventivo.length > 0
+                    ? " ed è il numero di giri mensili che nascono per gli operativi."
+                    : "."}
+                </>
+              ) : (
+                <>
+                  Bloccato: tutte le voci sono <strong>una tantum</strong>, i
+                  mesi non avrebbero effetto. Si sblocca da sé con una voce a{" "}
+                  <strong>canone</strong> o con un prodotto che ha
+                  l&apos;interruttore «Si ripete ogni mese».
+                </>
+              )}
             </span>
             {durataMancante && (
               <span className="mt-1 block rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
