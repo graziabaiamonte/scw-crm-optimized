@@ -147,10 +147,8 @@ export type Lavoro = {
    * dentro questo mese.
    */
   giroDiAvvio?: boolean;
-  /** LA CATENA DELLE CAMPAGNE (24/08/2026): per i servizi «campagna» non
-   *  nascono giri mensili ma un progetto (col suo piano) PER OGNI campagna
-   *  venduta; questo campo punta alla campagna PRECEDENTE — finché quella
-   *  non è completata, questa resta nascosta. */
+  /** STORICO: la vecchia catena delle campagne (tolta il 28/08/2026).
+   *  Nessuno lo legge più; resta perché i dati vecchi ce l'hanno scritto. */
   sbloccaDopoId?: string;
   /** Da quando compare nella sveglia: apertura della finestra di
    *  preparazione del piano: il 1° del mese precedente. Prima di questa data
@@ -251,11 +249,11 @@ export function progettoConcluso(l: Lavoro): boolean {
  * tutta, o marcata «completato»). Se la precedente non si trova più, via
  * libera: una catena rotta non deve murare il lavoro.
  */
-export function catenaSbloccata(l: Lavoro, tutti: Lavoro[]): boolean {
-  if (!l.sbloccaDopoId) return true;
-  const prima = tutti.find((x) => x.id === l.sbloccaDopoId);
-  return !prima || progettoConcluso(prima) || prima.stato === "completato";
-}
+// LA CATENA DELLE CAMPAGNE È STATA TOLTA (28/08/2026, richiesta utente):
+// le campagne vendute devono uscire TUTTE, subito, senza aspettare che la
+// precedente sia finita — si lavorano in parallelo e ognuna ha il suo
+// piano. Il campo `sbloccaDopoId` resta solo per i dati vecchi: nessuno
+// lo legge più, quindi i progetti che ce l'hanno sono di nuovo visibili.
 
 /**
  * Chi può vedere e lavorare questo progetto:
@@ -699,10 +697,10 @@ export function generaTaskDaPreventivo(params: {
     const pezzi = Math.max(1, Math.round(riga.quantita || 1));
     const scadenzaRiga = riga.scadenza || params.scadenza;
 
-    // LE CAMPAGNE PUBBLICITARIE (regola del 24/08/2026): niente giri
-    // mensili — un progetto (col suo piano) PER OGNI campagna venduta,
-    // in catena: 6 campagne = 6 piani, visibili uno alla volta, il
-    // successivo si sblocca quando la campagna precedente è completata.
+    // LE CAMPAGNE PUBBLICITARIE: niente giri mensili — un progetto (col
+    // suo piano) PER OGNI campagna venduta, tante quante ne dice la
+    // quantità della riga. Dal 28/08/2026 escono TUTTE insieme: la catena
+    // «una alla volta» è stata tolta su richiesta dell'utente.
     const campagna = servizio ? eCampagna(servizio) : false;
     // SERVIZIO RICORRENTE (social, mail marketing, GBP…): non nasce un
     // progetto solo, ma un GIRO per ogni mese di durata del contratto, e
@@ -749,7 +747,6 @@ export function generaTaskDaPreventivo(params: {
 
     // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
     // se ricorrente, per ogni mese venduto.
-    let campagnaPrecedente: Lavoro | undefined; // la catena delle campagne
     for (let n = 1; n <= pezzi; n++) {
       for (let g = 1; g <= mesi; g++) {
         const mese = ricorrente ? piuMesi(primoMese, g - 1) : undefined;
@@ -799,10 +796,6 @@ export function generaTaskDaPreventivo(params: {
           numeroGiro: mese ? g : undefined,
           giriTotali: mese ? mesi : undefined,
           giroDiAvvio: avvio || undefined,
-          // la campagna dopo la prima resta nascosta finché la precedente
-          // non è completata
-          sbloccaDopoId:
-            campagna && campagnaPrecedente ? campagnaPrecedente.id : undefined,
           apreIl: tappe?.apre.toISOString(),
           scadenzaInvio: tappe?.invio.toISOString(),
           scadenzaOk: tappe?.ok.toISOString(),
@@ -825,7 +818,6 @@ export function generaTaskDaPreventivo(params: {
           creatoDaNome: params.creatoDaNome,
         });
         creati.push(item);
-        if (campagna) campagnaPrecedente = item;
       }
     }
   });

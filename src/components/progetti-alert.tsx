@@ -44,7 +44,6 @@ import {
   durataStep,
   fuoriScadenza,
   finestraAperta,
-  catenaSbloccata,
   tappaCorrente,
   etichettaMese,
   DURATA_STEP_DEFAULT,
@@ -168,9 +167,6 @@ export function ProgettiAlert() {
     // lista finché non si apre la loro finestra di preparazione: altrimenti
     // 24 mesi di canone seppellirebbero il lavoro di oggi.
     .filter((l) => finestraAperta(l))
-    // Le campagne in catena: la prossima compare solo quando la
-    // precedente è completata (6 campagne = 6 piani, uno alla volta).
-    .filter((l) => catenaSbloccata(l, lavori))
     .filter(
       (l) =>
         vedeTutto ||
