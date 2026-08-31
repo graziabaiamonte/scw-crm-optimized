@@ -102,6 +102,30 @@ export function ripartenzaScadenze(): boolean {
 }
 
 /**
+ * 🧹 TAVOLA PULITA PER LE PROVE VERE (31/08/2026, una volta per browser).
+ * L'utente vuole ripartire dal foglio bianco per provare il giro completo
+ * col calcolo nuovo: via i PREVENTIVI e tutto quello che ne era nato
+ * (progetti con step, piani, la bozza in composizione). RESTANO aziende,
+ * contatti e catalogo servizi — quelli sono dati veri.
+ *
+ * ⚠️ Serve un flag NUOVO: chi aveva già fatto girare `ripartenzaScadenze`
+ * non lo rifarebbe, e la sua copia locale di preventivi tornerebbe su.
+ * Questa bonifica gira PRIMA della sincronizzazione, così la fusione non
+ * ha niente di vecchio da rispingere: è la lezione del 31/08, quando i
+ * progetti cancellati sul database sono risorti dalla copia di un browser.
+ * Il database lo pulisce il blocco `supabase/tavola-pulita-prove.sql`.
+ */
+export function azzeraPerLeProve(): boolean {
+  const FLAG = "crm-azzera-prove-20260831";
+  if (leggiLocale(FLAG)) return false;
+  for (const k of ["crm-lavori", "crm-piani", "crm-archivio-preventivi"])
+    salvaLocale(k, "[]");
+  salvaLocale("crm-preventivo-draft", "{}"); // anche la bozza in composizione
+  salvaLocale(FLAG, new Date().toISOString());
+  return true;
+}
+
+/**
  * ⚰️ LE CANCELLATE PER SEMPRE (23/08/2026): la fusione della
  * sincronizzazione è un'UNIONE — una riga eliminata in un browser può
  * risorgere dalla copia locale di un altro. Per le cancellazioni volute e

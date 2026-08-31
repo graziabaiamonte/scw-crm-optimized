@@ -91,6 +91,7 @@ export function AccessoVero() {
         bonificaFineCollaudo,
         bonificaContattiProva,
         ripartenzaScadenze,
+        azzeraPerLeProve,
         rimuoviCancellatePerSempre,
         scollegaAziendeMorte,
       } = await import("@/lib/riparazioni");
@@ -99,6 +100,7 @@ export function AccessoVero() {
       bonificaFineCollaudo();
       bonificaContattiProva();
       ripartenzaScadenze();
+      azzeraPerLeProve();
       // e le righe cancellate apposta, che l'unione farebbe risorgere
       rimuoviCancellatePerSempre();
       // e via i collegamenti ad aziende/persone che non esistono più:
