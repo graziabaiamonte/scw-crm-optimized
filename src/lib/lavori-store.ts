@@ -600,15 +600,17 @@ export function generaTaskDaPreventivo(params: {
     const mesi = ricorrente
       ? Math.max(1, Math.round(params.durataMesi ?? 1))
       : 1;
-    // IL MESE DEL PRIMO GIRO (28/08/2026, regola dell'utente): è il mese
-    // della data «Scadenza esecuzione lavori» del preventivo — è quella
-    // data a dire quando il lavoro comincia davvero, non il giorno in cui
-    // si accetta. Senza quella data si ripiega sul mese corrente.
+    // IL MESE DEL PRIMO GIRO (31/08/2026, corretto su prova dell'utente):
+    // è il MESE IN CUI SI ACCETTA. Per una settimana la partenza l'aveva
+    // decisa la data «Scadenza esecuzione lavori», ma quel campo in mano
+    // ai venditori vuol dire «entro quando finisce tutto», non «da quando
+    // si comincia»: un contratto di 12 mesi con consegna a luglio 2027 si
+    // ritrovava i giri fino a giugno 2028. Ora la data del preventivo fa
+    // solo da scadenza complessiva del contratto (a calendario), e i mesi
+    // venduti partono da adesso.
     // Il primo giro si vede SUBITO nella sveglia; i successivi compaiono
     // l'ultimo giorno del mese precedente al loro.
-    const primoMese = chiaveMese(
-      params.scadenza ? new Date(params.scadenza) : new Date(),
-    );
+    const primoMese = chiaveMese(new Date());
 
     // Le sezioni del servizio, copiate NUOVE ogni volta: due giri non devono
     // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.

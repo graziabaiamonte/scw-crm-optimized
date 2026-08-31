@@ -405,9 +405,9 @@ export function PreventivoBuilder() {
               className="input max-w-xs"
             />
             <span className="mt-0.5 block text-[11px] text-slate-400">
-              È l'unica data del preventivo: da qui il CRM ricava il mese in
-              cui parte il primo piano e, sui canoni, la scadenza finale del
-              contratto (questa data più i mesi di durata).
+              È l'unica data del preventivo: vale come consegna per le voci
+              una tantum e per le campagne. Sui canoni i giri partono dal mese
+              in cui accetti e questa resta la scadenza dell'intero contratto.
             </span>
           </label>
 
