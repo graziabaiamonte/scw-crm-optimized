@@ -138,6 +138,14 @@ export function ProgettiAlert() {
   const [espanso, setEspanso] = useState<string | null>(null);
   // quale canone è aperto sui suoi mesi
   const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
+  // CLIENTI RICHIUDIBILI (31/08/2026, richiesta utente): con tante task si
+  // chiude a tendina il cliente su cui non si sta lavorando. Aperti di
+  // fabbrica; qui dentro stanno solo quelli chiusi a mano.
+  const [clientiChiusi, setClientiChiusi] = useState<string[]>([]);
+  const chiudiApri = (cliente: string) =>
+    setClientiChiusi((c) =>
+      c.includes(cliente) ? c.filter((x) => x !== cliente) : [...c, cliente],
+    );
 
   // Il segnale «aprimi su questo progetto» (dalla Dashboard): pannello
   // aperto, progetto espanso e — se è il mese di un canone — cappello
@@ -184,13 +192,20 @@ export function ProgettiAlert() {
 
   // Raggruppati per cliente: il nome si scrive una volta sola, così nella
   // riga resta spazio per il servizio e i progetti a video sono il triplo.
-  const perCliente: { cliente: string; lavori: Lavoro[] }[] = [];
+  // UN BLOCCO SOLO PER CLIENTE (31/08/2026): prima si raggruppava per
+  // righe consecutive, e ordinando per data lo stesso cliente compariva
+  // due o tre volte. La mappa tiene l'ordine di PRIMA COMPARSA: siccome
+  // l'elenco è già ordinato per consegna, i clienti escono con davanti
+  // quello che scade prima, e dentro ogni blocco resta l'ordine di data.
+  const gruppiCliente = new Map<string, Lavoro[]>();
   progetti.forEach((l) => {
     const nome = l.cliente || "Senza cliente";
-    const ultimo = perCliente[perCliente.length - 1];
-    if (ultimo && ultimo.cliente === nome) ultimo.lavori.push(l);
-    else perCliente.push({ cliente: nome, lavori: [l] });
+    gruppiCliente.set(nome, [...(gruppiCliente.get(nome) ?? []), l]);
   });
+  const perCliente = [...gruppiCliente].map(([cliente, lavori]) => ({
+    cliente,
+    lavori,
+  }));
 
   // ── UN CANONE = UNA RIGA SOLA ───────────────────────────────────────
   // Un canone da 24 mesi, andando avanti, lascerebbe in lista tutti i mesi
@@ -218,7 +233,17 @@ export function ProgettiAlert() {
       if (mesi.length === 1) voci.push({ tipo: "singolo", lavoro: mesi[0] });
       else voci.push({ tipo: "canone", chiave, titolo: mesi[0].titolo, mesi });
     });
-    return voci;
+    // IN ORDINE DI CONSEGNA (31/08/2026): i canoni si formano dopo i
+    // singoli e finivano tutti in fondo, anche quando scadevano prima.
+    // Per un canone conta il mese aperto piu' vicino.
+    const quando = (v: Voce) =>
+      v.tipo === "singolo"
+        ? (v.lavoro.scadenza ?? "")
+        : v.mesi
+            .map((m) => m.scadenza ?? "")
+            .sort()
+            .find(Boolean) ?? "";
+    return voci.sort((a, b) => quando(a).localeCompare(quando(b)));
   };
 
   return (
@@ -271,12 +296,28 @@ export function ProgettiAlert() {
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {perCliente.map((g) => (
+                {perCliente.map((g) => {
+                  const chiuso = clientiChiusi.includes(g.cliente);
+                  return (
                   <div key={g.cliente}>
-                    <div className="bg-slate-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                      {g.cliente}
-                    </div>
-                    <ul>
+                    <button
+                      type="button"
+                      onClick={() => chiudiApri(g.cliente)}
+                      aria-expanded={!chiuso}
+                      title={chiuso ? "Mostra i progetti" : "Nascondi i progetti"}
+                      className="flex w-full items-center gap-1.5 bg-slate-50 px-3 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-100"
+                    >
+                      {chiuso ? (
+                        <ChevronRight className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 shrink-0" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{g.cliente}</span>
+                      <span className="rounded-full bg-slate-200/70 px-1.5 font-medium normal-case tracking-normal">
+                        {g.lavori.length}
+                      </span>
+                    </button>
+                    <ul hidden={chiuso}>
                       {vociDi(g.lavori).map((v) =>
                         v.tipo === "singolo" ? (
                           <RigaProgetto
@@ -309,7 +350,8 @@ export function ProgettiAlert() {
                       )}
                     </ul>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 

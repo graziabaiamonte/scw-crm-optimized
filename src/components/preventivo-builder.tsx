@@ -588,6 +588,24 @@ export function PreventivoBuilder() {
                       );
                     })}
                   </tbody>
+                  {/* LA RIGA DEL TOTALE (31/08/2026): imponibile, IVA e
+                      totale di tutto il preventivo, sotto le modalita'. */}
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-300 bg-slate-50">
+                      <td className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Totale
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold">
+                        {euro(totali.imponibile)}
+                      </td>
+                      <td className="px-3 py-2 text-right text-slate-500">
+                        {euro(totali.iva)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold">
+                        {euro(totali.totale)}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
               {/* Il totale NON è nero: si confondeva con i pulsanti. Fascia
@@ -924,8 +942,13 @@ function RigaVoce({
               <span className="mb-1 block text-[11px] font-medium text-slate-400">
                 Importo
               </span>
-              <span className="block py-2 text-right text-sm font-semibold text-slate-800">
+              <span className="block pt-2 text-right text-sm font-semibold text-slate-800">
                 {euro(totaleRiga(r))}
+              </span>
+              {/* L'IMPONIBILE della voce (31/08/2026, richiesta utente):
+                  prezzo x quantita' meno lo sconto di riga, IVA esclusa. */}
+              <span className="block text-right text-[10px] text-slate-500">
+                imponibile {euro(imponibileRiga(r))}
               </span>
               {!!r.scontoPct && r.prezzoNetto != null && (
                 <span className="block text-right text-[10px] text-slate-400 line-through">

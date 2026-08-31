@@ -225,9 +225,10 @@ export function setScontoRiga(codice: string, scontoId: string, pct: number) {
 }
 /**
  * LA SOLA DATA DEL PREVENTIVO (28/08/2026): «Scadenza esecuzione lavori».
- * Da qui il CRM ricava il mese in cui parte il primo piano e, sui canoni,
- * la scadenza finale del contratto. Le singole voci non hanno più una data
- * loro: c'era, ed è stata tolta perché faceva solo confusione.
+ * È la consegna delle voci una tantum e delle campagne, e la scadenza
+ * dell'intero contratto sui canoni — NON la partenza dei giri, che dal
+ * 31/08/2026 è il mese in cui si accetta. Le singole voci non hanno più
+ * una data loro: c'era, ed è stata tolta perché faceva solo confusione.
  */
 export function setScadenza(scadenza: string) {
   write({ ...read(), scadenza: scadenza || undefined });
@@ -285,29 +286,25 @@ export function caricaPreventivo(p: {
 }
 
 /**
- * DUPLICA un preventivo dell'archivio (27/08/2026): le voci — con prezzi,
- * descrizioni, IVA, quantità e ricorrenze — diventano una bozza NUOVA,
- * senza cliente e senza date, da riusare per un preventivo simile.
+ * DUPLICA un preventivo dell'archivio (27/08/2026): le voci diventano una
+ * bozza NUOVA — prezzi, descrizioni, IVA, quantità, ricorrenze e SCONTI,
+ * quelli di riga e quello finale (31/08/2026: l'utente li vuole tutti,
+ * «si duplichi tutto»). Restano da rimettere solo il cliente e la data.
  * Al salvataggio nasce un record SUO (numero, data e stato «Da finire»);
- * l'originale non si tocca. Gli SCONTI non viaggiano con la copia (di riga
- * né finale): erano su misura per quel cliente, e chi duplica senza vedere
- * i prezzi non si accorgerebbe di star scontando — si rimettono a mano.
+ * l'originale non si tocca.
  */
 export function duplicaPreventivo(p: {
   righe: RigaPreventivo[];
   durataMesi?: number;
+  scontoId?: string;
 }) {
   write({
-    righe: p.righe.map((r) => ({
-      ...r,
-      scontoId: undefined,
-      scontoPct: undefined,
-    })),
+    righe: p.righe.map((r) => ({ ...r })),
     cliente: "",
     clienteId: undefined,
     scadenza: undefined,
     durataMesi: p.durataMesi,
-    scontoId: "",
+    scontoId: p.scontoId ?? "",
   });
 }
 
