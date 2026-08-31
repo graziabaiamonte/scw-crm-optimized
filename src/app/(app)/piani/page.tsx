@@ -177,9 +177,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // cosa è successo all'OK: quante righe sono finite in calendario
   const [esitoOk, setEsitoOk] = useState<string | null>(null);
 
-  // L'OK DEL CLIENTE fa tutto insieme: timbra il piano, spunta da sola la
-  // sezione bloccante «Piano di <mese>» del giro e manda le righe approvate
-  // in calendario (vedi piano-calendario.ts).
+  // L'OK DEL CLIENTE: timbra il piano e manda le righe approvate in
+  // calendario, ognuna nel suo giorno (vedi piano-calendario.ts). Dal
+  // 28/08/2026 non c'è più nessuna sezione bloccante da spuntare.
   const arrivatoOk = () => {
     const esito = approvaEManda(p.id, p.lavoroId, {
       daId: chiSei?.id,
@@ -335,8 +335,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
       </div>
       {esitoOk && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          ✓ Piano approvato: la sezione «Piano» del giro si è spuntata da sola
-          e {esitoOk}.
+          ✓ Piano approvato: {esitoOk}.
         </div>
       )}
 
