@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useChiSei } from "@/lib/team-store";
+import { useChiSei, useTeam } from "@/lib/team-store";
 import {
   usePiani,
   trovaOCreaPiano,
@@ -56,6 +56,7 @@ import {
   type Lavoro,
 } from "@/lib/lavori-store";
 import { approvaEManda } from "@/lib/piano-calendario";
+import { addNotifica } from "@/lib/notifiche-store";
 
 const fmt = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
@@ -177,6 +178,29 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // cosa è successo all'OK: quante righe sono finite in calendario
   const [esitoOk, setEsitoOk] = useState<string | null>(null);
 
+  // CHI VA AVVISATO quando il piano si chiude (accettato o da rivedere):
+  // gli AMMINISTRATORI, gli OPERATIVI del giro — sono loro che si ritrovano
+  // i contenuti in calendario — e chi il piano l'aveva preparato. Chi preme
+  // il pulsante no: il resoconto ce l'ha già davanti.
+  const team = useTeam();
+  const avvisa = (testo: string) => {
+    const perIds = [
+      ...new Set([
+        ...team.filter((x) => x.ruolo === "admin").map((x) => x.id),
+        ...(giro?.assegnatiA ?? []),
+        ...(p.creatoDaId ? [p.creatoDaId] : []),
+      ]),
+    ].filter((id) => id && id !== chiSei?.id);
+    if (perIds.length === 0) return;
+    addNotifica({
+      tipo: "task",
+      testo,
+      daNome: chiSei?.nome,
+      perIds,
+      href: `/piani?apri=${p.id}`,
+    });
+  };
+
   // L'OK DEL CLIENTE: timbra il piano e manda le righe approvate in
   // calendario, ognuna nel suo giorno (vedi piano-calendario.ts). Dal
   // 28/08/2026 non c'è più nessuna sezione bloccante da spuntare.
@@ -185,6 +209,14 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
       daId: chiSei?.id,
       daNome: chiSei?.nome,
     });
+    // LA CAMPANA DOPO L'OK (28/08/2026, richiesta utente): fin qui nessuno
+    // veniva avvisato — gli step comparivano in calendario dal nulla.
+    avvisa(
+      `${p.clienteNome}: il piano di ${etichettaMese(p.mese)} è approvato` +
+        (esito.inCalendario > 0
+          ? ` — ${esito.inCalendario} contenuti sono andati in calendario`
+          : ""),
+    );
     setEsitoOk(
       [
         esito.inCalendario > 0
@@ -318,7 +350,12 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             </button>
             <button
               type="button"
-              onClick={() => segnaDaRivedere(p.id, noteCliente || undefined)}
+              onClick={() => {
+                segnaDaRivedere(p.id, noteCliente || undefined);
+                avvisa(
+                  `${p.clienteNome}: il cliente ha chiesto modifiche al piano di ${etichettaMese(p.mese)}`,
+                );
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
             >
               <Undo2 className="h-3.5 w-3.5" /> Chiede modifiche
