@@ -240,7 +240,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         <div>
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
             <CalendarRange className="h-5 w-5" />
-            Piano di {etichettaMese(p.mese)}
+            {/* SOLO «Piano» (01/09/2026): da quando il mese lo decide chi
+                lavora e non più il CRM, «Piano di settembre» dichiarava una
+                cosa che nessuno aveva stabilito. Cliente e servizio stanno
+                qui sotto e bastano a capire di quale piano si parla. */}
+            Piano
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-xs font-medium",
@@ -353,7 +357,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
               onClick={() => {
                 segnaDaRivedere(p.id, noteCliente || undefined);
                 avvisa(
-                  `${p.clienteNome}: il cliente ha chiesto modifiche al piano di ${etichettaMese(p.mese)}`,
+                  `${p.clienteNome}: il cliente ha chiesto modifiche al piano di ${p.servizioNome}`,
                 );
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"

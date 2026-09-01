@@ -52,6 +52,8 @@ import {
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
+import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useNumeri } from "@/lib/progressivi-store";
 import {
   useImpostazioni,
   puoSpostareConsegne,
@@ -190,6 +192,13 @@ const VISTE: { key: Vista; label: string }[] = [
 export default function CalendarioPage() {
   const { role, capabilities } = useRole();
   // chi può spostare le CONSEGNE: interruttore in Super Admin
+  // i preventivi accettati portano la consegna del contratto a calendario
+  const preventivi = useArchivioPreventivi();
+  const perNumeriPrev = useMemo(
+    () => preventivi.map((x) => ({ id: x.id, createdAt: x.data })),
+    [preventivi],
+  );
+  const numeriPreventivi = useNumeri("preventivi", perNumeriPrev);
   const impostazioni = useImpostazioni();
   const spostaConsegne = puoSpostareConsegne(
     role,
@@ -407,7 +416,11 @@ export default function CalendarioPage() {
         ? (gruppiLavoro.find((g) => g.id === l.gruppoId)?.membri ?? [])
         : (l.assegnatiA ?? []);
       const completata = statoDi(l) === "completato";
-      if (!l.scadenza && completata) return;
+      // SENZA DATA NON VA A CALENDARIO (01/09/2026): i progetti nascono
+      // senza, e la mette l'operativo dalla Sveglia quando decide di
+      // lavorarli. Prima un progetto senza data finiva sopra a «oggi», che
+      // era una data inventata dal programma.
+      if (!l.scadenza) return;
       out.push({
         colore: l.gruppoId ? "#475569" : colorDi(l.assegnatiA?.[0]),
         proprietari: [
@@ -417,9 +430,7 @@ export default function CalendarioPage() {
         id: "l-" + l.id,
         tipo: "task",
         // Sempre nella banda del giorno, non a un orario: è una scadenza.
-        data: inizioGiorno(
-          l.scadenza ? new Date(l.scadenza) : new Date(),
-        ),
+        data: inizioGiorno(new Date(l.scadenza)),
         titolo: `🏁 ${l.cliente ? `${l.cliente} · ` : ""}${l.titolo}${
           l.pezziTotali && l.pezziTotali > 1
             ? ` (${l.numeroPezzo} di ${l.pezziTotali})`
@@ -479,6 +490,34 @@ export default function CalendarioPage() {
       });
     });
 
+
+    // ── LA CONSEGNA DEL PREVENTIVO (01/09/2026) ───────────────────────
+    // L'UNICA data che il CRM mette a calendario da solo, e ce n'è UNA per
+    // preventivo accettato: vale per tutto quello che il preventivo
+    // contiene. I singoli progetti ci finiscono solo quando un operativo
+    // decide quando farli. Prima erano i progetti a portarsi dietro una
+    // consegna calcolata, e il calendario si riempiva di date che nessuno
+    // aveva pattuito.
+    preventivi.forEach((p) => {
+      if (p.stato !== "accettato" || !p.scadenza) return;
+      // si vede se hai almeno un progetto di quel preventivo sotto mano:
+      // è il contratto di qualcuno, non una bacheca comune
+      if (!lavori.some((l) => l.preventivoId === p.id && vedeTask(l))) return;
+      const n = numeriPreventivi[p.id];
+      out.push({
+        colore: "#0f766e",
+        proprietari: [],
+        id: "prev-" + p.id,
+        tipo: "task",
+        data: inizioGiorno(new Date(p.scadenza)),
+        titolo: `📄 ${p.cliente} · consegna del preventivo${n ? ` n. ${n}` : ""}`,
+        sottotitolo: "Fine lavori concordata col cliente",
+        cliente: p.cliente,
+        href: `/preventivi?apri=${p.id}`,
+        // non si trascina: per spostarla si cambia il preventivo, che è un
+        // accordo col cliente e non una nota di lavoro
+      });
+    });
 
     // Compiti: da fare ENTRO una data → banda "Giornata" di quel giorno.
     compiti.forEach((c) => {
@@ -549,7 +588,12 @@ export default function CalendarioPage() {
 
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- helper di permesso: dipendono da role/chiSei/capabilities/gruppi/team
-  }, [contatti, eventi, lavori, note, compiti, role, chiSei, capabilities, gruppiLavoro, team]);
+  }, [
+    contatti, eventi, lavori, note, compiti, role, chiSei, capabilities,
+    gruppiLavoro, team,
+    // la consegna del preventivo e il suo numero entrano nel calendario
+    preventivi, numeriPreventivi, spostaConsegne,
+  ]);
 
   // ── Filtri ───────────────────────────────────────────────────────────
   const filtrati = useMemo(() => {

@@ -210,7 +210,7 @@ export default function PaginaPianoCliente() {
       {/* ── testata: identica al PDF/Excel del piano ── */}
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          Piano di {meseTesto(piano.mese)}
+          Piano
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {piano.cliente} · {piano.servizio}

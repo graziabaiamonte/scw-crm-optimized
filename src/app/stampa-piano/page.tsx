@@ -55,7 +55,7 @@ function StampaPiano() {
 
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          Piano di {etichettaMese(p.mese)}
+          Piano
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {p.clienteNome} · {p.servizioNome}
@@ -160,7 +160,7 @@ function StampaPiano() {
             <p className="text-sm font-semibold">Approvo tutto il piano</p>
             <p className="text-[10px] text-slate-600">
               Spuntando questa casella si approvano tutte le righe qui sopra e
-              le lavorazioni del mese di {etichettaMese(p.mese)} possono partire.
+              le lavorazioni possono partire.
             </p>
           </div>
         </div>

@@ -126,6 +126,23 @@ export function azzeraPerLeProve(): boolean {
 }
 
 /**
+ * 🔁 RIPARTENZA DELLE DATE (01/09/2026). I progetti nascevano già assegnati
+ * a un mese, con la consegna calcolata dal programma; da oggi nascono
+ * NUMERATI e senza data, e quando farli lo decide chi lavora. I giri nati
+ * con la regola vecchia porterebbero in giro date che nessuno ha pattuito,
+ * quindi si buttano: erano ancora prove, e il preventivo si riaccetta.
+ *
+ * Gira una volta sola per browser (la data del giorno fa da segno).
+ */
+export function ripartenzaDateDecise(): boolean {
+  const FLAG = "crm-ripartenza-date-20260901";
+  if (leggiLocale(FLAG)) return false;
+  for (const k of ["crm-lavori", "crm-piani"]) salvaLocale(k, "[]");
+  salvaLocale(FLAG, new Date().toISOString());
+  return true;
+}
+
+/**
  * ⚰️ LE CANCELLATE PER SEMPRE (23/08/2026): la fusione della
  * sincronizzazione è un'UNIONE — una riga eliminata in un browser può
  * risorgere dalla copia locale di un altro. Per le cancellazioni volute e
@@ -142,6 +159,34 @@ export const CANCELLATE_PER_SEMPRE: Record<string, string[]> = {
     "cf0f57e9-7fc1-4c32-953b-889b3b13f7d8",
   ],
   "crm-lavori": [
+    // RIPARTENZA DELLE DATE (01/09/2026): i 24 giri del preventivo Spatium,
+    // nati con mese e consegna decisi dal programma. Da oggi la data la
+    // mette l'operativo, quindi si riparte: erano prove, e il preventivo si
+    // riaccetta.
+    "13dc7d6a-bda5-422c-afc4-f67bd1d143ec",
+    "18d147bb-23d5-4b9d-a0c4-632e8561a8c4",
+    "36870ac7-6b81-4396-901f-c7d3d698f4f0",
+    "37ffcc9e-86ea-47ce-aeba-57bfdf2721c6",
+    "38805848-1107-43a2-8a4e-ab1a82985f98",
+    "460ff918-d1d7-4534-880b-d9c6268db187",
+    "4902596f-371f-4e68-8fa0-177e25e51b0f",
+    "50dd33f1-905a-4e9e-b94c-1ed340f08804",
+    "5654ed36-7f13-482e-8b0c-8faa353ee862",
+    "66f71b5e-39fb-4c55-9214-03dcd9aa39b0",
+    "6f28503c-0e4b-4916-bdc7-f32e4ccf3f8b",
+    "7c52810c-1661-4696-9eac-c29c0c7c0c7d",
+    "7f3f8045-ed2f-46d4-ab5f-92b19a4262f6",
+    "80da619c-abb3-4813-b15a-f6a39c1dcfd5",
+    "8892a2be-241f-4580-a34a-1e545374aa10",
+    "9b52a75f-fdd0-4e25-8cc1-994234ef0e63",
+    "acccc1ce-30e4-4992-99be-e9c1ff036948",
+    "b0537267-1b09-418e-955b-c692601dde57",
+    "c2166b82-b8ab-41b2-8d32-e820859497e6",
+    "d28fc05e-77fc-489b-ae7a-01a9af705112",
+    "dd403e36-ea5d-49ff-86a0-2e609a19d662",
+    "e41404ea-ab88-41d6-8b93-dd19639865de",
+    "f507d56a-43d7-460f-a176-87d77d06c4ee",
+    "f92a62d7-d63b-4baa-8ed4-18e682045580",
     // TAVOLA PULITA PER LE PROVE (31/08/2026): i 134 progetti rimasti,
     // che risorgevano dalla copia locale a ogni cancellazione
     "00365fc1-b850-413d-83fe-fea62ab5ad6f",
@@ -371,6 +416,9 @@ export const CANCELLATE_PER_SEMPRE: Record<string, string[]> = {
     "4733cfcd-ebce-48f2-9174-efd55727ff1b",
   ],
   "crm-piani": [
+    // i 2 piani dei giri Spatium, che cadono con loro (01/09/2026)
+    "cb9bd678-f382-4d72-b39f-e448618f7b72",
+    "242879de-b524-4d13-aa50-81e1bfbc6cfc",
     // TAVOLA PULITA PER LE PROVE (31/08/2026)
     "91ff3858-675a-451e-9bbf-cb37d00a6efb",
     // il piano di PROVA del collaudo del modulo online (24/08)

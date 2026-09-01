@@ -610,7 +610,15 @@ export function generaTaskDaPreventivo(params: {
     // venduti partono da adesso.
     // Il primo giro si vede SUBITO nella sveglia; i successivi compaiono
     // l'ultimo giorno del mese precedente al loro.
-    const primoMese = chiaveMese(new Date());
+    // ⚠️ IL MESE NON LO DECIDE PIÙ IL CRM (01/09/2026, scelta dell'utente).
+    // Prima i giri di un canone nascevano già assegnati: giro 1 a settembre,
+    // giro 2 a ottobre… Ora nascono NUMERATI e basta («1 di 12 … 12 di 12»),
+    // e sono gli operativi a decidere quando fare ognuno, mettendogli la
+    // data dalla Sveglia. Serve a lavorare per come vanno le cose, non per
+    // come le aveva immaginate una formula al momento della firma.
+    // L'unica data che il CRM calendarizza da solo è la CONSEGNA DEL
+    // PREVENTIVO, una per preventivo, che vale per tutto quello che
+    // contiene.
 
     // Le sezioni del servizio, copiate NUOVE ogni volta: due giri non devono
     // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.
@@ -632,13 +640,6 @@ export function generaTaskDaPreventivo(params: {
     // se ricorrente, per ogni mese venduto.
     for (let n = 1; n <= pezzi; n++) {
       for (let g = 1; g <= mesi; g++) {
-        const mese = ricorrente ? piuMesi(primoMese, g - 1) : undefined;
-        // il primo giro non aspetta niente: si vede subito. Gli altri
-        // compaiono l'ultimo giorno del mese precedente al loro, così c'è
-        // il tempo di preparare il piano prima che il mese cominci.
-        const apreIl =
-          mese && g > 1 ? fineDelMese(piuMesi(mese, -1)) : undefined;
-
         const sezioniGiro = sezioniServizio();
         const item = addLavoro({
           titolo: riga.nome,
@@ -649,21 +650,21 @@ export function generaTaskDaPreventivo(params: {
           assegnatiNomi: operatori.length
             ? operatori.map((o) => o.nome)
             : undefined,
-          // il giro si lavora DENTRO il suo mese; una tantum e campagne
-          // prendono la consegna scritta sul preventivo
-          scadenza: mese
-            ? fineDelMese(mese).toISOString()
-            : params.scadenza,
+          // NESSUNA DATA ALLA NASCITA: la mette l'operativo quando decide
+          // di lavorarlo, e in quel momento il progetto va a calendario.
+          // La consegna che vale per tutti è quella del preventivo.
+          scadenza: undefined,
           stato: "da_fare",
           preventivoId: params.preventivoId,
           servizioCodice: riga.codice,
           quantita: pezzi,
           numeroPezzo: n,
           pezziTotali: pezzi,
-          mese,
-          numeroGiro: mese ? g : undefined,
-          giriTotali: mese ? mesi : undefined,
-          apreIl: apreIl?.toISOString(),
+          // il mese si scrive quando l'operativo sceglie la data (serve ai
+          // report, che raggruppano per mese di lavoro)
+          mese: undefined,
+          numeroGiro: ricorrente ? g : undefined,
+          giriTotali: ricorrente ? mesi : undefined,
           // chi potrà vederlo e lavorarlo (dall'anagrafica del servizio)
           gruppoId: servizio?.gruppoId,
           specializzazioni: servizio?.specializzazioni,
@@ -753,6 +754,25 @@ export function toggleLavoro(id: string) {
 
 export function updateLavoro(id: string, patch: Partial<Lavoro>) {
   write(read().map((l) => (l.id === id ? { ...l, ...patch } : l)));
+}
+
+/**
+ * L'OPERATIVO DECIDE QUANDO (01/09/2026). Alla firma il progetto nasce
+ * senza data: qui gliela si mette, e da quel momento compare in calendario
+ * come fine di quel lavoro (poi si sposta col trascinamento, secondo
+ * l'interruttore in Super Admin).
+ *
+ * Il MESE si scrive da sé, ricavato dalla data scelta: non serve a
+ * decidere niente — quello lo fa la persona — ma i report raggruppano il
+ * lavoro per mese e senza resterebbero vuoti.
+ *
+ * Passando `undefined` la data si toglie e il progetto torna «da decidere».
+ */
+export function decidiScadenza(id: string, quando?: Date) {
+  updateLavoro(id, {
+    scadenza: quando?.toISOString(),
+    mese: quando ? chiaveMese(quando) : undefined,
+  });
 }
 
 export function setStatoLavoro(id: string, stato: StatoLavoro) {

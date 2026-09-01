@@ -37,6 +37,7 @@ import {
   useLavori,
   aggiornaStep,
   togliDalCalendario,
+  decidiScadenza,
   stepDi,
   avvioFatto,
   progettoConcluso,
@@ -121,15 +122,15 @@ function titoloSenzaCliente(l: Lavoro): string {
     l.pezziTotali && l.pezziTotali > 1
       ? ` (${l.numeroPezzo} di ${l.pezziTotali})`
       : "";
-  // nei giri mensili il mese è l'informazione che conta, col contatore del
-  // canone: si vede un mese alla volta, ma si sa a che punto si è
-  const mese = l.mese
-    ? ` · ${etichettaMese(l.mese)}` +
-      (l.giriTotali && l.giriTotali > 1
-        ? ` [${l.numeroGiro} di ${l.giriTotali}]`
-        : "")
-    : "";
-  return `${l.titolo}${pezzo}${mese}`;
+  // IL CONTATORE, NON IL MESE (01/09/2026). I giri di un canone non nascono
+  // più assegnati a settembre, ottobre…: nascono numerati, e quando farli lo
+  // decide chi lavora. Quindi qui si legge «1 di 12», che è quello che serve
+  // per sapere a che punto si è del contratto.
+  const giro =
+    l.giriTotali && l.giriTotali > 1
+      ? ` · ${l.numeroGiro} di ${l.giriTotali}`
+      : "";
+  return `${l.titolo}${pezzo}${giro}`;
 }
 
 export function ProgettiAlert() {
@@ -204,13 +205,21 @@ export function ProgettiAlert() {
     // Prima la consegna più vicina; a parità, i pezzi dello stesso servizio
     // in ordine naturale (1 di 3, 2 di 3, 3 di 3) e non come sono stati
     // creati, che li metteva al contrario.
-    .sort(
-      (a, b) =>
+    // L'ORDINE (rifatto il 01/09/2026). I progetti non nascono più con una
+    // data: chi ne ha già una — decisa da un operativo — viene PRIMA, in
+    // ordine di consegna, perché è lavoro preso in carico. Gli altri
+    // seguono in ordine di contratto e poi di numero (1 di 12, 2 di 12…),
+    // che è l'ordine in cui ha senso guardarli.
+    .sort((a, b) => {
+      if (!!a.scadenza !== !!b.scadenza) return a.scadenza ? -1 : 1;
+      return (
         (a.scadenza ?? "").localeCompare(b.scadenza ?? "") ||
         (a.cliente ?? "").localeCompare(b.cliente ?? "") ||
         a.titolo.localeCompare(b.titolo) ||
-        (a.numeroPezzo ?? 0) - (b.numeroPezzo ?? 0),
-    );
+        (a.numeroPezzo ?? 0) - (b.numeroPezzo ?? 0) ||
+        (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0)
+      );
+    });
 
   // Raggruppati per cliente: il nome si scrive una volta sola, così nella
   // riga resta spazio per il servizio e i progetti a video sono il triplo.
@@ -255,7 +264,11 @@ export function ProgettiAlert() {
     const voci: Voce[] = [];
     const canoni = new Map<string, Lavoro[]>();
     lavori.forEach((l) => {
-      if (!l.mese) {
+      // È UN GIRO DI CANONE? Si guarda il CONTATORE, non il mese
+      // (01/09/2026): da quando il mese lo decide chi lavora, i giri
+      // nascono senza — e senza questo cappello un canone da dodici mesi
+      // sputava dodici righe di fila nella lista.
+      if (!l.giriTotali || l.giriTotali <= 1) {
         voci.push({ tipo: "singolo", lavoro: l });
         return;
       }
@@ -279,21 +292,24 @@ export function ProgettiAlert() {
             .map((m) => m.scadenza ?? "")
             .sort()
             .find(Boolean) ?? "";
-    return voci.sort((a, b) => quando(a).localeCompare(quando(b)));
+    // chi ha già una data viene prima, il resto tiene l'ordine di lista
+    return voci.sort((a, b) => {
+      const qa = quando(a);
+      const qb = quando(b);
+      if (!!qa !== !!qb) return qa ? -1 : 1;
+      return qa.localeCompare(qb);
+    });
   };
 
   // Il nome del preventivo: lo STESSO numero che si vede in /preventivi,
   // così il collega lo ritrova senza doverlo cercare per data.
   const etichettaPreventivo = (id: string) => {
     const n = id ? numeriPreventivi[id] : undefined;
-    const p = id ? archivio.find((x) => x.id === id) : undefined;
-    const quando = p?.data
-      ? new Date(p.data).toLocaleDateString("it-IT")
-      : "";
-    if (n) return `Preventivo n. ${n}${quando ? ` · ${quando}` : ""}`;
-    if (quando) return `Preventivo del ${quando}`;
-    return "Senza preventivo";
+    return n ? `Preventivo n. ${n}` : "Senza preventivo";
   };
+  /** La consegna dell'INTERO preventivo: l'unica data decisa alla firma. */
+  const consegnaPreventivo = (id: string): string | undefined =>
+    id ? archivio.find((x) => x.id === id)?.scadenza : undefined;
 
   // Le righe di un elenco di progetti: uguali ai due livelli (cliente solo,
   // oppure cliente ▸ preventivo), quindi si scrivono una volta sola.
@@ -391,7 +407,11 @@ export function ProgettiAlert() {
                       </span>
                     </button>
                     <div hidden={chiuso}>
-                      {g.preventivi.length > 1 ? (
+                      {/* SEMPRE, anche con un preventivo solo (01/09/2026):
+                          da quando i progetti non hanno più una data loro,
+                          questo cappello è l'unico posto dove si legge la
+                          consegna del contratto. */}
+                      {g.preventivi.length > 0 ? (
                         g.preventivi.map((pv) => {
                           const chiave = `${g.cliente}|${pv.id}`;
                           const suChiuso = preventiviChiusi.includes(chiave);
@@ -411,6 +431,18 @@ export function ProgettiAlert() {
                                 <span className="min-w-0 flex-1 truncate">
                                   {etichettaPreventivo(pv.id)}
                                 </span>
+                                {/* LA CONSEGNA DEL CONTRATTO: vale per tutto
+                                    quello che il preventivo contiene, ed è
+                                    l'unica data che il CRM mette da solo. */}
+                                {consegnaPreventivo(pv.id) && (
+                                  <span
+                                    className="rounded-full bg-slate-100 px-1.5 tabular-nums"
+                                    title={`Consegna dell'intero preventivo: ${fmtScadenza(consegnaPreventivo(pv.id))}`}
+                                  >
+                                    entro il{" "}
+                                    {fmtScadenzaBreve(consegnaPreventivo(pv.id))}
+                                  </span>
+                                )}
                                 <span className="rounded-full bg-slate-100 px-1.5 font-medium">
                                   {pv.lavori.length}
                                 </span>
@@ -496,7 +528,13 @@ function RigaCanone({
           </span>
         </span>
         <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-          {mesi.length} mes{mesi.length === 1 ? "e" : "i"} da fare
+          {mesi.length} da fare
+          {(() => {
+            // quanti hanno già una data decisa: il resto aspetta che
+            // qualcuno dica quando
+            const conData = mesi.filter((m) => m.scadenza).length;
+            return conData > 0 ? ` · ${conData} in agenda` : "";
+          })()}
         </span>
         <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
           {fatti}/{step.length}
@@ -509,12 +547,12 @@ function RigaCanone({
               : "bg-slate-100 text-slate-500",
           )}
           title={
-            prossimo?.mese
-              ? `Il più urgente: ${etichettaMese(prossimo.mese)}`
-              : undefined
+            prossimo?.scadenza
+              ? `La consegna più vicina: ${fmtScadenza(prossimo.scadenza)}`
+              : "Nessuna data decisa: aprilo e scegli quando fare i giri"
           }
         >
-          {fmtScadenzaBreve(prossimo?.scadenza)}
+          {prossimo?.scadenza ? fmtScadenzaBreve(prossimo.scadenza) : "—"}
         </span>
       </button>
 
@@ -573,15 +611,19 @@ function RigaProgetto({
 
   return (
     <li ref={riga}>
-      {/* UNA riga sola per progetto: nome a sinistra, consegna e conteggio a
-          destra in piccolo. Il cliente sta nell'intestazione del gruppo. */}
+      {/* UNA riga sola per progetto: nome a sinistra, il conteggio degli
+          step e la data DECISA a destra. Il cliente sta nell'intestazione
+          del gruppo, la consegna del contratto sul cappello del preventivo. */}
+      <div
+        className={cn(
+          "flex items-center gap-1 pr-2 hover:bg-slate-50",
+          espanso && "bg-slate-50",
+        )}
+      >
       <button
         type="button"
         onClick={onToggle}
-        className={cn(
-          "flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50",
-          espanso && "bg-slate-50",
-        )}
+        className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left leading-tight"
       >
         {/* freccia: si capisce che il progetto si apre sugli step */}
         {espanso ? (
@@ -608,26 +650,57 @@ function RigaProgetto({
         <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
           {fatti}/{step.length}
         </span>
+      </button>
+
+      {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
+          il progetto nasce senza data: qui si sceglie, e in quel momento va
+          a calendario come fine di questo lavoro. Poi si sposta anche
+          trascinandolo, secondo l'interruttore in Super Admin.
+          È un campo data vero: un click apre il calendarietto del sistema,
+          senza finestre nostre da imparare. */}
+      <label
+        className="relative shrink-0"
+        title={
+          l.scadenza
+            ? `Da consegnare entro il ${fmtScadenza(l.scadenza)} — clicca per cambiare`
+            : "Decidi quando va consegnato: va subito a calendario"
+        }
+      >
         <span
           className={cn(
-            "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
-            inRitardo
-              ? "bg-red-100 text-red-700"
-              : oggiDomani
-                ? "bg-amber-100 text-amber-800"
-                : "bg-slate-100 text-slate-500",
+            "pointer-events-none block rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+            !l.scadenza
+              ? "bg-white text-blue-700 ring-1 ring-inset ring-blue-200"
+              : inRitardo
+                ? "bg-red-100 text-red-700"
+                : oggiDomani
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-slate-100 text-slate-500",
           )}
-          title={`Consegna ${fmtScadenza(l.scadenza)}${inRitardo ? ` — in ritardo di ${Math.abs(gg!)} giorni` : ""}`}
         >
-          {fmtScadenzaBreve(l.scadenza)}
+          {l.scadenza ? fmtScadenzaBreve(l.scadenza) : "quando?"}
         </span>
-      </button>
+        <input
+          type="date"
+          aria-label="Quando va consegnato"
+          value={l.scadenza ? l.scadenza.slice(0, 10) : ""}
+          onChange={(e) => {
+            const v = e.target.value;
+            // mezzogiorno: una data a mezzanotte, cambiando fuso, scivola
+            // al giorno prima
+            decidiScadenza(l.id, v ? new Date(`${v}T12:00:00`) : undefined);
+          }}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        />
+      </label>
+      </div>
 
       {espanso && (
         <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5">
           <p className="text-[11px] text-slate-500">
-            {l.mese ? "Lavori entro " : "Consegna "}
-            {fmtScadenza(l.scadenza)}
+            {l.scadenza
+              ? `Da consegnare entro il ${fmtScadenza(l.scadenza)}`
+              : "Quando farlo lo decidi tu: metti la data qui sopra."}
             {inRitardo ? ` · in ritardo di ${Math.abs(gg!)} gg` : ""}
             {minutiProgetto(l) > 0 && (
               <>
@@ -654,15 +727,16 @@ function RigaProgetto({
           {/* IL PIANO EDITORIALE: la tabella sta in una pagina sua, qui c'è
               la porta. Dal 28/08/2026 il piano non blocca più niente: è uno
               strumento, non un cancello. */}
-          {(l.mese || progettoECampagna(l)) && (
+          {(l.giriTotali != null || l.mese || progettoECampagna(l)) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
             >
               <CalendarRange className="h-3.5 w-3.5" />
-              {l.mese
-                ? `Apri il piano di ${etichettaMese(l.mese)}`
-                : "Apri il piano della campagna"}
+              {/* SOLO «Piano» (01/09/2026): il mese non lo decide più il
+                  CRM, quindi chiamarlo «piano di settembre» direbbe una
+                  cosa che nessuno ha stabilito. */}
+              {progettoECampagna(l) ? "Apri il piano della campagna" : "Apri il piano"}
             </Link>
           )}
           {/* DATI CAMPAGNA: solo se il servizio è marcato campagna a catalogo.
