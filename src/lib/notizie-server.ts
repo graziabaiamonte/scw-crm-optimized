@@ -74,12 +74,36 @@ export function clienteServizio() {
 // fanno dieci volte.
 export const ORE_RACCOLTA = [9, 13, 16];
 
+/**
+ * ⚠️ ORA ITALIANA, NON QUELLA DEL SERVER (corretto il 01/09/2026). Il CRM
+ * gira su Vercel, che ha l'orologio su UTC: il primo giro vero, quello
+ * segnato «delle 9», e' partito alle 11 del mattino in Italia. D'estate
+ * sono due ore di scarto, d'inverno una — e a cavallo del cambio d'ora
+ * sarebbero cambiate da sole. Le tre finestre sono quelle dell'ufficio,
+ * quindi l'ora e la data si chiedono al fuso di Roma.
+ */
+function adessoARoma(d: Date): { data: string; ora: number } {
+  const p = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const pezzo = (t: string) => p.find((x) => x.type === t)?.value ?? "";
+  return {
+    data: `${pezzo("year")}-${pezzo("month")}-${pezzo("day")}`,
+    // a mezzanotte certi ambienti scrivono "24": va riportata a 0
+    ora: Number(pezzo("hour")) % 24,
+  };
+}
+
 export function finestraDiAdesso(adesso = new Date()): string | null {
-  const ora = adesso.getHours();
+  const { data, ora } = adessoARoma(adesso);
   const passate = ORE_RACCOLTA.filter((o) => ora >= o);
   if (passate.length === 0) return null; // prima delle 9: vale quella di ieri
-  const g = `${adesso.getFullYear()}-${String(adesso.getMonth() + 1).padStart(2, "0")}-${String(adesso.getDate()).padStart(2, "0")}`;
-  return `${g}-${String(passate[passate.length - 1]).padStart(2, "0")}`;
+  return `${data}-${String(passate[passate.length - 1]).padStart(2, "0")}`;
 }
 
 // ── LETTURA DEI FEED ────────────────────────────────────────────────────
@@ -94,15 +118,18 @@ const PAROLE_VUOTE = new Set([
 
 /** Titolo ridotto all'osso: serve a capire se due testate raccontano la
  *  STESSA notizia (accenti, punteggiatura e parole vuote non contano). */
-export function impronta(titolo: string): string {
-  const pulito = titolo
+export function paroleChiave(titolo: string): string[] {
+  return titolo
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ");
-  const parole = pulito
+    .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
     .filter((p) => p.length > 3 && !PAROLE_VUOTE.has(p));
+}
+
+export function impronta(titolo: string): string {
+  const parole = paroleChiave(titolo);
   // le sei parole più lunghe: bastano a riconoscere la stessa storia
   return parole
     .sort((a, b) => b.length - a.length)
@@ -399,6 +426,8 @@ function ruota<T>(tutti: T[], giro: number, quanti: number): T[] {
 export type Contesto = {
   ricerche: Ricerca[];
   fonti: Fonte[];
+  /** parole che buttano fuori una notizia (tabella notizie_esclusioni) */
+  escluse: string[];
   /** dominio → quante volte è uscito in rassegna negli ultimi giorni */
   usciteRecenti: Map<string, number>;
   /** per far ruotare i canali a turno fra un giro e l'altro */
@@ -409,7 +438,25 @@ export type Contesto = {
  * Gira tutti i canali, raggruppa le stesse storie, dà il punteggio e torna
  * le notizie pronte da salvare. Le fonti bloccate restano fuori.
  */
-export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
+/** Quello che il giro ha visto: serve a capire, non a indovinare. */
+export type Dettaglio = {
+  ricerche: number;
+  risposte: number;
+  vuote: number;
+  perLingua: Record<string, number>;
+  candidate: number;
+  scartate: {
+    vecchie: number;
+    parolaVietata: number;
+    esteroSenzaConferma: number;
+    ingleseFuoriTema: number;
+  };
+  storieUnite: number;
+};
+
+export async function raccogli(
+  c: Contesto,
+): Promise<{ notizie: NotiziaRaccolta[]; dettaglio: Dettaglio }> {
   const pesi = new Map(c.fonti.map((f) => [f.dominio, f.peso]));
   const bloccate = new Set(
     c.fonti.filter((f) => f.bloccata).map((f) => f.dominio),
@@ -421,15 +468,58 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
     areaId: string;
     lingua: string;
     centratura: number;
+    parole: Set<string>;
   };
   const gruppi = new Map<string, Gruppo>();
+
+  const conto = {
+    ricerche: c.ricerche.length,
+    risposte: 0,
+    vuote: 0,
+    perLingua: {} as Record<string, number>,
+    candidate: 0,
+    scartate: {
+      vecchie: 0,
+      parolaVietata: 0,
+      esteroSenzaConferma: 0,
+      ingleseFuoriTema: 0,
+    },
+    storieUnite: 0,
+  };
+
+  // LE PAROLE CHE BUTTANO FUORI. Nel primo giro vero è entrato «Basket, la
+  // nuova brand identity di Derthona»: la ricerca era «brand identity» e il
+  // titolo la centrava in pieno. Nessun punteggio può capire da solo che
+  // parliamo di aziende e non di pallacanestro.
+  // Si confrontano PAROLE INTERE, non pezzi di testo: «nba» dentro
+  // un'altra parola non deve buttare fuori niente, e così si possono
+  // mettere in elenco anche le sigle.
+  const vietate = c.escluse
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+    .map((p) => {
+      const sicura = p.replace(/[.*+?^()|[\]{}\\$]/g, "\\$&");
+      return new RegExp(`(^|[^a-z0-9])${sicura}([^a-z0-9]|$)`, "i");
+    });
+  const vietata = (titolo: string) => {
+    const t = titolo.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    return vietate.some((r) => r.test(t));
+  };
 
   const raccogliVoci = (voci: Voce[], r: Ricerca) => {
     for (const v of voci.slice(0, 30)) {
       if (!v.dominio || bloccate.has(v.dominio)) continue;
-      if (oreDa(v.pubblicataAt) > ORE_MASSIME) continue;
+      if (oreDa(v.pubblicataAt) > ORE_MASSIME) {
+        conto.scartate.vecchie += 1;
+        continue;
+      }
+      if (vietata(v.titolo)) {
+        conto.scartate.parolaVietata += 1;
+        continue;
+      }
       const chiave = impronta(v.titolo);
       if (!chiave) continue;
+      conto.perLingua[r.lingua] = (conto.perLingua[r.lingua] ?? 0) + 1;
       const g = gruppi.get(chiave);
       const cen = centratura(v.titolo, r.testo);
       if (g) {
@@ -445,6 +535,7 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
           areaId: r.areaId,
           lingua: r.lingua,
           centratura: cen,
+          parole: new Set(paroleChiave(v.titolo)),
         });
       }
     }
@@ -455,7 +546,9 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
   await aBlocchi(c.ricerche, A_BLOCCHI, async (r) => {
     const xml = await scarica(indirizzoGoogle(r.testo, r.lingua, "when:1d"));
     if (!xml) return;
+    conto.risposte += 1;
     const voci = leggiFeed(xml);
+    if (voci.length === 0) conto.vuote += 1;
     quante.set(r.testo, voci.length);
     raccogliVoci(voci, r);
   });
@@ -498,6 +591,34 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
     }
   });
 
+  // ── LE STORIE DOPPIE, UNITE ─────────────────────────────────────────
+  // L'impronta prende le sei parole più lunghe del titolo: basta a
+  // riconoscere la stessa notizia quando i titoli si somigliano, non
+  // quando una testata aggiunge la citazione. Nel primo giro vero sono
+  // usciti due «Basket, la nuova brand identity di Derthona», uno col
+  // virgolettato e uno senza. Qui si passa una seconda volta e si
+  // uniscono i gruppi che parlano evidentemente della stessa cosa —
+  // guadagnandoci anche il conteggio delle riprese.
+  const chiavi = [...gruppi.keys()];
+  for (let i = 0; i < chiavi.length; i++) {
+    const a = gruppi.get(chiavi[i]);
+    if (!a) continue;
+    for (let j = i + 1; j < chiavi.length; j++) {
+      const b = gruppi.get(chiavi[j]);
+      if (!b) continue;
+      if (somiglianza(a.parole, b.parole) < 0.6) continue;
+      for (const v of b.voci)
+        if (!a.voci.some((x) => x.dominio === v.dominio)) a.voci.push(v);
+      if (b.centratura > a.centratura) {
+        a.centratura = b.centratura;
+        a.areaId = b.areaId;
+        a.lingua = b.lingua;
+      }
+      gruppi.delete(chiavi[j]);
+      conto.storieUnite += 1;
+    }
+  }
+
   // ── il punteggio ────────────────────────────────────────────────────
   const notizie: NotiziaRaccolta[] = [];
   for (const [chiave, g] of gruppi) {
@@ -505,6 +626,30 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
     const migliore = [...g.voci].sort(
       (a, b) => (pesi.get(b.dominio) ?? 3) - (pesi.get(a.dominio) ?? 3),
     )[0];
+    conto.candidate += 1;
+
+    // IL GIRO IN INGLESE SERVE AD ANTICIPARE I TREND, non a raccogliere il
+    // rumore americano: cercando «social media trends» è arrivata in cima
+    // una notizia scolastica del Texas, ripresa da quattro siti perché
+    // distribuita in sindacazione. Quindi in inglese si tiene solo quello
+    // che risponde davvero all'argomento.
+    if (g.lingua === "en" && g.centratura < 0.5) {
+      conto.scartate.ingleseFuoriTema += 1;
+      continue;
+    }
+
+    // IL DOMINIO DI UN PAESE LONTANO ENTRA SOLO SE QUALCUNO CONFERMA. Nel
+    // primo giro «vietnam.vn» è passato due volte pur avendo la penalità:
+    // era fresco e centrato, e tanto bastava. Sono ripubblicatori
+    // automatici; se la notizia è vera l'ha scritta anche qualcun altro.
+    if (
+      !CODE_ATTESE.has(migliore.dominio.split(".").pop() ?? "") &&
+      g.voci.length < 2
+    ) {
+      conto.scartate.esteroSenzaConferma += 1;
+      continue;
+    }
+
     const { punteggio, motivo } = punteggia({
       riprese: g.voci.length,
       pubblicataAt: migliore.pubblicataAt,
@@ -528,7 +673,18 @@ export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
       riprese: g.voci.length,
     });
   }
-  return notizie.sort((a, b) => b.punteggio - a.punteggio);
+  return {
+    notizie: notizie.sort((a, b) => b.punteggio - a.punteggio),
+    dettaglio: conto,
+  };
+}
+
+/** Quanto due titoli parlano della stessa cosa (0..1, parole in comune). */
+function somiglianza(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let insieme = 0;
+  for (const p of a) if (b.has(p)) insieme += 1;
+  return insieme / Math.min(a.size, b.size);
 }
 
 /**

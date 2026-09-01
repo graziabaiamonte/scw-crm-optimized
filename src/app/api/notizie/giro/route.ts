@@ -60,11 +60,7 @@ export async function POST() {
     return NextResponse.json({ ok: true, fatto: false, perche: "già fatto" });
 
   try {
-    const quante = await giro(db);
-    await db
-      .from("notizie_raccolte")
-      .update({ quante, fatta_at: new Date().toISOString() })
-      .eq("id", finestra);
+    const quante = await giro(db, finestra);
     return NextResponse.json({ ok: true, fatto: true, quante });
   } catch (e) {
     // il lucchetto va tolto, altrimenti la finestra resta bruciata per sempre
@@ -76,16 +72,22 @@ export async function POST() {
   }
 }
 
-async function giro(db: Db): Promise<number> {
-  const [{ data: ricercheDb }, { data: fontiDb }, { data: inVetrina }, { count }] =
-    await Promise.all([
-      db.from("notizie_ricerche").select("area_id, testo, lingua").eq("attiva", true),
-      db
-        .from("notizie_fonti")
-        .select("dominio, peso, apparizioni, bloccata, feed, feed_cercato_at"),
-      db.from("notizie").select("dominio"),
-      db.from("notizie_raccolte").select("id", { count: "exact", head: true }),
-    ]);
+async function giro(db: Db, finestra: string): Promise<number> {
+  const [
+    { data: ricercheDb },
+    { data: fontiDb },
+    { data: inVetrina },
+    { count },
+    { data: escluseDb },
+  ] = await Promise.all([
+    db.from("notizie_ricerche").select("area_id, testo, lingua").eq("attiva", true),
+    db
+      .from("notizie_fonti")
+      .select("dominio, peso, apparizioni, bloccata, feed, feed_cercato_at"),
+    db.from("notizie").select("dominio"),
+    db.from("notizie_raccolte").select("id", { count: "exact", head: true }),
+    db.from("notizie_esclusioni").select("parola"),
+  ]);
 
   const ricerche: Ricerca[] = (ricercheDb ?? []).map((r) => ({
     areaId: r.area_id as string,
@@ -113,13 +115,17 @@ async function giro(db: Db): Promise<number> {
       (usciteRecenti.get(r.dominio as string) ?? 0) + 1,
     );
 
-  const trovate = await raccogli({
+  const { notizie: trovate, dettaglio } = await raccogli({
     ricerche,
     fonti,
+    escluse: (escluseDb ?? []).map((e) => e.parola as string),
     usciteRecenti,
     giro: count ?? 0,
   });
-  if (trovate.length === 0) return 0;
+  if (trovate.length === 0) {
+    await scrivi(db, finestra, 0, dettaglio);
+    return 0;
+  }
 
   // ── LA SCELTA: le migliori per area, ma senza monocolture ────────────
   const perArea = new Map<string, typeof trovate>();
@@ -177,6 +183,7 @@ async function giro(db: Db): Promise<number> {
   );
 
   await cercaFeedNuovi(db, fontiDb ?? []);
+  await scrivi(db, finestra, scelte.length, { ...dettaglio, salvate: scelte.length });
 
   // ── pulizia: la rassegna guarda avanti, non è un archivio. Quello che
   //    qualcuno ha messo da parte NON si tocca.
@@ -219,4 +226,22 @@ async function cercaFeedNuovi(
     })),
   );
   await db.from("notizie_fonti").upsert(esiti, { onConflict: "dominio" });
+}
+
+/**
+ * LA SCATOLA NERA. Il primo giro vero ha portato 30 notizie e zero dalle
+ * ricerche in inglese, che erano attive: senza numeri si tira a indovinare.
+ * Qui resta scritto quante ricerche hanno risposto, quante voci per lingua
+ * e quante notizie sono state scartate e perché.
+ */
+async function scrivi(
+  db: Db,
+  finestra: string,
+  quante: number,
+  dettaglio: Record<string, unknown>,
+): Promise<void> {
+  await db
+    .from("notizie_raccolte")
+    .update({ quante, dettaglio, fatta_at: new Date().toISOString() })
+    .eq("id", finestra);
 }
