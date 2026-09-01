@@ -184,6 +184,15 @@ select md5(a.id || ':' || r.testo), a.id, r.testo
     ('Foto, Video ed Eventi', 'fotografia di prodotto'),
     ('Foto, Video ed Eventi', 'produzione video aziendale'),
     ('Foto, Video ed Eventi', 'live streaming eventi'),
+    -- il mondo eventi ha una stampa sua (fiere, congressi, allestimenti):
+    -- con «eventi aziendali» risponde la cronaca, con queste risponde il
+    -- settore. Le ultime due servono anche ai venditori: sapere che fiera
+    -- arriva vuol dire sapere a chi proporre lo stand e il video.
+    ('Foto, Video ed Eventi', 'organizzazione congressi'),
+    ('Foto, Video ed Eventi', 'allestimenti fieristici'),
+    ('Foto, Video ed Eventi', 'event marketing aziende'),
+    ('Foto, Video ed Eventi', 'fiere di settore Italia'),
+    ('Foto, Video ed Eventi', 'calendario fiere'),
 
     ('Marketing e Social Media', 'influencer marketing'),
     ('Marketing e Social Media', 'social commerce'),
