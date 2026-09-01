@@ -97,10 +97,19 @@ function PaginaProdotti() {
   const ritorno =
     ritornoParam && ritornoParam.startsWith("/") ? ritornoParam : null;
   const [creaAperto, setCreaAperto] = useState(() => !!params.get("nuovo"));
+  // ⚠️ CREATO NON VUOL DIRE PRONTO (01/09/2026). Prima, creando dal
+  // preventivo si tornava indietro SUBITO: la scheda con le sezioni non la
+  // vedeva nessuno, e il prodotto arrivava ai progetti senza nemmeno uno
+  // step — nella Sveglia compariva un lavoro vuoto, senza niente da fare.
+  // Ora il modulo rapido apre la SCHEDA del prodotto appena nato, e al
+  // preventivo si torna dopo il salvataggio (che pretende uno step).
   const dopoCrea = (creato?: Servizio) => {
     setCreaAperto(false);
-    if (creato && ritorno)
-      router.push(`${ritorno}&aggiungi=${encodeURIComponent(creato.codice)}`);
+    if (creato) setApertoId(creato.id);
+  };
+  const dopoSalvataggio = (salvato: Servizio) => {
+    if (ritorno)
+      router.push(`${ritorno}&aggiungi=${encodeURIComponent(salvato.codice)}`);
   };
   const numeri = useNumeri("servizi", servizi);
   // Le RELAZIONI di destra seguono il servizio aperto (per ora: documenti).
@@ -226,7 +235,7 @@ function PaginaProdotti() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
           <span>
             {isAdmin
-              ? "Stai creando un prodotto per il preventivo in composizione: compila la scheda e al salvataggio torni al preventivo con la voce già inserita."
+              ? "Stai creando un prodotto per il preventivo in composizione: compila la scheda — servono anche le sezioni con almeno uno step — e al salvataggio torni al preventivo con la voce già inserita."
               : "Il tuo profilo non può creare prodotti: chiedi all'amministrazione di creare la scheda, poi riprendi il preventivo."}
           </span>
           <Link
@@ -256,6 +265,7 @@ function PaginaProdotti() {
             vedePrezzi={vedePrezzi}
             isAdmin={isAdmin}
             onClose={() => setAperto(null)}
+            onSalvato={ritorno ? dopoSalvataggio : undefined}
           />
         </>
       ) : (
@@ -276,11 +286,14 @@ function SchedaServizio({
   vedePrezzi,
   isAdmin,
   onClose,
+  onSalvato,
 }: {
   servizio: Servizio;
   vedePrezzi: boolean;
   isAdmin: boolean;
   onClose: () => void;
+  /** Il giro dal preventivo: dove tornare DOPO un salvataggio valido. */
+  onSalvato?: (s: Servizio) => void;
 }) {
   const gruppi = useGruppi();
   const specializzazioni = useSpecializzazioni();
@@ -303,8 +316,20 @@ function SchedaServizio({
     setBozza((b) => ({ ...b, ...patch }));
     setSalvatoOra(false);
   };
+  // ALMENO UNO STEP, SEMPRE (01/09/2026, richiesta dell'utente). Un
+  // prodotto senza step genera un progetto vuoto: nella Sveglia compare un
+  // lavoro che non dice cosa fare, e nessuno se ne accorge finché non è
+  // tardi. Sul catalogo di oggi il blocco non dà fastidio: su 97 prodotti
+  // solo 2 erano senza step, e uno era proprio quello appena creato.
+  // Si guardano le sezioni SCRITTE nella scheda, non quelle di fabbrica:
+  // un prodotto nuovo eredita una check-list generica e «tecnicamente»
+  // risulterebbe a posto, ma nessuno ha detto cosa si fa davvero per
+  // venderlo. Il catalogo di oggi è già in regola: su 97 prodotti, 95
+  // hanno le sezioni compilate.
+  const senzaStep =
+    (s.sezioni ?? []).reduce((n, sez) => n + (sez.step?.length ?? 0), 0) === 0;
   const salva = () => {
-    if (!daSalvare) return;
+    if (!daSalvare || senzaStep) return;
     // chi entra in "Assegnato a" viene avvisato solo a salvataggio fatto
     if (bozza.assegnatiA) {
       avvisaCambioAssegnati({
@@ -323,6 +348,7 @@ function SchedaServizio({
     setBozza({});
     setSalvatoOra(true);
     window.setTimeout(() => setSalvatoOra(false), 2500);
+    onSalvato?.({ ...salvato, ...bozza });
   };
   const ore = oreStimate(s);
   const oreFormula =
@@ -632,10 +658,17 @@ function SchedaServizio({
 
       {/* Un pulsante solo per tutta la scheda, come nei Contatti */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-200 pt-3">
-        <p className="text-[11px] text-slate-400">
-          {daSalvare
-            ? "Ci sono modifiche da salvare."
-            : "Nessuna modifica in sospeso."}
+        <p
+          className={cn(
+            "text-[11px]",
+            senzaStep ? "font-medium text-red-600" : "text-slate-400",
+          )}
+        >
+          {senzaStep
+            ? "Manca almeno uno step: qui sotto, nelle sezioni di lavoro. Senza, il progetto nasce vuoto e nella Sveglia non si capisce cosa fare."
+            : daSalvare
+              ? "Ci sono modifiche da salvare."
+              : "Nessuna modifica in sospeso."}
         </p>
         <div className="flex items-center gap-2">
           {salvatoOra && (
@@ -643,7 +676,7 @@ function SchedaServizio({
               Salvato.
             </span>
           )}
-          <BottoneSalva onSalva={salva} disabled={!daSalvare}>
+          <BottoneSalva onSalva={salva} disabled={!daSalvare || senzaStep}>
             <span className="inline-flex items-center gap-1.5">
               <Check className="h-4 w-4" /> Salva modifiche
             </span>

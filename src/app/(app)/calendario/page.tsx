@@ -52,6 +52,11 @@ import {
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
+import {
+  useImpostazioni,
+  puoSpostareConsegne,
+  CHI_SPOSTA_CONSEGNE_DEFAULT,
+} from "@/lib/impostazioni-store";
 import { useNote, addNota, segnaLetta, removeNota } from "@/lib/note-store";
 import {
   useEventi,
@@ -184,6 +189,12 @@ const VISTE: { key: Vista; label: string }[] = [
 
 export default function CalendarioPage() {
   const { role, capabilities } = useRole();
+  // chi può spostare le CONSEGNE: interruttore in Super Admin
+  const impostazioni = useImpostazioni();
+  const spostaConsegne = puoSpostareConsegne(
+    role,
+    impostazioni.chiSpostaConsegne ?? CHI_SPOSTA_CONSEGNE_DEFAULT,
+  );
   const gruppiLavoro = useGruppi();
   const chiSei = useChiSei();
   const team = useTeam();
@@ -442,10 +453,13 @@ export default function CalendarioPage() {
           stato: statoDi(l),
           set: (s: StatoLavoro) => setStatoLavoro(l.id, s),
         },
-        // La scadenza nasce dal preventivo accettato: la sposta e la cancella
-        // solo l'Admin, e mai prima di uno step già programmato.
+        // LA CONSEGNA nasce dal preventivo accettato, quindi è una data
+        // pattuita col cliente: chi può spostarla lo decide l'interruttore
+        // in Super Admin (di fabbrica solo gli amministratori). Prima era
+        // fissa sull'Admin e un operativo non capiva perché non si
+        // muoveva. Cancellarla resta comunque cosa da amministratore.
         sposta:
-          role === "admin"
+          spostaConsegne
             ? (nuova) => {
                 const fine = new Date(nuova);
                 fine.setHours(23, 59, 59, 999);
@@ -460,8 +474,7 @@ export default function CalendarioPage() {
             : undefined,
         rimuovi: role === "admin" ? () => removeLavoro(l.id) : undefined,
         lavoro: l,
-        // La consegna concordata col cliente la cambia solo l'Admin.
-        modificabile: role === "admin" && puoModificareTask(l),
+        modificabile: spostaConsegne && puoModificareTask(l),
         creatoDaNome: l.creatoDaNome,
       });
     });

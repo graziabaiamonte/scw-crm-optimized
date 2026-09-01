@@ -41,7 +41,36 @@ export type Impostazioni = {
   tolleranzaCpl?: number;
   /** CPM sopra il quale il pubblico è "caro" (€). */
   cpmSoglia?: number;
+  // ── Chi può spostare le CONSEGNE in calendario (01/09/2026) ──
+  // Gli step si sono sempre potuti trascinare; la CONSEGNA del progetto
+  // (quella che nasce dal preventivo accettato) era riservata all'Admin, e
+  // un operativo che provava a spostarla non capiva perché non si muoveva.
+  // Qui si decide fin dove arriva la mano: la consegna è una data pattuita
+  // col cliente, quindi si apre con criterio, non per forza a tutti.
+  chiSpostaConsegne?: LivelloSpostamento;
 };
+
+/** «solo gli amministratori» di fabbrica: si allarga da Super Admin. */
+export type LivelloSpostamento = "admin" | "responsabili" | "tutti";
+
+export const CHI_SPOSTA_CONSEGNE_DEFAULT: LivelloSpostamento = "admin";
+
+export const CHI_SPOSTA_CONSEGNE_LABEL: Record<LivelloSpostamento, string> = {
+  admin: "Solo gli amministratori",
+  responsabili: "Amministratori e responsabili",
+  tutti: "Chiunque veda il progetto",
+};
+
+/** Il ruolo di chi sta guardando è abbastanza per spostare una consegna? */
+export function puoSpostareConsegne(
+  ruolo: string,
+  livello: LivelloSpostamento = CHI_SPOSTA_CONSEGNE_DEFAULT,
+): boolean {
+  if (ruolo === "admin") return true;
+  if (livello === "tutti") return true;
+  if (livello === "responsabili") return ruolo === "responsabile";
+  return false;
+}
 
 // I valori di fabbrica dei parametri economici (dal Rendiconto aziendale).
 export const COSTO_ORARIO_MEDIO_DEFAULT = 30;

@@ -523,7 +523,12 @@ function famigliaDi(s: Servizio): TemplateFamiglia | undefined {
 // fabbrica) hanno ancora i tre campi separati: qui diventano tre sezioni,
 // così l'utente le vede e le può cambiare come tutte le altre.
 const vecchiSottoTask = (s: Servizio): string[] =>
-  s.sottoTask.length > 0 ? s.sottoTask : (famigliaDi(s)?.sottoTask ?? []);
+  // `?.` non e' pignoleria: una scheda arrivata a meta' da una
+  // sincronizzazione puo' non avere il campo, e qui dentro passa OGNI
+  // apertura di prodotto — senza, la pagina va in bianco.
+  (s.sottoTask?.length ?? 0) > 0
+    ? s.sottoTask
+    : (famigliaDi(s)?.sottoTask ?? []);
 const vecchioAvvio = (s: Servizio): string[] =>
   s.checklistAvvio ??
   famigliaDi(s)?.avvio ??

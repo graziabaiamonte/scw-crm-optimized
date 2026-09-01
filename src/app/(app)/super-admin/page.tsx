@@ -40,6 +40,9 @@ import {
   CARTELLA_CONTRATTI_DEFAULT,
   CONTRATTO_RATEALE_DEFAULT,
   CONTRATTO_UNA_TANTUM_DEFAULT,
+  CHI_SPOSTA_CONSEGNE_DEFAULT,
+  CHI_SPOSTA_CONSEGNE_LABEL,
+  type LivelloSpostamento,
 } from "@/lib/impostazioni-store";
 import {
   useSpecializzazioni,
@@ -275,6 +278,49 @@ function PannelloParametri() {
             fabbrica={25}
           />
         </div>
+      </div>
+
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-semibold text-slate-800">
+          Chi può spostare le consegne in calendario
+        </h2>
+        <p className="text-xs text-slate-500">
+          Gli <strong>step</strong> li ha sempre potuti trascinare chiunque li
+          veda. Qui si parla della <strong>consegna del progetto</strong> — la
+          pastiglia con la data, quella che nasce dal preventivo accettato: è
+          una data pattuita col cliente, e di fabbrica la sposta solo
+          l&apos;amministrazione. Cancellare un progetto resta comunque cosa
+          da amministratore.
+        </p>
+        <div className="flex flex-wrap gap-2 pt-1">
+          {(
+            Object.keys(CHI_SPOSTA_CONSEGNE_LABEL) as LivelloSpostamento[]
+          ).map((liv) => {
+            const scelto =
+              (imp.chiSpostaConsegne ?? CHI_SPOSTA_CONSEGNE_DEFAULT) === liv;
+            return (
+              <button
+                key={liv}
+                type="button"
+                onClick={() => setImpostazione("chiSpostaConsegne", liv)}
+                aria-pressed={scelto}
+                className={cn(
+                  "rounded-lg border px-3 py-1.5 text-sm font-medium",
+                  scelto
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 text-slate-600 hover:bg-slate-50",
+                )}
+              >
+                {CHI_SPOSTA_CONSEGNE_LABEL[liv]}
+              </button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-slate-400">
+          Vale per il trascinamento in calendario e per il campo data nel
+          riquadro del progetto. Anticipare una consegna oltre uno step già
+          programmato resta impedito a tutti: prima si spostano gli step.
+        </p>
       </div>
     </section>
   );

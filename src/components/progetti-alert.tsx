@@ -8,7 +8,7 @@
 // quel tempo è anche la fascia che lo step occupa in calendario — e si dice
 // se è fatto o no.
 // Colori: 🔴 da programmare · 🟠 programmato · 🟢 fatto.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
+import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useNumeri } from "@/lib/progressivi-store";
 import { useRole } from "@/components/role-context";
 import {
   DatiCampagnaBox,
@@ -56,11 +58,16 @@ import {
 
 const fmtScadenza = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
+// CON L'ANNO (01/09/2026, richiesta dell'utente): un canone di dodici mesi
+// arriva all'anno dopo, e «31/07» da solo non dice se è questo o il
+// prossimo. Anno a due cifre per non allargare la pastiglia; per esteso
+// resta nel suggerimento del mouse.
 const fmtScadenzaBreve = (iso?: string) =>
   iso
     ? new Date(iso).toLocaleDateString("it-IT", {
         day: "2-digit",
         month: "2-digit",
+        year: "2-digit",
       })
     : "—";
 
@@ -145,6 +152,18 @@ export function ProgettiAlert() {
   // chiude a tendina il cliente su cui non si sta lavorando. Aperti di
   // fabbrica; qui dentro stanno solo quelli chiusi a mano.
   const [clientiChiusi, setClientiChiusi] = useState<string[]>([]);
+  // quali preventivi sono chiusi: chiave "cliente|idPreventivo"
+  const [preventiviChiusi, setPreventiviChiusi] = useState<string[]>([]);
+  const archivio = useArchivioPreventivi();
+  const perNumeri = useMemo(
+    () => archivio.map((p) => ({ id: p.id, createdAt: p.data })),
+    [archivio],
+  );
+  const numeriPreventivi = useNumeri("preventivi", perNumeri);
+  const chiudiApriPreventivo = (chiave: string) =>
+    setPreventiviChiusi((c) =>
+      c.includes(chiave) ? c.filter((x) => x !== chiave) : [...c, chiave],
+    );
   const chiudiApri = (cliente: string) =>
     setClientiChiusi((c) =>
       c.includes(cliente) ? c.filter((x) => x !== cliente) : [...c, cliente],
@@ -205,10 +224,24 @@ export function ProgettiAlert() {
     const nome = l.cliente || "Senza cliente";
     gruppiCliente.set(nome, [...(gruppiCliente.get(nome) ?? []), l]);
   });
-  const perCliente = [...gruppiCliente].map(([cliente, lavori]) => ({
-    cliente,
-    lavori,
-  }));
+  // ── DENTRO AL CLIENTE, I SUOI PREVENTIVI (01/09/2026) ───────────────
+  // Un'azienda con tre preventivi accettati mostrava tutti i progetti in un
+  // mucchio solo: non si capiva quale lavoro appartenesse a quale offerta.
+  // Ora, SOLO se i preventivi sono più di uno, compare un secondo cappello
+  // richiudibile. Con un preventivo solo non si aggiunge niente: sarebbe
+  // un livello in più per dire una cosa ovvia.
+  const perCliente = [...gruppiCliente].map(([cliente, lavori]) => {
+    const perPrev = new Map<string, Lavoro[]>();
+    lavori.forEach((l) => {
+      const k = l.preventivoId ?? "";
+      perPrev.set(k, [...(perPrev.get(k) ?? []), l]);
+    });
+    return {
+      cliente,
+      lavori,
+      preventivi: [...perPrev].map(([id, elenco]) => ({ id, lavori: elenco })),
+    };
+  });
 
   // ── UN CANONE = UNA RIGA SOLA ───────────────────────────────────────
   // Un canone da 24 mesi, andando avanti, lascerebbe in lista tutti i mesi
@@ -248,6 +281,49 @@ export function ProgettiAlert() {
             .find(Boolean) ?? "";
     return voci.sort((a, b) => quando(a).localeCompare(quando(b)));
   };
+
+  // Il nome del preventivo: lo STESSO numero che si vede in /preventivi,
+  // così il collega lo ritrova senza doverlo cercare per data.
+  const etichettaPreventivo = (id: string) => {
+    const n = id ? numeriPreventivi[id] : undefined;
+    const p = id ? archivio.find((x) => x.id === id) : undefined;
+    const quando = p?.data
+      ? new Date(p.data).toLocaleDateString("it-IT")
+      : "";
+    if (n) return `Preventivo n. ${n}${quando ? ` · ${quando}` : ""}`;
+    if (quando) return `Preventivo del ${quando}`;
+    return "Senza preventivo";
+  };
+
+  // Le righe di un elenco di progetti: uguali ai due livelli (cliente solo,
+  // oppure cliente ▸ preventivo), quindi si scrivono una volta sola.
+  const righeDi = (lavori: Lavoro[]) =>
+    vociDi(lavori).map((v) =>
+      v.tipo === "singolo" ? (
+        <RigaProgetto
+          key={v.lavoro.id}
+          l={v.lavoro}
+          espanso={espanso === v.lavoro.id}
+          onToggle={() =>
+            setEspanso(espanso === v.lavoro.id ? null : v.lavoro.id)
+          }
+          isAdmin={role === "admin"}
+        />
+      ) : (
+        <RigaCanone
+          key={v.chiave}
+          titolo={v.titolo}
+          mesi={v.mesi}
+          aperto={canoneAperto === v.chiave}
+          onToggle={() =>
+            setCanoneAperto(canoneAperto === v.chiave ? null : v.chiave)
+          }
+          espanso={espanso}
+          setEspanso={setEspanso}
+          isAdmin={role === "admin"}
+        />
+      ),
+    );
 
   return (
     <div className="relative" ref={zona}>
@@ -314,38 +390,39 @@ export function ProgettiAlert() {
                         {g.lavori.length}
                       </span>
                     </button>
-                    <ul hidden={chiuso}>
-                      {vociDi(g.lavori).map((v) =>
-                        v.tipo === "singolo" ? (
-                          <RigaProgetto
-                            key={v.lavoro.id}
-                            l={v.lavoro}
-                            espanso={espanso === v.lavoro.id}
-                            onToggle={() =>
-                              setEspanso(
-                                espanso === v.lavoro.id ? null : v.lavoro.id,
-                              )
-                            }
-                            isAdmin={role === "admin"}
-                          />
-                        ) : (
-                          <RigaCanone
-                            key={v.chiave}
-                            titolo={v.titolo}
-                            mesi={v.mesi}
-                            aperto={canoneAperto === v.chiave}
-                            onToggle={() =>
-                              setCanoneAperto(
-                                canoneAperto === v.chiave ? null : v.chiave,
-                              )
-                            }
-                            espanso={espanso}
-                            setEspanso={setEspanso}
-                            isAdmin={role === "admin"}
-                          />
-                        ),
+                    <div hidden={chiuso}>
+                      {g.preventivi.length > 1 ? (
+                        g.preventivi.map((pv) => {
+                          const chiave = `${g.cliente}|${pv.id}`;
+                          const suChiuso = preventiviChiusi.includes(chiave);
+                          return (
+                            <div key={chiave}>
+                              <button
+                                type="button"
+                                onClick={() => chiudiApriPreventivo(chiave)}
+                                aria-expanded={!suChiuso}
+                                className="flex w-full items-center gap-1.5 border-l-2 border-slate-200 bg-white px-3 py-1 pl-5 text-left text-[11px] font-medium text-slate-500 hover:bg-slate-50"
+                              >
+                                {suChiuso ? (
+                                  <ChevronRight className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3 shrink-0" />
+                                )}
+                                <span className="min-w-0 flex-1 truncate">
+                                  {etichettaPreventivo(pv.id)}
+                                </span>
+                                <span className="rounded-full bg-slate-100 px-1.5 font-medium">
+                                  {pv.lavori.length}
+                                </span>
+                              </button>
+                              <ul hidden={suChiuso}>{righeDi(pv.lavori)}</ul>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <ul>{righeDi(g.lavori)}</ul>
                       )}
-                    </ul>
+                    </div>
                   </div>
                   );
                 })}
