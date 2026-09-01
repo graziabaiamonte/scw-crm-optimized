@@ -33,6 +33,7 @@ export function ComboRicerca({
   const [evidenziata, setEvidenziata] = useState(0);
   const [pos, setPos] = useState<{ left: number; top: number; width: number }>();
   const campoRef = useRef<HTMLDivElement>(null);
+  const elencoRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const selezionata = opzioni.find((o) => o.id === valore);
@@ -54,11 +55,22 @@ export function ComboRicerca({
     if (!aperto) return;
     aggiornaPos();
     const chiudi = () => setAperto(false);
+    // ⚠️ SCORRERE L'ELENCO NON DEVE CHIUDERLO (01/09/2026). L'ascoltatore
+    // stava «in cattura», quindi vedeva OGNI scorrimento del documento —
+    // compreso quello dentro alla tendina: bastava girare la rotellina
+    // sull'elenco delle aziende e si richiudeva in faccia.
+    // Adesso: se a scorrere è la tendina, non succede niente; se scorre la
+    // pagina, l'elenco SEGUE il campo invece di sparire.
+    const suScroll = (e: Event) => {
+      const dove = e.target as Node | null;
+      if (dove && elencoRef.current?.contains(dove)) return;
+      aggiornaPos();
+    };
     window.addEventListener("resize", chiudi);
-    window.addEventListener("scroll", chiudi, true);
+    window.addEventListener("scroll", suScroll, true);
     return () => {
       window.removeEventListener("resize", chiudi);
-      window.removeEventListener("scroll", chiudi, true);
+      window.removeEventListener("scroll", suScroll, true);
     };
   }, [aperto]);
 
@@ -142,7 +154,11 @@ export function ComboRicerca({
 
       {aperto && pos && (
         <div
+          ref={elencoRef}
           style={{ left: pos.left, top: pos.top, width: pos.width }}
+          // TRASCINANDO LA BARRA DI SCORRIMENTO il campo perdeva il fuoco e
+          // l'elenco si chiudeva a metà gesto: qui si impedisce.
+          onMouseDown={(e) => e.preventDefault()}
           className="fixed z-50 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg"
         >
           <button

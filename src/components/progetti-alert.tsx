@@ -683,6 +683,22 @@ function RigaProgetto({
         <input
           type="date"
           aria-label="Quando va consegnato"
+          // ⚠️ IL CALENDARIETTO VA APERTO A MANO (01/09/2026). In Chrome un
+          // campo data si apre SOLO cliccando la sua iconcina; cliccando il
+          // resto del campo prende il fuoco e basta. Qui l'iconcina è
+          // invisibile (il campo è trasparente sopra la pastiglia), quindi
+          // il click sembrava non fare niente. `showPicker()` lo apre; dove
+          // non c'è, resta il campo da scrivere a tastiera.
+          onClick={(e) => {
+            const campo = e.currentTarget as HTMLInputElement & {
+              showPicker?: () => void;
+            };
+            try {
+              campo.showPicker?.();
+            } catch {
+              /* certi browser lo permettono solo su gesto diretto: pazienza */
+            }
+          }}
           value={l.scadenza ? l.scadenza.slice(0, 10) : ""}
           onChange={(e) => {
             const v = e.target.value;
