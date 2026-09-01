@@ -571,8 +571,22 @@ export async function raccogli(
   // ④ I FEED DELLE TESTATE che si sono guadagnate il peso: si leggono per
   //    intero e ogni voce si aggancia all'area che il titolo centra di più.
   //    Se non centra niente si scarta: qui non entra la cronaca generica.
+  // LE PAROLE CHE VALGONO DA SOLE. Una rivista di settore E' del settore:
+  // pretendere che il titolo ripeta le parole della ricerca («e-commerce
+  // Italia») butta via il suo lavoro migliore — misurato il 01/09, delle
+  // 21 riviste erano passate 4 notizie su 92. Quindi da un feed di
+  // testata basta UNA parola che significhi qualcosa da sola:
+  // «packaging», «ransomware», «congressi», «accessibilita». Le parole
+  // corte e generiche («siti», «nuovo», «aziende») non bastano, altrimenti
+  // entrerebbe tutto.
+  const parolaArea = new Map<string, Ricerca>();
+  for (const r of c.ricerche)
+    for (const p of r.testo.toLowerCase().split(/\s+/))
+      if (p.length >= 7 && !PAROLE_VUOTE.has(p) && !parolaArea.has(p))
+        parolaArea.set(p, r);
+
   const conFeed = c.fonti.filter((f) => !f.bloccata && f.peso >= 4 && f.feed);
-  await aBlocchi(ruota(conFeed, c.giro, 10), A_BLOCCHI, async (f) => {
+  await aBlocchi(ruota(conFeed, c.giro, 20), A_BLOCCHI, async (f) => {
     const xml = await scarica(f.feed as string, 8);
     if (!xml) return;
     for (const v of leggiFeed(xml).slice(0, 20)) {
@@ -585,6 +599,16 @@ export async function raccogli(
           punto = cen;
           meglio = r;
         }
+      }
+      if (!meglio || punto < 0.5) {
+        // la seconda strada: una parola che vale da sola
+        const t = v.titolo.toLowerCase();
+        for (const [parola, r] of parolaArea)
+          if (t.includes(parola)) {
+            meglio = r;
+            punto = 0.5;
+            break;
+          }
       }
       if (meglio && punto >= 0.5)
         raccogliVoci([{ ...v, dominio: v.dominio || f.dominio }], meglio);
