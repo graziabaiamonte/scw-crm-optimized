@@ -1,0 +1,145 @@
+-- ═══════════════════════════════════════════════════════════════════════
+-- BLOCCO 22 — LA RASSEGNA DEL GIORNO (31/08/2026)
+--
+-- Un'icona in alto, accanto alla sveglia e alla campanella: le notizie
+-- fresche del settore, aggiornate tre volte al giorno (9, 13, 16), da cui
+-- gli operativi pescano contenuti per le newsletter e per i post social
+-- di Scalaweb.
+--
+-- LE FONTI NON SI SCRIVONO A MANO. Si cerca per ARGOMENTO — le parole
+-- chiave delle Aree Operative — e le testate escono da sole: chi copre
+-- quel tema oggi. Il CRM tiene il conto di chi ricorre e di chi viene
+-- RIPRESO da altri, e con quello si costruisce la reputazione. L'unico
+-- comando manuale è il veto: una testata che non convince si blocca.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- ── LE RICERCHE: gli argomenti di ogni area ────────────────────────────
+create table if not exists public.notizie_ricerche (
+  id      text primary key,
+  area_id text not null references public.aree_operative(id) on delete cascade,
+  testo   text not null,
+  attiva  boolean not null default true
+);
+create unique index if not exists notizie_ricerche_unica
+  on public.notizie_ricerche (area_id, testo);
+
+-- ── LE FONTI: non si inseriscono, si SCOPRONO ──────────────────────────
+-- Il peso parte da 3 e sale per chi ricorre e viene ripreso; `bloccata`
+-- è il veto di casa: quella testata non compare più.
+create table if not exists public.notizie_fonti (
+  dominio     text primary key,
+  nome        text,
+  peso        numeric not null default 3 check (peso >= 1 and peso <= 5),
+  apparizioni integer not null default 0,
+  bloccata    boolean not null default false,
+  vista_at    timestamptz
+);
+
+-- ── LE NOTIZIE ─────────────────────────────────────────────────────────
+-- L'id è l'impronta del TITOLO ripulito: la stessa notizia raccontata da
+-- più testate resta UNA riga, con `riprese` che dice da quante.
+create table if not exists public.notizie (
+  id            text primary key,
+  titolo        text not null,
+  link          text not null,
+  dominio       text,
+  fonte_nome    text,
+  area_id       text references public.aree_operative(id) on delete cascade,
+  pubblicata_at timestamptz,
+  raccolta_at   timestamptz not null default now(),
+  punteggio     numeric not null default 0,
+  motivo        text,
+  riprese       integer not null default 1,
+  aperta_da     text[] not null default '{}'
+);
+create index if not exists notizie_area on public.notizie (area_id, punteggio desc);
+create index if not exists notizie_quando on public.notizie (raccolta_at desc);
+
+-- ── LE RACCOLTE FATTE: le finestre 9 / 13 / 16 ─────────────────────────
+-- L'id è "2026-08-31-09": così la finestra si fa UNA volta sola, anche se
+-- entrano dieci persone insieme (la chiave primaria fa da lucchetto).
+create table if not exists public.notizie_raccolte (
+  id       text primary key,
+  fatta_at timestamptz not null default now(),
+  quante   integer not null default 0
+);
+
+-- ── REGOLE DI ACCESSO ──────────────────────────────────────────────────
+-- Legge chi è entrato; a scrivere è solo il motore del CRM, che usa la
+-- chiave di servizio e non passa da queste regole.
+do $$
+declare t text;
+begin
+  foreach t in array array['notizie', 'notizie_fonti', 'notizie_ricerche',
+                           'notizie_raccolte']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists "%s_lettura" on public.%I', t, t);
+    execute format(
+      'create policy "%s_lettura" on public.%I for select to authenticated using (true)',
+      t, t);
+    -- il veto sulle fonti e la modifica delle ricerche: solo amministrazione
+    execute format('drop policy if exists "%s_scrittura" on public.%I', t, t);
+    execute format(
+      'create policy "%s_scrittura" on public.%I for all to authenticated
+         using (public.e_amministratore()) with check (public.e_amministratore())',
+      t, t);
+  end loop;
+end;
+$$;
+
+-- ── LE RICERCHE DI PARTENZA, area per area ─────────────────────────────
+-- Ricavate dai servizi che Scalaweb vende davvero (documento delle aree).
+-- Si aggiungono e si tolgono quando volete: qui c'è solo il primo giro.
+insert into public.notizie_ricerche (id, area_id, testo)
+select md5(a.id || ':' || r.testo), a.id, r.testo
+  from public.aree_operative a
+  join (values
+    ('Grafica e Immagine Aziendale', 'brand identity'),
+    ('Grafica e Immagine Aziendale', 'rebranding aziendale'),
+    ('Grafica e Immagine Aziendale', 'logo design'),
+    ('Grafica e Immagine Aziendale', 'tendenze grafiche'),
+
+    ('Siti Web ed E-Commerce', 'e-commerce Italia'),
+    ('Siti Web ed E-Commerce', 'accessibilita siti web'),
+    ('Siti Web ed E-Commerce', 'sicurezza WordPress'),
+    ('Siti Web ed E-Commerce', 'web design tendenze'),
+
+    ('Marketing e Social Media', 'Meta Ads novita'),
+    ('Marketing e Social Media', 'Google Ads aggiornamenti'),
+    ('Marketing e Social Media', 'algoritmo Instagram'),
+    ('Marketing e Social Media', 'LinkedIn marketing B2B'),
+
+    ('Foto, Video ed Eventi', 'video marketing aziende'),
+    ('Foto, Video ed Eventi', 'reels e short video'),
+    ('Foto, Video ed Eventi', 'eventi aziendali'),
+
+    ('Strategia ed Analisi', 'trasformazione digitale PMI'),
+    ('Strategia ed Analisi', 'KPI marketing'),
+    ('Strategia ed Analisi', 'Google Analytics novita'),
+
+    ('Privacy e Sicurezza Informatica', 'GDPR aziende'),
+    ('Privacy e Sicurezza Informatica', 'Garante privacy provvedimento'),
+    ('Privacy e Sicurezza Informatica', 'NIS2'),
+    ('Privacy e Sicurezza Informatica', 'ransomware PMI'),
+    ('Privacy e Sicurezza Informatica', 'whistleblowing aziende'),
+    ('Privacy e Sicurezza Informatica', 'videosorveglianza privacy'),
+
+    ('Dati e Intelligenza Artificiale', 'intelligenza artificiale aziende'),
+    ('Dati e Intelligenza Artificiale', 'AI Act'),
+    ('Dati e Intelligenza Artificiale', 'automazione processi aziendali'),
+    ('Dati e Intelligenza Artificiale', 'business intelligence PMI'),
+
+    ('Software e Soluzioni Digitali', 'software gestionale PMI'),
+    ('Software e Soluzioni Digitali', 'CRM aziende'),
+    ('Software e Soluzioni Digitali', 'integrazione gestionale e-commerce'),
+    ('Software e Soluzioni Digitali', 'app aziendali')
+  ) as r(area, testo) on r.area = a.nome
+on conflict (area_id, testo) do nothing;
+
+-- controllo: quante ricerche per area (le aree senza ricerche non compaiono)
+select a.nome as area, count(r.id) as ricerche
+  from public.aree_operative a
+  left join public.notizie_ricerche r on r.area_id = a.id
+ group by a.nome
+ order by a.nome;

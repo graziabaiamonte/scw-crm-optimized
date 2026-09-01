@@ -18,6 +18,7 @@ import {
   type Notifica,
 } from "@/lib/notifiche-store";
 import { ProgettiAlert } from "@/components/progetti-alert";
+import { NotizieAlert } from "@/components/notizie-alert";
 import { useTickets } from "@/lib/tickets-store";
 import { usePersone } from "@/lib/persone-store";
 import { useRole } from "@/components/role-context";
@@ -97,6 +98,12 @@ export function AlertCenter() {
           con i loro step da programmare. Le notifiche di assegnazione stanno
           nella campana qui accanto: due icone, due significati. */}
       <ProgettiAlert />
+
+      {/* 📰 RASSEGNA DEL GIORNO: le notizie fresche del settore da cui
+          pescare contenuti per le nostre newsletter e i nostri post. Non
+          c'entra niente col lavoro dei clienti: sta qui perché deve essere
+          a portata di mano in qualsiasi momento. */}
+      <NotizieAlert />
 
       {/* ✉️ Mail — fase 2 */}
       <div className="relative">
