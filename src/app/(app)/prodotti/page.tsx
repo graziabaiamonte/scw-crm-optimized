@@ -804,6 +804,13 @@ function CampagnaPubblicitaria({
 // `onDone` riceve il servizio appena creato: serve al giro dal preventivo
 // per tornare indietro con la voce nuova (chiuso senza creare = undefined).
 function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
+  // COPIA DA UN PRODOTTO ESISTENTE (01/09/2026, richiesta dell'utente).
+  // Va a braccetto con l'obbligo degli step: molti servizi si assomigliano
+  // (stessa lavorazione, prezzo diverso), e riscrivere ogni volta sezioni e
+  // step a mano è il modo più sicuro per non farlo. Si copia TUTTO tranne
+  // il codice, che deve restare unico.
+  const tuttiIServizi = useServizi();
+  const [copiaDa, setCopiaDa] = useState("");
   const [codice, setCodice] = useState("");
   const [nome, setNome] = useState("");
   const [categoria, setCategoria] = useState("");
@@ -822,6 +829,36 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
   const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
   const gruppi = useGruppi();
 
+  const [sezioniCopiate, setSezioniCopiate] = useState<SezioneServizio[]>([]);
+  const prendiDa = (id: string) => {
+    setCopiaDa(id);
+    const src = tuttiIServizi.find((x) => x.id === id);
+    if (!src) {
+      setSezioniCopiate([]);
+      return;
+    }
+    setNome(`${src.nome} (copia)`);
+    setCategoria(src.categoria ?? "");
+    setDescrizione(src.descrizione ?? "");
+    setPrezzo(src.prezzoNetto != null ? String(src.prezzoNetto) : "");
+    setAcquisto(src.prezzoAcquisto != null ? String(src.prezzoAcquisto) : "");
+    setPagamento(pagamentoDi(src));
+    setRicorrente(!!src.ricorrenteMensile);
+    setCampagna(!!src.campagna);
+    setPiattaforma(src.piattaforma ?? "");
+    setAssegnati(src.assegnatiA ?? []);
+    // le sezioni con gli step: sono il pezzo che vale la pena copiare, e
+    // vanno duplicate (non condivise) o due prodotti si porterebbero
+    // dietro gli stessi identificativi
+    setSezioniCopiate(
+      (src.sezioni ?? []).map((sez) => ({
+        ...sez,
+        id: crypto.randomUUID(),
+        step: [...(sez.step ?? [])],
+      })),
+    );
+  };
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!codice.trim() || !nome.trim()) return;
@@ -839,6 +876,7 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
       campagna: campagna || undefined,
       piattaforma: campagna ? piattaforma || undefined : undefined,
       assegnatiA: assegnati,
+      ...(sezioniCopiate.length > 0 ? { sezioni: sezioniCopiate } : {}),
     });
     avvisaAssegnati({
       ids: assegnati,
@@ -858,6 +896,37 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
       onSubmit={submit}
       className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-4"
     >
+      {/* PARTIRE DA UNO GIÀ FATTO: si porta dietro anche le sezioni con gli
+          step, che sono la parte lunga da scrivere. Il codice no: quello
+          identifica il prodotto e deve restare unico. */}
+      <label className="block sm:col-span-2 lg:col-span-4">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Copia da un prodotto esistente
+        </span>
+        <select
+          value={copiaDa}
+          onChange={(e) => prendiDa(e.target.value)}
+          className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+        >
+          <option value="">— Parto da zero —</option>
+          {[...tuttiIServizi]
+            .sort((a, b) => a.nome.localeCompare(b.nome))
+            .map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nome}
+                {x.codice ? ` · ${x.codice}` : ""}
+              </option>
+            ))}
+        </select>
+        <span className="mt-1 block text-[11px] text-slate-400">
+          {sezioniCopiate.length > 0
+            ? sezioniCopiate.length === 1
+              ? "Copiata 1 sezione con i suoi step: controllala nella scheda e correggi quello che cambia."
+              : `Copiate ${sezioniCopiate.length} sezioni con i loro step: controllale nella scheda e correggi quello che cambia.`
+            : "Si copia tutto tranne il codice, che deve restare unico."}
+        </span>
+      </label>
+
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Codice *
