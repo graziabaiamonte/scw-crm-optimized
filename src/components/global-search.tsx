@@ -7,6 +7,7 @@
 // già posizionata. Le zone riservate restano riservate anche qui
 // (fornitori e costi solo per Proprietà/Amministrazione).
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Search,
@@ -194,7 +195,13 @@ export function GlobalSearch() {
         </kbd>
       </button>
 
-      {open && (
+      {/* APPESA AL FONDO DELLA PAGINA, NON QUI DENTRO (01/09/2026). La
+          testata ha lo sfondo sfocato (`backdrop-blur`), e in CSS un
+          elemento sfocato diventa il riferimento per tutto quello che sta
+          «fisso» dentro di lui: il velo scuro, invece dello schermo intero,
+          copriva la sola striscia della testata (misurato: 1100x118 invece
+          di 1280x860) e cliccando fuori la ricerca non si chiudeva. */}
+      {open && createPortal(
         <div
           className="fixed inset-0 z-50 flex justify-center bg-black/30 p-4 pt-[12vh]"
           onClick={chiudi}
@@ -431,7 +438,8 @@ export function GlobalSearch() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

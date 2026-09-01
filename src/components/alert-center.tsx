@@ -7,6 +7,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Mail, Bell } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useChiudiFuori } from "@/lib/chiudi-fuori";
 import { useChiSei } from "@/lib/team-store";
 import {
   useNotifiche,
@@ -42,6 +43,16 @@ export function AlertCenter() {
   const chiSei = useChiSei();
   const pathname = usePathname();
   const [aperto, setAperto] = useState<"" | "mail" | "notifiche">("");
+  // clicca fuori (o Esc) e la tendina si chiude: una zona per icona, così
+  // cliccando sull'altra icona quella si apre subito invece di sprecare un
+  // click solo per chiudere questa.
+  const zonaMail = useChiudiFuori<HTMLDivElement>(aperto === "mail", () =>
+    setAperto(""),
+  );
+  const zonaNotifiche = useChiudiFuori<HTMLDivElement>(
+    aperto === "notifiche",
+    () => setAperto(""),
+  );
   const feed = useNotifiche(chiSei?.id ?? null);
   // Cambiando pagina i pannelli si chiudono: un pannello rimasto aperto
   // lascia un velo invisibile che intercetta i tocchi (tasti "morti").
@@ -106,7 +117,7 @@ export function AlertCenter() {
       <NotizieAlert />
 
       {/* ✉️ Mail — fase 2 */}
-      <div className="relative">
+      <div className="relative" ref={zonaMail}>
         <button
           type="button"
           aria-label="Mail"
@@ -117,7 +128,6 @@ export function AlertCenter() {
         </button>
         {aperto === "mail" && (
           <>
-            <div className="fixed inset-0 z-30" onClick={() => setAperto("")} />
             <div className="absolute right-0 top-11 z-40 w-64 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500 shadow-lg">
               ✉️ <strong>Mail</strong>
               <p className="mt-1 text-xs">
@@ -130,7 +140,7 @@ export function AlertCenter() {
       </div>
 
       {/* 🔔 Notifiche: feed "chi ha assegnato cosa a te" */}
-      <div className="relative">
+      <div className="relative" ref={zonaNotifiche}>
         <button
           type="button"
           aria-label="Notifiche"
@@ -146,7 +156,6 @@ export function AlertCenter() {
         </button>
         {aperto === "notifiche" && (
           <>
-            <div className="fixed inset-0 z-30" onClick={() => setAperto("")} />
             {/* più stretta e più densa, come la sveglia dei progetti */}
             <div className="absolute right-0 top-11 z-40 max-h-[75vh] w-[min(94vw,24rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
               <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-2.5 py-1.5">

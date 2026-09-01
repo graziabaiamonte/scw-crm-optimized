@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Newspaper, ExternalLink, Copy, Check, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useChiudiFuori } from "@/lib/chiudi-fuori";
 
 type Notizia = {
   id: string;
@@ -51,6 +52,8 @@ export function NotizieAlert() {
   const [copiato, setCopiato] = useState<string | null>(null);
   const [nuove, setNuove] = useState(false);
   const chiesto = useRef(false);
+  // clicca fuori (o Esc) e la tendina si chiude
+  const zona = useChiudiFuori<HTMLDivElement>(aperto, () => setAperto(false));
 
   const carica = async () => {
     setCaricando(true);
@@ -151,7 +154,7 @@ export function NotizieAlert() {
   })();
 
   return (
-    <div className="relative">
+    <div className="relative" ref={zona}>
       <button
         type="button"
         aria-label="Notizie del giorno"
@@ -168,12 +171,6 @@ export function NotizieAlert() {
 
       {aperto && (
         <>
-          <button
-            type="button"
-            aria-label="Chiudi"
-            onClick={() => setAperto(false)}
-            className="fixed inset-0 z-30 cursor-default"
-          />
           <div className="absolute right-0 z-40 mt-2 max-h-[80vh] w-[min(34rem,94vw)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="sticky top-0 z-10 space-y-2 border-b border-slate-100 bg-white px-3 py-2">
               <div className="flex items-center justify-between gap-2">

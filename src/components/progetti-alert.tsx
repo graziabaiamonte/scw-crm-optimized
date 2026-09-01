@@ -23,6 +23,7 @@ import {
   CalendarRange,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useChiudiFuori } from "@/lib/chiudi-fuori";
 import { useRole } from "@/components/role-context";
 import {
   DatiCampagnaBox,
@@ -135,6 +136,8 @@ export function ProgettiAlert() {
   const [apertoSu, setApertoSu] = useState<string | null>(null);
   const aperto = apertoSu === pathname;
   const setAperto = (v: boolean) => setApertoSu(v ? pathname : null);
+  // clicca fuori (o Esc) e la tendina si chiude
+  const zona = useChiudiFuori<HTMLDivElement>(aperto, () => setAperto(false));
   const [espanso, setEspanso] = useState<string | null>(null);
   // quale canone è aperto sui suoi mesi
   const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
@@ -247,7 +250,7 @@ export function ProgettiAlert() {
   };
 
   return (
-    <div className="relative">
+    <div className="relative" ref={zona}>
       <button
         type="button"
         aria-label="Progetti da fare"
@@ -265,12 +268,6 @@ export function ProgettiAlert() {
 
       {aperto && (
         <>
-          <button
-            type="button"
-            aria-label="Chiudi"
-            onClick={() => setAperto(false)}
-            className="fixed inset-0 z-30 cursor-default"
-          />
           <div className="absolute right-0 z-40 mt-2 max-h-[80vh] w-[min(34rem,94vw)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
             <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2">
               <span className="text-sm font-semibold text-slate-800">
