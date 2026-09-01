@@ -298,6 +298,7 @@ function SchedaServizio({
   const gruppi = useGruppi();
   const specializzazioni = useSpecializzazioni();
   const chiSei = useChiSei();
+  const tuttiIServizi = useServizi();
   // SI SALVA COL PULSANTE, come nei Contatti: quello che si scrive resta in
   // una bozza e finisce nell'anagrafica solo con "Salva modifiche".
   const [bozza, setBozza] = useState<Partial<Servizio>>({});
@@ -648,6 +649,52 @@ function SchedaServizio({
           </div>
         </div>
       </div>
+
+      {/* LA SCORCIATOIA QUANDO MANCA TUTTO (01/09/2026). Il prodotto non
+          si inventa più una check-list da solo, quindi qui ci vuole una
+          via d'uscita che non sia riscrivere tutto a mano: si prendono le
+          sezioni di un prodotto simile e poi si correggono. */}
+      {senzaStep && (
+        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <p className="text-sm font-medium text-amber-900">
+            Questo prodotto non ha ancora nessuno step.
+          </p>
+          <p className="text-xs text-amber-800">
+            Scrivili qui sotto, oppure parti da un prodotto che gli
+            assomiglia: le sue sezioni arrivano qui e le correggi.
+          </p>
+          <select
+            value=""
+            onChange={(e) => {
+              const src = tuttiIServizi.find((x) => x.id === e.target.value);
+              if (!src) return;
+              aggiorna({
+                sezioni: (src.sezioni ?? []).map((sez) => ({
+                  ...sez,
+                  id: crypto.randomUUID(),
+                  step: [...(sez.step ?? [])],
+                })),
+              });
+            }}
+            className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm sm:max-w-md"
+          >
+            <option value="">Copia le sezioni da un altro prodotto…</option>
+            {[...tuttiIServizi]
+              .filter(
+                (x) =>
+                  x.id !== salvato.id &&
+                  (x.sezioni ?? []).some((sez) => (sez.step?.length ?? 0) > 0),
+              )
+              .sort((a, b) => a.nome.localeCompare(b.nome))
+              .map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.nome}
+                  {x.codice ? ` · ${x.codice}` : ""}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
 
       {/* SEZIONI DI LAVORO: quante se ne vogliono, in ordine di priorità.
           La prima è la check-list di avvio ed è bloccante. */}

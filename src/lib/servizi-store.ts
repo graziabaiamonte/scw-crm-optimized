@@ -13,7 +13,6 @@
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
 import catalogo from "@/data/catalogo.json";
-import { areaDiServizio } from "@/lib/roles";
 import { firma } from "@/lib/team-store";
 import type { Capability } from "@/lib/roles";
 
@@ -129,419 +128,35 @@ export function ricorrenteMensileDi(s: Servizio): boolean {
 
 export const nuovoIdSezione = () => crypto.randomUUID();
 
-// ── Check-list di default per area (finché il capo non le personalizza) ──
-// Veloci: ricordano all'operatore i punti cardine del servizio.
-const CHECKLIST_DEFAULT: Record<
-  string,
-  { avvio: string[]; chiusura: string[] }
-> = {
-  grafica: {
-    avvio: [
-      "Brief e materiali del cliente ricevuti",
-      "Formato, misure e obiettivo confermati",
-      "Logo, colori e font del brand raccolti",
-    ],
-    chiusura: [
-      "Controllo qualità e refusi fatto",
-      "Approvazione del cliente ricevuta",
-      "File finali consegnati nei formati giusti",
-    ],
-  },
-  sviluppo: {
-    avvio: [
-      "Accessi ricevuti (hosting, dominio, pannelli)",
-      "Brief, contenuti e struttura confermati",
-      "Ambiente di lavoro pronto",
-    ],
-    chiusura: [
-      "Test su desktop e mobile superati",
-      "Backup fatto e messa online verificata",
-      "Ok definitivo del cliente ricevuto",
-    ],
-  },
-  marketing: {
-    avvio: [
-      "Obiettivo e target confermati",
-      "Accessi a canali e strumenti ricevuti",
-      "Piano condiviso col referente",
-    ],
-    chiusura: [
-      "Pubblicazione/attivazione verificata",
-      "Tracciamenti e monitoraggio attivi",
-      "Esito comunicato al referente",
-    ],
-  },
-};
-
-// ── Template "di fabbrica" per FAMIGLIA di servizi (dal codice) ─────────
-// Compiti proposti + check-list specifiche: valgono finché il capo non
-// personalizza il singolo servizio dalla scheda in Prodotti/Servizi.
-type TemplateFamiglia = {
-  match: RegExp; // sul codice servizio
-  sottoTask: string[];
-  avvio: string[];
-  chiusura: string[];
-};
-
-const TEMPLATE_FAMIGLIE: TemplateFamiglia[] = [
-  {
-    // Sito vetrina / sito custom / landing page
-    match: /^SW(SIT|LANP)/,
-    sottoTask: [
-      "Creazione hosting e dominio",
-      "Installazione e configurazione template",
-      "Struttura pagine e menu",
-      "Inserimento testi",
-      "Inserimento immagini e loghi",
-      "Ottimizzazione mobile e velocità",
-      "Messa online e test finale",
-    ],
-    avvio: [
-      "Accessi hosting/dominio ricevuti",
-      "Testi, immagini e logo del cliente ricevuti",
-      "Struttura del sito confermata col cliente",
-    ],
-    chiusura: [
-      "Test su desktop e mobile superati",
-      "Moduli di contatto provati (email in arrivo)",
-      "Backup fatto e sito online",
-      "Ok definitivo del cliente ricevuto",
-    ],
-  },
-  {
-    // E-commerce
-    match: /^SWECO/,
-    sottoTask: [
-      "Creazione hosting e dominio",
-      "Installazione piattaforma e-commerce",
-      "Configurazione pagamenti e spedizioni",
-      "Caricamento prodotti (schede, prezzi, foto)",
-      "Impostazione IVA, resi e documenti legali",
-      "Test ordine completo di prova",
-      "Messa online",
-    ],
-    avvio: [
-      "Accessi hosting/dominio ricevuti",
-      "Listino prodotti con prezzi e foto ricevuto",
-      "Metodi di pagamento e spedizione decisi col cliente",
-    ],
-    chiusura: [
-      "Ordine di prova completato (pagamento ed email ok)",
-      "Test su desktop e mobile superati",
-      "Backup fatto e negozio online",
-      "Ok definitivo del cliente ricevuto",
-    ],
-  },
-  {
-    // Hosting e dominio
-    match: /^SWHDS/,
-    sottoTask: [
-      "Registrazione/trasferimento dominio",
-      "Configurazione hosting e DNS",
-      "Attivazione certificato SSL",
-      "Configurazione caselle email",
-      "Verifica finale raggiungibilità",
-    ],
-    avvio: [
-      "Dati intestatario dominio ricevuti",
-      "Accessi al vecchio provider ricevuti (se trasferimento)",
-    ],
-    chiusura: [
-      "Sito/dominio raggiungibile con SSL attivo",
-      "Email di prova inviata e ricevuta",
-      "Credenziali consegnate al cliente",
-    ],
-  },
-  {
-    // Modifiche strutturali/testuali e gestione web
-    match: /^SW(MSW|MTW|GW)/,
-    sottoTask: [
-      "Elenco modifiche richieste",
-      "Backup del sito",
-      "Esecuzione modifiche",
-      "Verifica su desktop e mobile",
-    ],
-    avvio: [
-      "Elenco modifiche confermato col cliente",
-      "Accessi al sito ricevuti",
-      "Backup fatto",
-    ],
-    chiusura: [
-      "Modifiche verificate su desktop e mobile",
-      "Nessun errore sulle altre pagine",
-      "Ok del cliente ricevuto",
-    ],
-  },
-  {
-    // Assistenza tecnica / intervento a ore
-    match: /^(SWASST|SWIAO)/,
-    sottoTask: [
-      "Diagnosi del problema",
-      "Backup prima dell'intervento",
-      "Intervento risolutivo",
-      "Verifica e monitoraggio",
-    ],
-    avvio: [
-      "Problema riprodotto e diagnosticato",
-      "Accessi necessari ricevuti",
-      "Backup fatto",
-    ],
-    chiusura: ["Problema risolto e verificato", "Cliente informato dell'esito"],
-  },
-  {
-    // SEO / blog SEO
-    match: /^SW(SEO|BSFA)/,
-    sottoTask: [
-      "Analisi keyword e concorrenza",
-      "Ottimizzazione on-page (titoli, meta, contenuti)",
-      "Ottimizzazione tecnica (velocità, indicizzazione)",
-      "Link interni e struttura",
-      "Report posizionamento",
-    ],
-    avvio: [
-      "Accessi a sito e Search Console ricevuti",
-      "Keyword obiettivo condivise col cliente",
-    ],
-    chiusura: [
-      "Ottimizzazioni pubblicate",
-      "Sito indicizzato senza errori in Search Console",
-      "Report inviato al cliente",
-    ],
-  },
-  {
-    // Campagne pubblicitarie Google / LinkedIn / Meta
-    match: /^SW(CGS|CPLS|CPMS)/,
-    sottoTask: [
-      "Definizione obiettivo e pubblico",
-      "Struttura campagna e gruppi annunci",
-      "Creazione annunci (testi e grafiche)",
-      "Impostazione budget e tracciamenti",
-      "Lancio campagna",
-      "Monitoraggio e ottimizzazione prima settimana",
-    ],
-    avvio: [
-      "Accesso all'account pubblicitario ricevuto",
-      "Budget confermato col cliente",
-      "Obiettivo e pubblico definiti",
-    ],
-    chiusura: [
-      "Campagna attiva e spesa regolare",
-      "Tracciamento conversioni verificato",
-      "Report/esito comunicato al cliente",
-    ],
-  },
-  {
-    // Gestione social LinkedIn / Meta / community Telegram
-    // NB: qui NON ci sono più "Piano editoriale del mese", "Approvazione del
-    // cliente" e "Piano editoriale approvato dal cliente": erano doppioni
-    // della sezione «Piano di <mese>», che ogni giro mensile porta già
-    // davanti a tutto (preparare il piano + ok del cliente). Si spuntavano
-    // due volte le stesse due cose.
-    match: /^SW(GSL|GSM|CTD)/,
-    sottoTask: [
-      "Creazione contenuti (grafiche e testi)",
-      "Programmazione post",
-      "Interazione e risposta ai messaggi",
-      "Report mensile",
-    ],
-    avvio: ["Accessi ai profili social ricevuti"],
-    chiusura: [
-      "Post del periodo pubblicati/programmati",
-      "Messaggi e commenti gestiti",
-      "Report inviato al cliente",
-    ],
-  },
-  {
-    // Google Business Profile
-    match: /^SWGBP/,
-    sottoTask: [
-      "Verifica/rivendicazione della scheda",
-      "Ottimizzazione informazioni e categorie",
-      "Caricamento foto",
-      "Pubblicazione post e offerte",
-      "Gestione recensioni",
-    ],
-    avvio: [
-      "Accesso o delega alla scheda ricevuti",
-      "Dati attività confermati (orari, contatti, servizi)",
-    ],
-    chiusura: [
-      "Scheda completa e verificata",
-      "Recensioni gestite",
-      "Cliente informato dell'esito",
-    ],
-  },
-  {
-    // Email marketing
-    match: /^SWMMK/,
-    sottoTask: [
-      "Configurazione piattaforma e liste",
-      "Template grafico email",
-      "Redazione contenuti",
-      "Invio di prova e verifica",
-      "Invio/programmazione campagna",
-      "Report aperture e click",
-    ],
-    // La lista a volte la prepariamo noi e la facciamo approvare, a volte
-    // (più raramente) la manda il cliente: la voce copre i due casi. Non è
-    // un doppione dell'ok sul piano del mese — qui si parla della partenza.
-    avvio: [
-      "Lista contatti pronta, nostra o del cliente, con consensi privacy",
-      "Contenuti e offerta di partenza concordati col cliente",
-    ],
-    chiusura: [
-      "Email di prova verificata (link e grafica ok)",
-      "Campagna inviata/programmata",
-      "Report inviato al cliente",
-    ],
-  },
-  {
-    // Strategia / pianificazione operazioni
-    match: /^SWSEM/,
-    sottoTask: [
-      "Analisi situazione e obiettivi",
-      "Ricerca e benchmark",
-      "Stesura strategia/piano",
-      "Presentazione al cliente",
-      "Revisione e consegna definitiva",
-    ],
-    avvio: [
-      "Obiettivi e budget condivisi col cliente",
-      "Materiali e dati ricevuti",
-    ],
-    chiusura: ["Piano presentato al cliente", "Versione definitiva consegnata"],
-  },
-  {
-    // Brand identity
-    match: /^SWBID/,
-    sottoTask: [
-      "Ricerca e moodboard",
-      "Proposte logo (2-3 varianti)",
-      "Revisioni col cliente",
-      "Palette colori e font",
-      "Manuale del brand",
-      "Consegna file in tutti i formati",
-    ],
-    avvio: [
-      "Brief e valori del brand raccolti",
-      "Riferimenti ed esempi graditi al cliente ricevuti",
-    ],
-    chiusura: [
-      "Logo approvato dal cliente",
-      "File consegnati (vettoriale, PNG, versioni b/n)",
-      "Manuale del brand consegnato",
-    ],
-  },
-  {
-    // Grafica per stampa: biglietti, flyer, brochure, roll-up
-    match: /^SW(MCBT|MCFL|MCBR|MCRU|SFAI)/,
-    sottoTask: [
-      "Bozza grafica",
-      "Revisione col cliente",
-      "Esecutivo di stampa (margini e abbondanze)",
-      "Invio in stampa / consegna file",
-    ],
-    avvio: [
-      "Testi, logo e contatti ricevuti",
-      "Formato e quantità confermati",
-      "Tipografia/metodo di stampa deciso",
-    ],
-    chiusura: [
-      "Bozza approvata dal cliente",
-      "Esecutivo verificato (refusi, margini, colori CMYK)",
-      "File inviato in stampa o consegnato",
-    ],
-  },
-  {
-    // Servizio fotografico
-    match: /^SWFOT/,
-    sottoTask: [
-      "Sopralluogo e organizzazione shooting",
-      "Shooting fotografico",
-      "Selezione scatti migliori",
-      "Post-produzione",
-      "Consegna gallery",
-    ],
-    avvio: [
-      "Data e location confermate",
-      "Lista soggetti/prodotti da fotografare ricevuta",
-    ],
-    chiusura: [
-      "Selezione approvata dal cliente",
-      "Foto ritoccate e consegnate in alta risoluzione",
-    ],
-  },
-  {
-    // Video
-    match: /^SWVID/,
-    sottoTask: [
-      "Soggetto e scaletta del video",
-      "Riprese",
-      "Montaggio",
-      "Revisione col cliente",
-      "Color/audio e consegna finale",
-    ],
-    avvio: [
-      "Scaletta approvata",
-      "Data riprese confermata",
-      "Materiali (loghi, musiche) ricevuti",
-    ],
-    chiusura: [
-      "Montaggio approvato dal cliente",
-      "Video consegnato nei formati richiesti",
-    ],
-  },
-  {
-    // Sviluppo app terze
-    match: /^SWAPPT/,
-    sottoTask: [
-      "Raccolta requisiti e funzionalità",
-      "Configurazione piattaforma/app",
-      "Personalizzazione grafica",
-      "Caricamento contenuti",
-      "Test sui dispositivi",
-      "Pubblicazione/consegna",
-    ],
-    avvio: [
-      "Requisiti e funzionalità confermati",
-      "Accessi e materiali ricevuti",
-    ],
-    chiusura: [
-      "Test sui dispositivi superati",
-      "App pubblicata/consegnata",
-      "Ok del cliente ricevuto",
-    ],
-  },
-];
-
-function famigliaDi(s: Servizio): TemplateFamiglia | undefined {
-  return TEMPLATE_FAMIGLIE.find((f) => f.match.test(s.codice));
-}
-
+// ── I MODELLI DI FABBRICA NON CI SONO PIÙ (01/09/2026) ──────────────────
+// Qui stavano ~380 righe di check-list inventate: un elenco per «area»
+// indovinata dal nome del servizio e uno per «famiglia» indovinata dal
+// codice. Servivano a far sembrare completo un prodotto che nessuno aveva
+// compilato — ed è esattamente il guaio che l'utente ha visto: un lavoro
+// nella Sveglia senza niente da fare. Chi vuole partire da qualcosa di
+// già scritto copia le sezioni da un altro prodotto, che è un gesto
+// consapevole. Se dovessero servire, stanno nella storia di git.
 // ── SEZIONI DI LAVORO ───────────────────────────────────────────────────
 // Sono la struttura vera del servizio. I servizi vecchi (e i template di
 // fabbrica) hanno ancora i tre campi separati: qui diventano tre sezioni,
 // così l'utente le vede e le può cambiare come tutte le altre.
-const vecchiSottoTask = (s: Servizio): string[] =>
-  // `?.` non e' pignoleria: una scheda arrivata a meta' da una
-  // sincronizzazione puo' non avere il campo, e qui dentro passa OGNI
-  // apertura di prodotto — senza, la pagina va in bianco.
-  (s.sottoTask?.length ?? 0) > 0
-    ? s.sottoTask
-    : (famigliaDi(s)?.sottoTask ?? []);
-const vecchioAvvio = (s: Servizio): string[] =>
-  s.checklistAvvio ??
-  famigliaDi(s)?.avvio ??
-  CHECKLIST_DEFAULT[areaDiServizio(s.nome)].avvio;
-const vecchiaChiusura = (s: Servizio): string[] =>
-  s.checklistChiusura ??
-  famigliaDi(s)?.chiusura ??
-  CHECKLIST_DEFAULT[areaDiServizio(s.nome)].chiusura;
+// ⚠️ NIENTE STEP INVENTATI (01/09/2026, richiesta dell'utente). Prima, un
+// prodotto senza sezioni si prendeva da solo una check-list di fabbrica,
+// indovinata dal suo nome o dal codice: sembrava a posto e nessuno aveva
+// mai deciso cosa si fa davvero per venderlo. Adesso qui si legge SOLO
+// quello che è scritto sulla scheda; se non c'è niente, non c'è niente —
+// e la scheda non si lascia salvare finché qualcuno non lo scrive (o lo
+// copia da un altro prodotto).
+const vecchiSottoTask = (s: Servizio): string[] => s.sottoTask ?? [];
+const vecchioAvvio = (s: Servizio): string[] => s.checklistAvvio ?? [];
+const vecchiaChiusura = (s: Servizio): string[] => s.checklistChiusura ?? [];
 
 /**
- * Le sezioni del servizio, sempre con la bloccante per prima.
- * Se il servizio non è ancora stato toccato, si ricavano dai tre gruppi
- * storici (avvio → lavorazione → chiusura).
+ * Le sezioni del servizio, sempre con la bloccante per prima. I servizi
+ * vecchi hanno ancora i tre campi separati (avvio → lavorazione →
+ * chiusura): qui diventano tre sezioni, ma solo se hanno davvero dentro
+ * qualcosa. Un servizio senza niente torna un elenco VUOTO: è il segnale
+ * che la scheda va completata.
  */
 export function sezioniDi(s: Servizio): SezioneServizio[] {
   if (s.sezioni && s.sezioni.length > 0) {
@@ -558,7 +173,9 @@ export function sezioniDi(s: Servizio): SezioneServizio[] {
     },
     { id: "lavorazione", nome: "Lavorazione", step: vecchiSottoTask(s) },
     { id: "chiusura", nome: "Check-list di CHIUSURA", step: vecchiaChiusura(s) },
-  ].filter((sez) => sez.bloccante || sez.step.length > 0);
+    // niente sezioni vuote, nemmeno la bloccante: una sezione senza step è
+    // proprio il progetto-fantasma che si voleva togliere di mezzo
+  ].filter((sez) => sez.step.length > 0);
 }
 
 /** Tutti gli step del servizio, nell'ordine delle sezioni. */
