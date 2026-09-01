@@ -6,6 +6,7 @@
 // BREVO (modelli); il CRM fa il resto: destinatari coi filtri e i consensi,
 // de-duplica, invio via API e risultati che tornano indietro.
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   Send,
   Plus,
@@ -75,6 +76,21 @@ export default function NewsletterPage() {
   const persone = usePersone();
   const aziende = useContatti();
   const [formAperto, setFormAperto] = useState(false);
+  // DALLA RASSEGNA DEL GIORNO (01/09/2026): «Newsletter» su una notizia
+  // porta qui con la scheda gia' aperta e l'oggetto scritto. Il CORPO della
+  // mail no: quello si disegna in Brevo, il CRM non ce lo puo' mettere —
+  // per questo la notizia (titolo, testata, link) parte negli appunti e si
+  // incolla nel modello con un Ctrl+V.
+  const parametri = useSearchParams();
+  const [oggettoIniziale, setOggettoIniziale] = useState("");
+  const [daRassegna, setDaRassegna] = useState(false);
+  useEffect(() => {
+    if (parametri.get("nuova") !== "1") return;
+    setOggettoIniziale(parametri.get("oggetto") ?? "");
+    setDaRassegna(true);
+    setApertaId(null);
+    setFormAperto(true);
+  }, [parametri]);
   const [apertaId, setApertaId] = useState<string | null>(null);
   // Doppio click per eliminare una campagna GIÀ INVIATA (conferma in
   // pagina: la finestrella del browser su certi browser non compare).
@@ -275,6 +291,8 @@ export default function NewsletterPage() {
       {aperta ? (
         <FormCampagna
           campagna={inModifica}
+          oggettoIniziale={inModifica ? "" : oggettoIniziale}
+          daRassegna={!inModifica && daRassegna}
           brevo={brevo}
           modelli={modelli}
           persone={persone}
@@ -282,6 +300,8 @@ export default function NewsletterPage() {
           onDone={() => {
             setFormAperto(false);
             setApertaId(null);
+            setDaRassegna(false);
+            setOggettoIniziale("");
           }}
         />
       ) : (
@@ -357,6 +377,8 @@ export default function NewsletterPage() {
 // ═══════════════════════════════════════════════════════════════════════
 function FormCampagna({
   campagna,
+  oggettoIniziale,
+  daRassegna,
   brevo,
   modelli,
   persone,
@@ -364,6 +386,8 @@ function FormCampagna({
   onDone,
 }: {
   campagna: CampagnaNewsletter | null;
+  oggettoIniziale?: string;
+  daRassegna?: boolean;
   brevo: StatoBrevo;
   modelli: Modello[];
   persone: PersonaContatto[];
@@ -373,7 +397,7 @@ function FormCampagna({
   const inviata = campagna?.stato === "inviata";
   const [nome, setNome] = useState(campagna?.nome ?? "");
   const [tipologia, setTipologia] = useState(campagna?.tipologia ?? "");
-  const [oggetto, setOggetto] = useState(campagna?.oggetto ?? "");
+  const [oggetto, setOggetto] = useState(campagna?.oggetto ?? oggettoIniziale ?? "");
   // Le tipologie già usate, per suggerirle mentre si scrive.
   const tutteLeCampagne = useCampagneNewsletter();
   const tipologieEsistenti = useMemo(() => {
@@ -742,6 +766,14 @@ function FormCampagna({
       }}
       className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3"
     >
+      {daRassegna && (
+        <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 sm:col-span-2 lg:col-span-3">
+          Arrivi dalla <strong>rassegna del giorno</strong>: l&apos;oggetto e&apos;
+          gia&apos; scritto e la notizia (titolo, testata e link) e&apos; negli
+          appunti. Il testo della mail si compone nel <strong>modello Brevo</strong>:
+          aprilo e incolla con Ctrl+V.
+        </p>
+      )}
       <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-3">
         <span className="text-sm font-semibold text-slate-800">
           {campagna

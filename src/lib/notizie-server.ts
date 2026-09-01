@@ -1,19 +1,32 @@
-// 📰 LA RASSEGNA DEL GIORNO — il motore, lato server (31/08/2026).
+// 📰 LA RASSEGNA DEL GIORNO — il motore, lato server (31/08/2026,
+// allargato il 01/09/2026).
 //
 // COME TROVA LE NOTIZIE. Non c'è un elenco di testate da mantenere: si
-// cerca per ARGOMENTO (le parole chiave delle Aree Operative) su Google
-// News, che risponde con quello che OGGI sta uscendo su quel tema, da
-// qualunque testata lo stia trattando. Le fonti quindi non si inseriscono:
-// si scoprono. Una testata nuova entra domani da sola, senza che nessuno
-// digiti un indirizzo.
+// cerca per ARGOMENTO (le parole chiave delle Aree Operative) e le testate
+// escono da sole, quelle che OGGI stanno trattando quel tema. Una testata
+// nuova entra domani senza che nessuno digiti un indirizzo. I canali sono
+// quattro, e ognuno serve a qualcosa di diverso:
 //
-// COME LE PESA. Quattro cose leggibili, che finiscono scritte accanto a
-// ogni notizia (niente scatola nera):
-//   · quante testate la RIPRENDONO — se ne parlano in quattro è un fatto,
-//     se ne parla una sola è una voce;
-//   · quanto è FRESCA — quella di stamattina batte quella di tre giorni fa;
-//   · il PESO della fonte — sale da sé per chi ricorre e viene ripreso;
-//   · quanto è CENTRATA sulle parole cercate.
+//   ① Google News «ultime 24 ore» — il grosso del fresco. Misurato il
+//     01/09: cercando senza questo filtro, su 82 risultati di «GDPR
+//     aziende» ZERO erano delle ultime 96 ore; col filtro, 3 su 3. Si
+//     scaricava il 95% di roba vecchia per buttarla via.
+//   ② Google News «ultimi 7 giorni» — solo per le ricerche venute magre,
+//     così un argomento lento non resta a mani vuote.
+//   ③ Bing News — a turno su qualche ricerca. Porta poco fresco (misurato:
+//     spesso zero), ma quando conferma una storia già vista da Google vale
+//     il segnale «l'hanno ripresa in due».
+//   ④ Il FEED DELLA TESTATA — quando una fonte si è guadagnata il peso, il
+//     CRM le cerca da solo il canale RSS sul sito e da lì la legge per
+//     intero, non solo quel che passa dai motori.
+//
+// PORTALI DIVERSI OGNI GIORNO (richiesta dell'utente, 01/09). Cercare per
+// argomento non basta: se rispondono sempre i soliti tre siti, siamo legati
+// a loro lo stesso. Quindi chi è già uscito molto in questi giorni viene
+// messo indietro, e chi non si vede da giorni prende una spinta (il tetto
+// di due notizie per testata lo mette poi chi sceglie la vetrina). La
+// reputazione serve a tenere fuori la spazzatura, non a creare tre cocchi
+// di casa.
 //
 // ⚠️ Il CRM non può stabilire se una notizia è VERA: può dire se è
 // confermata da più testate indipendenti e se chi la pubblica è una firma
@@ -21,7 +34,15 @@
 // motivo si mostra sempre, e la valutazione resta a chi legge.
 import { createClient } from "@supabase/supabase-js";
 
-export type Ricerca = { areaId: string; testo: string };
+export type Ricerca = { areaId: string; testo: string; lingua: string };
+
+/** Quello che il motore sa delle fonti quando parte un giro. */
+export type Fonte = {
+  dominio: string;
+  peso: number;
+  feed?: string | null;
+  bloccata: boolean;
+};
 
 export type NotiziaRaccolta = {
   id: string;
@@ -30,6 +51,7 @@ export type NotiziaRaccolta = {
   dominio: string;
   fonteNome: string;
   areaId: string;
+  lingua: string;
   pubblicataAt?: string;
   punteggio: number;
   motivo: string;
@@ -80,8 +102,7 @@ export function impronta(titolo: string): string {
     .replace(/[^a-z0-9\s]/g, " ");
   const parole = pulito
     .split(/\s+/)
-    .filter((p) => p.length > 3 && !PAROLE_VUOTE.has(p))
-    .sort();
+    .filter((p) => p.length > 3 && !PAROLE_VUOTE.has(p));
   // le sei parole più lunghe: bastano a riconoscere la stessa storia
   return parole
     .sort((a, b) => b.length - a.length)
@@ -116,31 +137,85 @@ type Voce = {
   pubblicataAt?: string;
 };
 
-/** Legge un feed RSS e ne tira fuori le voci. Niente librerie: il formato
- *  è prevedibile e un parser leggero evita una dipendenza in più. */
+/**
+ * Bing non dà il link dell'articolo: dà un suo rimbalzo con l'indirizzo
+ * vero infilato nel parametro `url`. Senza sbucciarlo, ogni notizia
+ * risulterebbe pubblicata da «bing.com».
+ */
+function linkVero(link: string): string {
+  if (!link.includes("bing.com")) return link;
+  const m = link.match(/[?&]url=([^&]+)/);
+  if (!m) return link;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return link;
+  }
+}
+
+/** Legge un feed RSS o Atom e ne tira fuori le voci. Niente librerie: il
+ *  formato è prevedibile e un parser leggero evita una dipendenza in più. */
 export function leggiFeed(xml: string): Voce[] {
   const voci: Voce[] = [];
-  for (const m of xml.matchAll(/<item[\s>]([\s\S]*?)<\/item>/gi)) {
+  // <item> è RSS, <entry> è Atom: i feed delle testate usano l'uno o l'altro
+  const blocchi = [
+    ...xml.matchAll(/<item[\s>]([\s\S]*?)<\/item>/gi),
+    ...xml.matchAll(/<entry[\s>]([\s\S]*?)<\/entry>/gi),
+  ];
+  for (const m of blocchi) {
     const blocco = m[1];
     let titolo = dentro(blocco, "title");
     if (!titolo) continue;
-    const link = dentro(blocco, "link");
-    if (!link) continue;
 
-    // Google News firma il titolo con « - Testata» e mette la fonte a parte
-    const fonte = blocco.match(/<source[^>]*url="([^"]*)"[^>]*>([\s\S]*?)<\/source>/i);
-    const fonteNome = fonte ? decodifica(fonte[2]) : "";
+    // in Atom il link sta nell'attributo href, non nel corpo del tag
+    let link = dentro(blocco, "link");
+    if (!link) {
+      const alt =
+        blocco.match(/<link[^>]+rel="alternate"[^>]+href="([^"]+)"/i) ??
+        blocco.match(/<link[^>]+href="([^"]+)"/i);
+      link = alt ? decodifica(alt[1]) : "";
+    }
+    if (!link) continue;
+    link = linkVero(link);
+
+    // Google News firma il titolo con « - Testata» e mette la fonte a parte;
+    // Bing la mette in <News:Source>
+    const fonte = blocco.match(
+      /<source[^>]*url="([^"]*)"[^>]*>([\s\S]*?)<\/source>/i,
+    );
+    const fonteBing = blocco.match(/<News:Source>([\s\S]*?)<\/News:Source>/i);
+    const fonteNome = fonte
+      ? decodifica(fonte[2])
+      : fonteBing
+        ? decodifica(fonteBing[1])
+        : "";
     if (fonteNome && titolo.endsWith(` - ${fonteNome}`))
       titolo = titolo.slice(0, -(fonteNome.length + 3)).trim();
 
+    // IL DOMINIO DELLA TESTATA VERA. Google News non dà il link
+    // dell'articolo ma un suo rimbalzo, e mette l'indirizzo del giornale
+    // nell'attributo url di <source>: quello va guardato PER PRIMO. Senza,
+    // ogni notizia risulta pubblicata da «news.google.com» — e allora
+    // saltano turnazione, filtro sulla qualità e soprattutto il conteggio
+    // delle riprese, perché due testate diverse sembrano la stessa.
     let dominio = "";
-    try {
-      dominio = new URL(fonte ? fonte[1] : link).hostname.replace(/^www\./, "");
-    } catch {
-      dominio = "";
+    for (const candidato of [fonte?.[1], link]) {
+      if (!candidato) continue;
+      try {
+        const h = new URL(candidato).hostname.replace(/^www\./, "");
+        if (h && !h.endsWith("news.google.com")) {
+          dominio = h;
+          break;
+        }
+      } catch {
+        /* indirizzo storto: si prova il prossimo */
+      }
     }
 
-    const data = dentro(blocco, "pubDate") || dentro(blocco, "published");
+    const data =
+      dentro(blocco, "pubDate") ||
+      dentro(blocco, "published") ||
+      dentro(blocco, "updated");
     const quando = data ? new Date(data) : null;
     voci.push({
       titolo,
@@ -156,12 +231,21 @@ export function leggiFeed(xml: string): Voce[] {
   return voci;
 }
 
-const indirizzoRicerca = (testo: string) =>
-  `https://news.google.com/rss/search?q=${encodeURIComponent(testo)}&hl=it&gl=IT&ceid=IT:it`;
+// ── GLI INDIRIZZI DEI CANALI ────────────────────────────────────────────
 
-async function scarica(url: string): Promise<string | null> {
+const mercato = (lingua: string) =>
+  lingua === "en" ? "hl=en-US&gl=US&ceid=US:en" : "hl=it&gl=IT&ceid=IT:it";
+
+/** `finestra` è l'operatore di Google News: "when:1d" = ultime 24 ore. */
+const indirizzoGoogle = (testo: string, lingua: string, finestra: string) =>
+  `https://news.google.com/rss/search?q=${encodeURIComponent(`${testo} ${finestra}`)}&${mercato(lingua)}`;
+
+const indirizzoBing = (testo: string, lingua: string) =>
+  `https://www.bing.com/news/search?q=${encodeURIComponent(testo)}&format=RSS&setmkt=${lingua === "en" ? "en-US" : "it-IT"}`;
+
+async function scarica(url: string, secondi = 9): Promise<string | null> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 9000);
+  const timer = setTimeout(() => stop.abort(), secondi * 1000);
   try {
     const r = await fetch(url, {
       signal: stop.signal,
@@ -176,38 +260,105 @@ async function scarica(url: string): Promise<string | null> {
   }
 }
 
+/**
+ * IL CANALE DELLA TESTATA, TROVATO DA SOLI. Si apre la home e si cerca il
+ * collegamento al feed che i siti dichiarano nell'intestazione; se non c'è,
+ * si prova la strada solita (/feed, /rss). Nessuno incolla indirizzi.
+ * Torna "" quando non si trova — vuol dire «cercato, niente» (certe testate
+ * bloccano i robot: misurate PMI.it e 01net il 01/09) e non si ritenta a
+ * ogni giro.
+ */
+export async function trovaFeed(dominio: string): Promise<string> {
+  const home = await scarica(`https://${dominio}/`, 7);
+  if (home) {
+    for (const tag of home.matchAll(
+      /<link[^>]+type=["']application\/(?:rss|atom)\+xml["'][^>]*>/gi,
+    )) {
+      const href = tag[0].match(/href=["']([^"']+)["']/i)?.[1];
+      if (!href || /comment/i.test(href)) continue;
+      try {
+        return new URL(href, `https://${dominio}/`).toString();
+      } catch {
+        /* indirizzo storto: si passa al prossimo */
+      }
+    }
+  }
+  for (const tentativo of [`https://${dominio}/feed`, `https://${dominio}/rss`]) {
+    const xml = await scarica(tentativo, 7);
+    if (xml && /<(item|entry)[\s>]/i.test(xml)) return tentativo;
+  }
+  return "";
+}
+
+// ── QUALITÀ E TURNAZIONE DELLE TESTATE ──────────────────────────────────
+
+/**
+ * IL PAVIMENTO CONTRO LA SPAZZATURA. Non è un elenco di testate buone —
+ * sarebbe esattamente quello che non vogliamo. Sono due indizi meccanici:
+ * un dominio di un paese lontano che scrive di PMI italiane è quasi sempre
+ * un ripubblicatore automatico (misurato il 01/09: «vietnam.vn» usciva
+ * cinque volte su cinque ricerche), e un sito mai visto prima parte un
+ * gradino sotto finché non si conferma. Nessuno dei due è un veto.
+ */
+const CODE_ATTESE = new Set([
+  "it","com","net","org","eu","info","io","news","tech","uk","dev","ai",
+]);
+
+function qualitaDominio(dominio: string, conosciuta: boolean): number {
+  const coda = dominio.split(".").pop() ?? "";
+  let q = 0;
+  if (!CODE_ATTESE.has(coda)) q -= 14; // dominio di paese lontano
+  if (!conosciuta) q -= 3; // mai vista: un gradino sotto, non un veto
+  return q;
+}
+
 // ── IL PUNTEGGIO ────────────────────────────────────────────────────────
 
 const oreDa = (iso?: string): number =>
   iso ? (Date.now() - new Date(iso).getTime()) / 3_600_000 : 48;
+
+type Pesatura = {
+  riprese: number;
+  pubblicataAt?: string;
+  pesoFonte: number;
+  centratura: number;
+  dominio: string;
+  conosciuta: boolean;
+  /** quante volte questa testata è già uscita in rassegna in questi giorni */
+  usciteRecenti: number;
+};
 
 /**
  * Da 0 a 100, con il motivo scritto in italiano. I pesi sono scelti così:
  * la conferma di più testate conta quanto la freschezza, perché una
  * notizia ripresa da quattro redazioni è quasi sempre quella che vale.
  */
-function punteggia(
-  riprese: number,
-  pubblicataAt: string | undefined,
-  pesoFonte: number,
-  centratura: number,
-): { punteggio: number; motivo: string } {
-  const ore = oreDa(pubblicataAt);
+function punteggia(p: Pesatura): { punteggio: number; motivo: string } {
+  const ore = oreDa(p.pubblicataAt);
   const pFresca = ore <= 6 ? 30 : ore <= 24 ? 22 : ore <= 48 ? 12 : ore <= 72 ? 5 : 0;
-  const pRiprese = Math.min(riprese, 5) * 6; // fino a 30
-  const pFonte = ((pesoFonte - 1) / 4) * 25; // 1→0, 5→25
-  const pCentro = centratura * 15; // 0..15
+  const pRiprese = Math.min(p.riprese, 5) * 6; // fino a 30
+  const pFonte = ((p.pesoFonte - 1) / 4) * 25; // 1→0, 5→25
+  const pCentro = p.centratura * 15; // 0..15
+  const pQualita = qualitaDominio(p.dominio, p.conosciuta);
+
+  // TURNAZIONE: chi è già uscito molto in questi giorni scende, chi non si
+  // vede da un po' sale. Serve a non affezionarsi a tre portali.
+  const pGiro = p.usciteRecenti === 0 ? 8 : -Math.min(p.usciteRecenti, 6) * 2.5;
 
   const pezzi: string[] = [];
-  if (riprese > 1) pezzi.push(`ripresa da ${riprese} testate`);
+  if (p.riprese > 1) pezzi.push(`ripresa da ${p.riprese} testate`);
   if (ore <= 6) pezzi.push("di poche ore fa");
   else if (ore <= 24) pezzi.push("di oggi");
   else if (ore <= 48) pezzi.push("di ieri");
-  if (pesoFonte >= 4) pezzi.push("fonte che ricorre su questo tema");
-  if (centratura >= 0.6) pezzi.push("centrata sull'argomento");
+  if (p.pesoFonte >= 4) pezzi.push("fonte che ricorre su questo tema");
+  if (p.usciteRecenti === 0) pezzi.push("testata che non usciva da giorni");
+  if (p.centratura >= 0.6) pezzi.push("centrata sull'argomento");
 
   return {
-    punteggio: Math.round(pFresca + pRiprese + pFonte + pCentro),
+    punteggio: Math.max(
+      0,
+      Math.round(pFresca + pRiprese + pFonte + pCentro + pQualita + pGiro),
+    ),
     motivo: pezzi.length ? pezzi.join(" · ") : "attinente all'argomento",
   };
 }
@@ -225,63 +376,144 @@ function centratura(titolo: string, ricerca: string): number {
 
 // ── LA RACCOLTA ─────────────────────────────────────────────────────────
 
+const ORE_MASSIME = 96; // più vecchia di quattro giorni: fuori
+const A_BLOCCHI = 8; // quante chiamate insieme: gentili e comunque veloci
+
+async function aBlocchi<T>(
+  cose: T[],
+  quanto: number,
+  fai: (c: T) => Promise<void>,
+): Promise<void> {
+  for (let i = 0; i < cose.length; i += quanto)
+    await Promise.all(cose.slice(i, i + quanto).map(fai));
+}
+
+/** Una fetta che si sposta a ogni giro: in qualche giorno si copre tutto
+ *  senza moltiplicare le chiamate di ogni singola raccolta. */
+function ruota<T>(tutti: T[], giro: number, quanti: number): T[] {
+  if (tutti.length <= quanti) return tutti;
+  const da = (giro * quanti) % tutti.length;
+  return [...tutti, ...tutti].slice(da, da + quanti);
+}
+
+export type Contesto = {
+  ricerche: Ricerca[];
+  fonti: Fonte[];
+  /** dominio → quante volte è uscito in rassegna negli ultimi giorni */
+  usciteRecenti: Map<string, number>;
+  /** per far ruotare i canali a turno fra un giro e l'altro */
+  giro: number;
+};
+
 /**
- * Gira tutte le ricerche, raggruppa le stesse storie, dà il punteggio e
- * torna le notizie pronte da salvare. Le fonti bloccate restano fuori.
+ * Gira tutti i canali, raggruppa le stesse storie, dà il punteggio e torna
+ * le notizie pronte da salvare. Le fonti bloccate restano fuori.
  */
-export async function raccogli(
-  ricerche: Ricerca[],
-  pesi: Map<string, number>,
-  bloccate: Set<string>,
-): Promise<NotiziaRaccolta[]> {
-  // un gruppo per storia: la stessa notizia raccontata da più testate
+export async function raccogli(c: Contesto): Promise<NotiziaRaccolta[]> {
+  const pesi = new Map(c.fonti.map((f) => [f.dominio, f.peso]));
+  const bloccate = new Set(
+    c.fonti.filter((f) => f.bloccata).map((f) => f.dominio),
+  );
+  const conosciute = new Set(c.fonti.map((f) => f.dominio));
+
   type Gruppo = {
     voci: Voce[];
     areaId: string;
+    lingua: string;
     centratura: number;
   };
   const gruppi = new Map<string, Gruppo>();
 
-  // a blocchi di sei: gentili con le fonti e comunque veloci
-  for (let i = 0; i < ricerche.length; i += 6) {
-    const lotto = ricerche.slice(i, i + 6);
-    const risposte = await Promise.all(
-      lotto.map(async (r) => ({ r, xml: await scarica(indirizzoRicerca(r.testo)) })),
-    );
-    for (const { r, xml } of risposte) {
-      if (!xml) continue;
-      for (const v of leggiFeed(xml).slice(0, 25)) {
-        if (!v.dominio || bloccate.has(v.dominio)) continue;
-        if (oreDa(v.pubblicataAt) > 96) continue; // più vecchia di 4 giorni: fuori
-        const chiave = impronta(v.titolo);
-        if (!chiave) continue;
-        const g = gruppi.get(chiave);
-        const c = centratura(v.titolo, r.testo);
-        if (g) {
-          if (!g.voci.some((x) => x.dominio === v.dominio)) g.voci.push(v);
-          if (c > g.centratura) {
-            g.centratura = c;
-            g.areaId = r.areaId; // vince l'area che la centra di più
-          }
-        } else {
-          gruppi.set(chiave, { voci: [v], areaId: r.areaId, centratura: c });
+  const raccogliVoci = (voci: Voce[], r: Ricerca) => {
+    for (const v of voci.slice(0, 30)) {
+      if (!v.dominio || bloccate.has(v.dominio)) continue;
+      if (oreDa(v.pubblicataAt) > ORE_MASSIME) continue;
+      const chiave = impronta(v.titolo);
+      if (!chiave) continue;
+      const g = gruppi.get(chiave);
+      const cen = centratura(v.titolo, r.testo);
+      if (g) {
+        if (!g.voci.some((x) => x.dominio === v.dominio)) g.voci.push(v);
+        if (cen > g.centratura) {
+          g.centratura = cen;
+          g.areaId = r.areaId; // vince l'area che la centra di più
+          g.lingua = r.lingua;
         }
+      } else {
+        gruppi.set(chiave, {
+          voci: [v],
+          areaId: r.areaId,
+          lingua: r.lingua,
+          centratura: cen,
+        });
       }
     }
-  }
+  };
 
+  // ① IL FRESCO: ultime 24 ore, su ogni ricerca ─────────────────────────
+  const quante = new Map<string, number>();
+  await aBlocchi(c.ricerche, A_BLOCCHI, async (r) => {
+    const xml = await scarica(indirizzoGoogle(r.testo, r.lingua, "when:1d"));
+    if (!xml) return;
+    const voci = leggiFeed(xml);
+    quante.set(r.testo, voci.length);
+    raccogliVoci(voci, r);
+  });
+
+  // ② LA RETE PIÙ LARGA, solo dove è venuto poco: un argomento lento non
+  //    deve restare a mani vuote perché oggi non è uscito niente.
+  const magre = c.ricerche.filter((r) => (quante.get(r.testo) ?? 0) < 5);
+  await aBlocchi(magre, A_BLOCCHI, async (r) => {
+    const xml = await scarica(indirizzoGoogle(r.testo, r.lingua, "when:7d"));
+    if (xml) raccogliVoci(leggiFeed(xml), r);
+  });
+
+  // ③ BING, a turno su una fetta di ricerche: porta poco fresco, ma quando
+  //    conferma una storia già vista fa scattare «ripresa da più testate».
+  await aBlocchi(ruota(c.ricerche, c.giro, 10), A_BLOCCHI, async (r) => {
+    const xml = await scarica(indirizzoBing(r.testo, r.lingua));
+    if (xml) raccogliVoci(leggiFeed(xml), r);
+  });
+
+  // ④ I FEED DELLE TESTATE che si sono guadagnate il peso: si leggono per
+  //    intero e ogni voce si aggancia all'area che il titolo centra di più.
+  //    Se non centra niente si scarta: qui non entra la cronaca generica.
+  const conFeed = c.fonti.filter((f) => !f.bloccata && f.peso >= 4 && f.feed);
+  await aBlocchi(ruota(conFeed, c.giro, 10), A_BLOCCHI, async (f) => {
+    const xml = await scarica(f.feed as string, 8);
+    if (!xml) return;
+    for (const v of leggiFeed(xml).slice(0, 20)) {
+      if (oreDa(v.pubblicataAt) > ORE_MASSIME) continue;
+      let meglio: Ricerca | null = null;
+      let punto = 0;
+      for (const r of c.ricerche) {
+        const cen = centratura(v.titolo, r.testo);
+        if (cen > punto) {
+          punto = cen;
+          meglio = r;
+        }
+      }
+      if (meglio && punto >= 0.5)
+        raccogliVoci([{ ...v, dominio: v.dominio || f.dominio }], meglio);
+    }
+  });
+
+  // ── il punteggio ────────────────────────────────────────────────────
   const notizie: NotiziaRaccolta[] = [];
   for (const [chiave, g] of gruppi) {
     // si mostra la voce della testata che pesa di più
     const migliore = [...g.voci].sort(
       (a, b) => (pesi.get(b.dominio) ?? 3) - (pesi.get(a.dominio) ?? 3),
     )[0];
-    const { punteggio, motivo } = punteggia(
-      g.voci.length,
-      migliore.pubblicataAt,
-      pesi.get(migliore.dominio) ?? 3,
-      g.centratura,
-    );
+    const { punteggio, motivo } = punteggia({
+      riprese: g.voci.length,
+      pubblicataAt: migliore.pubblicataAt,
+      pesoFonte: pesi.get(migliore.dominio) ?? 3,
+      centratura: g.centratura,
+      dominio: migliore.dominio,
+      conosciuta: conosciute.has(migliore.dominio),
+      usciteRecenti: c.usciteRecenti.get(migliore.dominio) ?? 0,
+    });
     notizie.push({
       id: chiave,
       titolo: migliore.titolo,
@@ -289,6 +521,7 @@ export async function raccogli(
       dominio: migliore.dominio,
       fonteNome: migliore.fonteNome,
       areaId: g.areaId,
+      lingua: g.lingua,
       pubblicataAt: migliore.pubblicataAt,
       punteggio,
       motivo,

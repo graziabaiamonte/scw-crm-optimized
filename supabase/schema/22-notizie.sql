@@ -23,6 +23,13 @@ create table if not exists public.notizie_ricerche (
 create unique index if not exists notizie_ricerche_unica
   on public.notizie_ricerche (area_id, testo);
 
+-- IL GIRO IN INGLESE (01/09/2026): su intelligenza artificiale e marketing
+-- le notizie arrivano in Italia con qualche giorno di ritardo. Le ricerche
+-- con lingua = 'en' si fanno sul mercato americano e servono ad ARRIVARE
+-- PRIMA; l'adattamento in italiano lo fa chi scrive il post.
+alter table public.notizie_ricerche
+  add column if not exists lingua text not null default 'it';
+
 -- ── LE FONTI: non si inseriscono, si SCOPRONO ──────────────────────────
 -- Il peso parte da 3 e sale per chi ricorre e viene ripreso; `bloccata`
 -- è il veto di casa: quella testata non compare più.
@@ -34,6 +41,17 @@ create table if not exists public.notizie_fonti (
   bloccata    boolean not null default false,
   vista_at    timestamptz
 );
+
+-- IL FEED DELLA TESTATA (01/09/2026): quando una fonte si e' guadagnata il
+-- peso, il CRM le cerca da solo il canale RSS sul sito e da li' in poi la
+-- legge PER INTERO, non solo quel che passa dai motori di ricerca. Nessuno
+-- incolla indirizzi: `feed` lo trova la macchina. Stringa vuota = cercato e
+-- non trovato (certe testate bloccano i robot), cosi' non si ritenta a ogni
+-- giro; `feed_cercato_at` dice quando riprovare.
+alter table public.notizie_fonti
+  add column if not exists feed            text;
+alter table public.notizie_fonti
+  add column if not exists feed_cercato_at timestamptz;
 
 -- ── LE NOTIZIE ─────────────────────────────────────────────────────────
 -- L'id è l'impronta del TITOLO ripulito: la stessa notizia raccontata da
@@ -52,6 +70,16 @@ create table if not exists public.notizie (
   riprese       integer not null default 1,
   aperta_da     text[] not null default '{}'
 );
+
+-- TIENILA DA PARTE (01/09/2026): la rassegna si ripulisce dopo una
+-- settimana, ma quello che qualcuno ha messo da parte NON si cancella —
+-- serve il venerdi', quando si costruisce la newsletter con la roba di
+-- tutti i giorni precedenti.
+alter table public.notizie
+  add column if not exists tenuta_da text[] not null default '{}';
+-- da quale giro in lingua arriva (vedi notizie_ricerche.lingua)
+alter table public.notizie
+  add column if not exists lingua    text not null default 'it';
 create index if not exists notizie_area on public.notizie (area_id, punteggio desc);
 create index if not exists notizie_quando on public.notizie (raccolta_at desc);
 
@@ -134,6 +162,55 @@ select md5(a.id || ':' || r.testo), a.id, r.testo
     ('Software e Soluzioni Digitali', 'CRM aziende'),
     ('Software e Soluzioni Digitali', 'integrazione gestionale e-commerce'),
     ('Software e Soluzioni Digitali', 'app aziendali')
+  ) as r(area, testo) on r.area = a.nome
+on conflict (area_id, testo) do nothing;
+
+-- ── LA LINGUA DEL SETTORE (01/09/2026) ─────────────────────────────────
+-- Le testate escono da sole, ma rispondono alle PAROLE che usiamo: con
+-- termini generici ("logo design") risponde la stampa economica, non i
+-- magazine di grafica, che parlano di packaging, identita' visiva, caratteri
+-- tipografici. Quindi per le aree visive si cerca con il vocabolario del
+-- mestiere. Restano parole, non indirizzi: nessuna testata e' scritta qui.
+insert into public.notizie_ricerche (id, area_id, testo)
+select md5(a.id || ':' || r.testo), a.id, r.testo
+  from public.aree_operative a
+  join (values
+    ('Grafica e Immagine Aziendale', 'packaging design'),
+    ('Grafica e Immagine Aziendale', 'identita visiva aziendale'),
+    ('Grafica e Immagine Aziendale', 'restyling logo azienda'),
+    ('Grafica e Immagine Aziendale', 'caratteri tipografici'),
+    ('Grafica e Immagine Aziendale', 'premi design'),
+
+    ('Foto, Video ed Eventi', 'fotografia di prodotto'),
+    ('Foto, Video ed Eventi', 'produzione video aziendale'),
+    ('Foto, Video ed Eventi', 'live streaming eventi'),
+
+    ('Marketing e Social Media', 'influencer marketing'),
+    ('Marketing e Social Media', 'social commerce'),
+    ('Marketing e Social Media', 'comunicazione brand moda'),
+
+    ('Siti Web ed E-Commerce', 'UX design siti'),
+    ('Siti Web ed E-Commerce', 'velocita sito Core Web Vitals')
+  ) as r(area, testo) on r.area = a.nome
+on conflict (area_id, testo) do nothing;
+
+-- ── IL GIRO IN INGLESE: arrivare prima ─────────────────────────────────
+-- Su AI e marketing le notizie arrivano in Italia con qualche giorno di
+-- ritardo. Queste ricerche girano sul mercato americano: servono per i post
+-- e i reel, dove pubblicare per primi conta. Vanno ADATTATE in italiano da
+-- chi scrive — in rassegna hanno la targhetta EN.
+insert into public.notizie_ricerche (id, area_id, testo, lingua)
+select md5(a.id || ':' || r.testo), a.id, r.testo, 'en'
+  from public.aree_operative a
+  join (values
+    ('Dati e Intelligenza Artificiale', 'AI marketing'),
+    ('Dati e Intelligenza Artificiale', 'generative AI business'),
+    ('Marketing e Social Media', 'social media trends'),
+    ('Marketing e Social Media', 'Instagram algorithm update'),
+    ('Siti Web ed E-Commerce', 'ecommerce trends'),
+    ('Grafica e Immagine Aziendale', 'design trends'),
+    ('Foto, Video ed Eventi', 'short video marketing'),
+    ('Privacy e Sicurezza Informatica', 'data privacy regulation')
   ) as r(area, testo) on r.area = a.nome
 on conflict (area_id, testo) do nothing;
 
