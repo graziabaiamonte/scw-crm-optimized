@@ -59,6 +59,7 @@ import {
   updateInviato,
   useArchivioPreventivi,
   cambiaStatoPreventivo,
+  ostacoloAdAccettare,
   statoPreventivo,
   STATI_PREVENTIVO,
   STATO_PREV_LABELS,
@@ -393,6 +394,11 @@ export function PreventivoBuilder() {
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-500">
               Scadenza esecuzione lavori
+              {!prev.scadenza && (
+                <span className="ml-1 font-normal text-amber-600">
+                  · serve per accettare il preventivo
+                </span>
+              )}
             </span>
             <input
               type="date"
@@ -713,6 +719,15 @@ export function PreventivoBuilder() {
             value={statoPreventivo(inArchivio)}
             onChange={(e) => {
               const nuovo = e.target.value as StatoPreventivo;
+              // SENZA LA DATA DI CONSEGNA NON SI ACCETTA (02/09/2026): è
+              // l'unica che il CRM mette a calendario, e vale per tutto
+              // quello che il preventivo contiene.
+              const ostacolo =
+                nuovo === "accettato" ? ostacoloAdAccettare(inArchivio) : "";
+              if (ostacolo) {
+                setEsitoProgetti(`⚠️ ${ostacolo}`);
+                return;
+              }
               const creati = cambiaStatoPreventivo(inArchivio.id, nuovo);
               setEsitoProgetti(
                 nuovo === "accettato"

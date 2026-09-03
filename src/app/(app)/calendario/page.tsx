@@ -92,6 +92,10 @@ import {
 // giro): torneranno semmai con la loro pagina dedicata.
 type TipoCal = "step" | "personale" | "task" | "compito";
 
+/** Quante cose si vedono nella banda alta prima del «+N». */
+const BANDA_MAX = 5;
+const chiaveGiorno = (d: Date) => d.toISOString().slice(0, 10);
+
 const TIPO_META: Record<
   TipoCal,
   { label: string; icon: React.ComponentType<{ className?: string }>; badge: string }
@@ -1327,6 +1331,8 @@ function GrigliaOraria({
   // giorno); tirando il bordo di sotto si cambia il tempo di lavoro, a
   // mezz'ore. Funziona col mouse e col dito (pointer events).
   const grigliaRef = useRef<HTMLDivElement>(null);
+  // quale giorno ha la banda alta aperta per intero (uno alla volta)
+  const [giornoEsteso, setGiornoEsteso] = useState<string | null>(null);
   const [trascina, setTrascina] = useState<{
     id: string;
     /** sposta = blocco nella griglia · durata = bordo di sotto ·
@@ -1465,9 +1471,17 @@ function GrigliaOraria({
                   if (ev.target === ev.currentTarget) onNuovo("compito", d);
                 }}
               >
-                {eventiDi(d)
-                  .filter(senzaOrario)
-                  .map((e) => {
+                {(() => {
+                  const tutte = eventiDi(d).filter(senzaOrario);
+                  // ⚠️ LA BANDA NON CRESCE ALL'INFINITO (02/09/2026,
+                  // richiesta dell'utente). Con dieci scadenze nello stesso
+                  // giorno spingeva la griglia delle ore fuori schermo. Se
+                  // ce ne sono più di cinque se ne vedono cinque e sotto
+                  // compare «+N»: un click apre quel giorno, un altro lo
+                  // richiude. Il giorno aperto è UNO alla volta.
+                  const aperto = giornoEsteso === chiaveGiorno(d);
+                  return aperto ? tutte : tutte.slice(0, BANDA_MAX);
+                })().map((e) => {
                     const inMano = trascina?.id === e.id;
                     return (
                       <div
@@ -1512,6 +1526,25 @@ function GrigliaOraria({
                       </div>
                     );
                   })}
+                {(() => {
+                  const quante = eventiDi(d).filter(senzaOrario).length;
+                  if (quante <= BANDA_MAX) return null;
+                  const aperto = giornoEsteso === chiaveGiorno(d);
+                  return (
+                    <button
+                      type="button"
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setGiornoEsteso(aperto ? null : chiaveGiorno(d));
+                      }}
+                      className="block w-full rounded px-1.5 py-0.5 text-left text-[10px] font-semibold text-amber-800 hover:bg-amber-100"
+                    >
+                      {aperto
+                        ? "− chiudi"
+                        : `+${quante - BANDA_MAX} altr${quante - BANDA_MAX === 1 ? "o" : "i"}`}
+                    </button>
+                  );
+                })()}
               </div>
             ))}
           </div>

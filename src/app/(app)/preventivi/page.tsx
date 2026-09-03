@@ -24,6 +24,7 @@ import {
   removeInviato,
   eliminaPreventivoConProgetti,
   cambiaStatoPreventivo,
+  ostacoloAdAccettare,
   statoPreventivo,
   STATI_PREVENTIVO,
   STATO_PREV_LABELS,
@@ -267,6 +268,14 @@ function PaginaPreventivi() {
           // la cartella del cliente su SharePoint (archivio Dati Clienti).
           onChange={(e) => {
             const nuovo = e.target.value as StatoPreventivo;
+            // stesso controllo della tendina dentro al preventivo: senza la
+            // data di consegna non si accetta
+            const ostacolo =
+              nuovo === "accettato" ? ostacoloAdAccettare(r) : "";
+            if (ostacolo) {
+              setEsitoArchivio(`⚠️ ${ostacolo} Aprilo e scrivila.`);
+              return;
+            }
             cambiaStatoPreventivo(r.id, nuovo);
             if (nuovo === "accettato") {
               setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");

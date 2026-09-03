@@ -126,12 +126,27 @@ export function archiviaPreventivo(
  * cliente a tutti gli effetti. Su ogni altro stato non succede altro.
  * Torna quanti progetti sono stati generati (0 se c'erano già).
  */
+/** Manca qualcosa per accettarlo? Torna il motivo, o "" se si può. */
+export function ostacoloAdAccettare(p: PreventivoInviato): string {
+  if (!p.scadenza)
+    return "Manca la «Scadenza esecuzione lavori»: è la data che il CRM mette a calendario per tutto il preventivo, e senza i progetti nascono senza un termine.";
+  return "";
+}
+
+/**
+ * ⚠️ Torna il NUMERO DI PROGETTI generati, oppure -1 se l'accettazione è
+ * stata rifiutata (manca la data di consegna). Il controllo sta qui, e non
+ * solo nelle due tendine che lo comandano, perché la data di consegna del
+ * preventivo è l'UNICA che il CRM calendarizza da sé: se non c'è, tutto il
+ * lavoro venduto resta senza un termine e non se ne accorge nessuno.
+ */
 export function cambiaStatoPreventivo(
   id: string,
   stato: StatoPreventivo,
 ): number {
   const p = read().find((x) => x.id === id);
   if (!p) return 0;
+  if (stato === "accettato" && ostacoloAdAccettare(p)) return -1;
   const prima = statoPreventivo(p);
   // DATA DI INVIO: la timbra il passaggio a "Inviato" (i pulsanti "Invia" non
   // ci sono più). Si scrive una volta sola: se il preventivo torna indietro e
