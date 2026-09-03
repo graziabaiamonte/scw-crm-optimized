@@ -20,6 +20,11 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  SceltaRicorrenza,
+  dateRicorrenti,
+  type Cadenza,
+} from "@/components/ricorrenza-nuovo";
 import { useRole } from "@/components/role-context";
 import {
   useContatti,
@@ -2256,6 +2261,8 @@ function NuovoAppuntamentoForm({
     perPersona ? [perPersona.id] : [],
   );
   const [note, setNote] = useState("");
+  const [cadenza, setCadenza] = useState<Cadenza>("");
+  const [quante, setQuante] = useState(12);
 
   const [errore, setErrore] = useState("");
 
@@ -2273,9 +2280,10 @@ function NuovoAppuntamentoForm({
     // Un gruppo invita tutti i suoi membri.
     const invitati = personeDa(persone, gruppi);
     const scelti = team.filter((p) => invitati.includes(p.id));
+    dateRicorrenti(new Date(quando), cadenza, quante).forEach((giorno) =>
     addEvento({
       titolo: titolo.trim(),
-      quando,
+      quando: giorno.toISOString(),
       ...argomento,
       contattoId: argomento.aziendaId,
       contattoNome: argomento.aziendaNome,
@@ -2284,7 +2292,8 @@ function NuovoAppuntamentoForm({
       note: note.trim() || undefined,
       creatoDaId: chiSei?.id,
       creatoDaNome: chiSei?.nome,
-    });
+    }),
+    );
     onDone();
   };
 
@@ -2350,6 +2359,13 @@ function NuovoAppuntamentoForm({
         onChange={setPersone}
         hint="Chi è qui riceve l'invito con la notifica e se lo vede in calendario. Vale anche un gruppo di lavoro."
       />
+      <SceltaRicorrenza
+        cadenza={cadenza}
+        setCadenza={setCadenza}
+        quante={quante}
+        setQuante={setQuante}
+        inizio={quando ? new Date(quando) : undefined}
+      />
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Note (facoltative)
@@ -2399,6 +2415,8 @@ function NuovoCompitoForm({
   );
   const [argomento, setArgomento] = useState<Argomento>({});
   const [note, setNote] = useState("");
+  const [cadenza, setCadenza] = useState<Cadenza>("");
+  const [quante, setQuante] = useState(12);
 
   const [errore, setErrore] = useState("");
 
@@ -2419,10 +2437,15 @@ function NuovoCompitoForm({
     const perChi: (Persona | undefined)[] = destinatari.length
       ? destinatari
       : [undefined];
+    // «Si ripete»: si creano davvero le copie, una per data (vedi il
+    // commento in ricorrenza-nuovo.tsx: un compito si spunta e porta le ore,
+    // quindi ogni ripetizione dev'essere una cosa a sé).
+    const quando = dateRicorrenti(new Date(entroData), cadenza, quante);
     perChi.forEach((p) =>
+      quando.forEach((giorno) =>
       addCompito({
         titolo: titolo.trim(),
-        entroData: new Date(entroData).toISOString(),
+        entroData: giorno.toISOString(),
         assegnatoA: p?.id,
         assegnatoNome: p?.nome,
         ...argomento,
@@ -2431,6 +2454,7 @@ function NuovoCompitoForm({
         creatoDaId: chiSei?.id,
         creatoDaNome: chiSei?.nome,
       }),
+      ),
     );
     onDone();
   };
@@ -2489,6 +2513,13 @@ function NuovoCompitoForm({
         value={assegnati}
         onChange={setAssegnati}
         hint="Ognuno riceve il suo compito con la notifica; con un gruppo lo ricevono tutti i membri."
+      />
+      <SceltaRicorrenza
+        cadenza={cadenza}
+        setCadenza={setCadenza}
+        quante={quante}
+        setQuante={setQuante}
+        inizio={entroData ? new Date(entroData) : undefined}
       />
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
