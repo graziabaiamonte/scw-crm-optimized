@@ -453,3 +453,34 @@ export async function generaPreventivoPdf(
 
   return await doc.save();
 }
+
+
+/**
+ * IL NOME DEL FILE che finisce sul computer (02/09/2026, richiesta
+ * dell'utente: «metterei anche il nome dell'azienda»). Con dieci offerte
+ * nella cartella Scaricati, «Offerta n. 12» non dice a chi è.
+ *
+ * Si ripuliscono i caratteri che Windows non ammette nei nomi di file
+ * (\ / : * ? " < > |): senza, il salvataggio fallisce o il nome viene
+ * troncato — e una ragione sociale con la barra dentro capita.
+ */
+export function nomeFileOfferta(
+  numero: number | string | undefined,
+  cliente: string | undefined,
+  coda: string,
+): string {
+  const pulito = (cliente ?? "")
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  const n = numero != null && numero !== "" ? `n. ${numero}` : "";
+  return [
+    ["Offerta", n].filter(Boolean).join(" "),
+    pulito,
+    coda,
+  ]
+    .filter(Boolean)
+    .join(" - ")
+    .concat("");
+}

@@ -15,6 +15,7 @@ import { compilaContratto } from "@/lib/contratto-compila";
 import {
   generaPreventivoPdf,
   type PreventivoPdfDati,
+  nomeFileOfferta,
 } from "@/lib/preventivo-pdf";
 import { chiamanteAttivo } from "@/lib/guardia-api";
 
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
   }
   const fuori = await unico.save();
 
-  const nome = `Offerta n. ${Number(c.numero ?? 0)} — preventivo e contratto.pdf`;
+  const nome = `${nomeFileOfferta(Number(c.numero ?? 0), p.cliente, "preventivo e contratto")}.pdf`;
   return new Response(new Uint8Array(fuori), {
     headers: {
       "Content-Type": "application/pdf",

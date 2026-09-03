@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { nomeFileOfferta } from "@/lib/preventivo-pdf";
 import { useRole } from "@/components/role-context";
 import { useSconti } from "@/lib/sconti-store";
 import { useContatti, addContatto } from "@/lib/contatti-store";
@@ -231,7 +232,9 @@ export function PreventivoBuilder() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Offerta n. ${n ?? ""} - preventivo e contratto.pdf`;
+      // col nome dell'azienda: in una cartella Scaricati piena, «Offerta
+      // n. 12» non dice a chi è
+      a.download = `${nomeFileOfferta(n, prev.cliente, "preventivo e contratto")}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
