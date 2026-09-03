@@ -109,6 +109,25 @@ const TIPO_META: Record<
 // programmare" si vede solo nella sveglia, perché lì non ha ancora una data.
 const COLORE_STEP_CAL = { programmato: "#d97706", fatto: "#059669" };
 
+/**
+ * CHI HA IN CARICO UNA COSA — serve al filtro «Calendario» per persona.
+ *
+ * ⚠️ CHI ASSEGNA NON È CHI FA (01/09/2026, difetto segnalato dall'utente).
+ * Prima il creatore contava come proprietario insieme agli assegnati:
+ * mettendo un compito al gruppo Proprietà nascevano tre compiti — uno per
+ * membro, giusto — ma chi li aveva creati se li ritrovava TUTTI E TRE nel
+ * proprio calendario, anche quelli degli altri due.
+ *
+ * Ora vale l'assegnazione. Il creatore torna proprietario solo quando non
+ * c'è nessun assegnato: è il caso del promemoria che uno si mette da sé, e
+ * lì sparirebbe dal suo stesso calendario.
+ */
+function inCaricoA(assegnati: (string | undefined)[], creatoDaId?: string) {
+  const chi = assegnati.filter((x): x is string => !!x);
+  if (chi.length > 0) return chi;
+  return creatoDaId ? [creatoDaId] : [];
+}
+
 type EventoCal = {
   id: string;
   tipo: TipoCal;
@@ -336,10 +355,7 @@ export default function CalendarioPage() {
         personeIds: e.personaIds,
         personeNomi: e.personaNomi,
         colore: colorDi(e.personaIds?.[0] ?? e.creatoDaId),
-        proprietari: [
-          ...(e.personaIds ?? []),
-          ...(e.creatoDaId ? [e.creatoDaId] : []),
-        ],
+        proprietari: inCaricoA(e.personaIds ?? [], e.creatoDaId),
         fatto: e.fatto,
         href: e.contattoId ? `/vendita/${e.contattoId}` : undefined,
         completa: () => toggleEventoFatto(e.id),
@@ -373,10 +389,10 @@ export default function CalendarioPage() {
         colore: fatto ? COLORE_STEP_CAL.fatto : COLORE_STEP_CAL.programmato,
         personeIds: s.assegnatoA ? [s.assegnatoA] : l.assegnatiA,
         personeNomi: s.assegnatoNome ? [s.assegnatoNome] : l.assegnatiNomi,
-        proprietari: [
-          ...(s.assegnatoA ? [s.assegnatoA] : (l.assegnatiA ?? [])),
-          ...(l.creatoDaId ? [l.creatoDaId] : []),
-        ],
+        proprietari: inCaricoA(
+          s.assegnatoA ? [s.assegnatoA] : (l.assegnatiA ?? []),
+          l.creatoDaId,
+        ),
         fatto,
         completa: () =>
           aggiornaStep(l.id, s.id, {
@@ -423,10 +439,7 @@ export default function CalendarioPage() {
       if (!l.scadenza) return;
       out.push({
         colore: l.gruppoId ? "#475569" : colorDi(l.assegnatiA?.[0]),
-        proprietari: [
-          ...coinvoltiTask,
-          ...(l.creatoDaId ? [l.creatoDaId] : []),
-        ],
+        proprietari: inCaricoA(coinvoltiTask, l.creatoDaId),
         id: "l-" + l.id,
         tipo: "task",
         // Sempre nella banda del giorno, non a un orario: è una scadenza.
@@ -546,10 +559,7 @@ export default function CalendarioPage() {
         dettaglio: c.note,
         creatoDaNome: c.creatoDaNome,
         colore: colorDi(c.assegnatoA),
-        proprietari: [
-          ...(c.assegnatoA ? [c.assegnatoA] : []),
-          ...(c.creatoDaId ? [c.creatoDaId] : []),
-        ],
+        proprietari: inCaricoA([c.assegnatoA], c.creatoDaId),
         rimuovi: puoEliminare(c.creatoDaId)
           ? () => removeCompito(c.id)
           : undefined,

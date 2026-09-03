@@ -17,6 +17,7 @@ import {
   tipoContrattoDi,
   TIPO_CONTRATTO_LABELS,
   ricorrenteMensileDi,
+  sezioniDi,
   eCampagna,
   PIATTAFORME_CAMPAGNA,
   type SezioneServizio,
@@ -322,13 +323,20 @@ function SchedaServizio({
   // lavoro che non dice cosa fare, e nessuno se ne accorge finché non è
   // tardi. Sul catalogo di oggi il blocco non dà fastidio: su 97 prodotti
   // solo 2 erano senza step, e uno era proprio quello appena creato.
-  // Si guardano le sezioni SCRITTE nella scheda, non quelle di fabbrica:
-  // un prodotto nuovo eredita una check-list generica e «tecnicamente»
-  // risulterebbe a posto, ma nessuno ha detto cosa si fa davvero per
-  // venderlo. Il catalogo di oggi è già in regola: su 97 prodotti, 95
-  // hanno le sezioni compilate.
-  const senzaStep =
-    (s.sezioni ?? []).reduce((n, sez) => n + (sez.step?.length ?? 0), 0) === 0;
+  // ⚠️ SI CONTA QUELLO CHE SI VEDE (corretto il 02/09/2026). Prima si
+  // guardavano solo le sezioni scritte nella scheda, mentre l'editor qui
+  // sotto mostra anche gli step dei prodotti vecchi (che stanno in colonne
+  // separate): si leggevano step a schermo e insieme l'avviso «manca almeno
+  // uno step», col salvataggio spento e nessun modo di capire perché.
+  // Gli step inventati di fabbrica non ci sono più, quindi contare quello
+  // che l'editor mostra è sia onesto sia comprensibile.
+  const sezioniViste = sezioniDi(s);
+  const senzaStep = sezioniViste.reduce((n, x) => n + x.step.length, 0) === 0;
+  const avvisoStep = senzaStep
+    ? sezioniViste.length === 0
+      ? "Manca il lavoro da fare: aggiungi una sezione qui sotto e dentro almeno uno step. Senza, il progetto nasce vuoto e nella Sveglia non si capisce cosa fare."
+      : `La sezione «${sezioniViste[0].nome}» è ancora vuota: scrivi uno step e premi «Aggiungi». Scrivere e basta non lo registra.`
+    : "";
   const salva = () => {
     if (!daSalvare || senzaStep) return;
     // chi entra in "Assegnato a" viene avvisato solo a salvataggio fatto
@@ -712,7 +720,7 @@ function SchedaServizio({
           )}
         >
           {senzaStep
-            ? "Manca almeno uno step: qui sotto, nelle sezioni di lavoro. Senza, il progetto nasce vuoto e nella Sveglia non si capisce cosa fare."
+            ? avvisoStep
             : daSalvare
               ? "Ci sono modifiche da salvare."
               : "Nessuna modifica in sospeso."}
