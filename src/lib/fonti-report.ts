@@ -46,6 +46,12 @@ import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
 import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
 import { useEventi, type Evento } from "@/lib/eventi-store";
 import { useCompiti, type Compito } from "@/lib/compiti-store";
+import {
+  useModifiche,
+  COSA_MODIFICATA_LABELS,
+  TIPO_MODIFICATO_LABELS,
+  type Modifica,
+} from "@/lib/modifiche-store";
 import { useServizi, eCampagna, type Servizio } from "@/lib/servizi-store";
 import {
   useImpostazioni,
@@ -120,6 +126,7 @@ export type DatiFonti = {
   tickets: Ticket[];
   eventi: Evento[];
   compiti: Compito[];
+  modifiche: Modifica[];
   servizi: Servizio[];
   impostazioni: Impostazioni;
 };
@@ -138,12 +145,32 @@ export function useDatiFonti(): DatiFonti {
     tickets: useTickets(),
     eventi: useEventi(),
     compiti: useCompiti(),
+    modifiche: useModifiche(),
     servizi: useServizi(),
     impostazioni: useImpostazioni(),
   };
 }
 
 // ── ATTREZZI ────────────────────────────────────────────────────────────
+
+/**
+ * IL DIARIO DI UNA COSA, RIASSUNTO PER I REPORT (02/09/2026). Serve a far
+ * uscire le note e gli spostamenti anche negli elenchi che si guardano di
+ * solito — step fatti, progetti — senza doverli incrociare a mano.
+ */
+function diarioDi(modifiche: Modifica[], riferimentoId: string) {
+  const righe = modifiche.filter((m) => m.riferimentoId === riferimentoId);
+  return {
+    quante: righe.length,
+    // i motivi in fila, dal più vecchio: si legge come un racconto
+    motivi: righe
+      .slice()
+      .reverse()
+      .map((m) => m.motivo)
+      .filter(Boolean)
+      .join(" · "),
+  };
+}
 const mese = (iso?: string) => (iso ? iso.slice(0, 7) : "");
 const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
 
@@ -349,6 +376,9 @@ export const FONTI: FonteReport[] = [
       { id: "oreBudget", nome: "Ore previste", tipo: "numero" },
       { id: "assegnati", nome: "Assegnato a", tipo: "testo" },
       { id: "scadenza", nome: "Consegna", tipo: "data" },
+      // 02/09/2026: quante volte la consegna è stata spostata, e perché
+      { id: "modifiche", nome: "Volte modificato", tipo: "numero" },
+      { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
     ],
     righe: (d) =>
       d.lavori
@@ -370,6 +400,8 @@ export const FONTI: FonteReport[] = [
             oreBudget: l.oreBudget ?? null,
             assegnati: (l.assegnatiNomi ?? []).join(", "),
             scadenza: l.scadenza ?? "",
+            modifiche: diarioDi(d.modifiche, l.id).quante,
+            motiviModifiche: diarioDi(d.modifiche, l.id).motivi,
           };
         }),
   },
@@ -392,6 +424,9 @@ export const FONTI: FonteReport[] = [
       { id: "quando", nome: "Fatto il", tipo: "data" },
       // 27/08/2026: il perché degli step nati duplicando (doppio lavoro)
       { id: "motivo", nome: "Motivo", tipo: "testo" },
+      // 02/09/2026: quante volte è stato toccato e perché
+      { id: "modifiche", nome: "Volte modificato", tipo: "numero" },
+      { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
     ],
     righe: (d) =>
       stepFatti(d).map(({ lavoro: l, step: s }) => ({
@@ -404,6 +439,46 @@ export const FONTI: FonteReport[] = [
         mese: mese(s.fattoAt ?? s.quando),
         quando: s.fattoAt ?? s.quando ?? "",
         motivo: s.motivo ?? "",
+        modifiche: diarioDi(d.modifiche, s.id).quante,
+        motiviModifiche: diarioDi(d.modifiche, s.id).motivi,
+      })),
+  },
+
+  {
+    // IL DIARIO DELLE MODIFICHE (02/09/2026, richiesta dell'utente): «così
+    // abbiamo sempre la situazione sotto controllo, soprattutto del motivo
+    // per cui alcune situazioni sono state modificate o spostate nel tempo
+    // diverse volte».
+    id: "modifiche",
+    nome: "Modifiche e spostamenti (con i motivi)",
+    unita: "modifiche",
+    descrizione:
+      "Una riga per ogni volta che qualcosa di calendarizzato è stato cambiato: cosa, da cosa a cosa, chi e perché. Serve a vedere quali lavori ballano e per quale ragione.",
+    campi: [
+      { id: "cosa", nome: "Cosa è cambiato", tipo: "testo" },
+      { id: "tipo", nome: "Su cosa", tipo: "testo" },
+      { id: "titolo", nome: "Elemento", tipo: "testo" },
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
+      { id: "da", nome: "Prima", tipo: "testo" },
+      { id: "a", nome: "Dopo", tipo: "testo" },
+      { id: "motivo", nome: "Motivo", tipo: "testo" },
+      { id: "chi", nome: "Di chi", tipo: "testo" },
+      { id: "quando", nome: "Quando", tipo: "data" },
+      { id: "mese", nome: "Mese", tipo: "mese" },
+    ],
+    righe: (d) =>
+      d.modifiche.map((m) => ({
+        id: m.id,
+        cosa: COSA_MODIFICATA_LABELS[m.cosa] ?? m.cosa,
+        tipo: TIPO_MODIFICATO_LABELS[m.tipo] ?? m.tipo,
+        titolo: m.titolo ?? "",
+        cliente: m.cliente ?? "",
+        da: m.da ?? "",
+        a: m.a ?? "",
+        motivo: m.motivo ?? "",
+        chi: m.chiNome ?? "",
+        quando: m.createdAt,
+        mese: mese(m.createdAt),
       })),
   },
 

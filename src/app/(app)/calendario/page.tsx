@@ -21,6 +21,14 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  registraModifica,
+  scriviMotivo,
+  useModifiche,
+  COSA_MODIFICATA_LABELS,
+  type TipoModificato,
+  type CosaModificata,
+} from "@/lib/modifiche-store";
+import {
   SceltaRicorrenza,
   dateRicorrenti,
   type Cadenza,
@@ -158,6 +166,10 @@ type EventoCal = {
   statoTask?: { stato: StatoLavoro; set: (s: StatoLavoro) => void };
   rimuovi?: () => void;
   lavoro?: Lavoro; // task originale (per la modifica)
+  /** Segna nel diario una modifica fatta dalla scheda (data, descrizione…). */
+  segnaModifica?: (cosa: CosaModificata, da: string, a: string) => void;
+  /** L'id della cosa vera: serve a rileggerne il diario nella scheda. */
+  riferimentoId?: string;
   modificabile?: boolean; // in base al ruolo di chi guarda
   creatoDaNome?: string; // chi ha creato l'elemento
   colore?: string; // colore dell'utente assegnatario (blocchi stile vtenext)
@@ -282,6 +294,72 @@ export default function CalendarioPage() {
 
   // Evento aperto nella scheda (popup stile Outlook).
   const [schedaId, setSchedaId] = useState<string | null>(null);
+  // L'ULTIMO SPOSTAMENTO, per chiedere il perché (02/09/2026). La cosa si
+  // muove SUBITO: la spiegazione arriva dopo ed è facoltativa, altrimenti
+  // un gesto che si fa venti volte al giorno diventa un modulo da compilare.
+  const [ultimaModifica, setUltimaModifica] = useState<{
+    id: string;
+    titolo: string;
+    cosa: CosaModificata;
+    da?: string;
+    a?: string;
+  } | null>(null);
+
+  const giornoTxt = (d: Date) =>
+    d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+
+  /** Segna la modifica nel diario e chiede il perché (facoltativo). */
+  const segnaModifica = (
+    tipo: TipoModificato,
+    dati: {
+      riferimentoId: string;
+      lavoroId?: string;
+      titolo: string;
+      cliente?: string;
+      cosa: CosaModificata;
+      da?: string;
+      a?: string;
+    },
+  ) => {
+    const id = registraModifica({
+      tipo,
+      riferimentoId: dati.riferimentoId,
+      lavoroId: dati.lavoroId,
+      titolo: dati.titolo,
+      cliente: dati.cliente,
+      cosa: dati.cosa,
+      da: dati.da,
+      a: dati.a,
+      chiId: chiSei?.id,
+      chiNome: chiSei?.nome,
+    });
+    setUltimaModifica({
+      id,
+      titolo: dati.titolo,
+      cosa: dati.cosa,
+      da: dati.da,
+      a: dati.a,
+    });
+  };
+
+  /** Scorciatoia per il caso più frequente: la data. */
+  const segnaSpostamento = (
+    tipo: TipoModificato,
+    dati: {
+      riferimentoId: string;
+      lavoroId?: string;
+      titolo: string;
+      cliente?: string;
+      da: Date;
+      a: Date;
+    },
+  ) =>
+    segnaModifica(tipo, {
+      ...dati,
+      cosa: "data",
+      da: giornoTxt(dati.da),
+      a: giornoTxt(dati.a),
+    });
   // DUPLICA DI UNO STEP (27/08/2026): il tasto destro su un blocco-step
   // apre la finestrella per copiarlo su un altro giorno/orario col motivo.
   const [duplicaEv, setDuplicaEv] = useState<EventoCal | null>(null);
@@ -351,6 +429,7 @@ export default function CalendarioPage() {
     eventi.forEach((e) => {
       out.push({
         id: "e-" + e.id,
+        riferimentoId: e.id,
         tipo: "personale",
         data: new Date(e.quando),
         titolo: e.titolo,
@@ -372,7 +451,15 @@ export default function CalendarioPage() {
         creatoDaNome: e.creatoDaNome,
         // Si trascina in un altro giorno o a un altro orario.
         sposta: (nuova) => {
+          const prima = new Date(e.quando);
           updateEvento(e.id, { quando: nuova.toISOString() });
+          segnaSpostamento("evento", {
+            riferimentoId: e.id,
+            titolo: e.titolo,
+            cliente: e.contattoNome,
+            da: prima,
+            a: nuova,
+          });
           return null;
         },
         rimuovi: puoEliminare(e.creatoDaId)
@@ -389,6 +476,7 @@ export default function CalendarioPage() {
       const fatto = s.fatto;
       out.push({
         id: `s-${l.id}-${s.id}`,
+        riferimentoId: s.id,
         tipo: "step",
         data: new Date(s.quando!),
         durataMin: durataStep(s),
@@ -416,11 +504,20 @@ export default function CalendarioPage() {
         sposta: (nuova) => {
           const messaggio = fuoriScadenza(l, nuova);
           if (messaggio) return messaggio;
+          const prima = s.quando ? new Date(s.quando) : nuova;
           aggiornaStep(l.id, s.id, {
             quando: nuova.toISOString(),
             // chi lo mette in agenda se lo prende, se non era già di qualcuno
             assegnatoA: s.assegnatoA ?? chiSei?.id,
             assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+          });
+          segnaSpostamento("step", {
+            riferimentoId: s.id,
+            lavoroId: l.id,
+            titolo: s.testo,
+            cliente: l.cliente,
+            da: prima,
+            a: nuova,
           });
           return null;
         },
@@ -450,6 +547,7 @@ export default function CalendarioPage() {
         colore: l.gruppoId ? "#475569" : colorDi(l.assegnatiA?.[0]),
         proprietari: inCaricoA(coinvoltiTask, l.creatoDaId),
         id: "l-" + l.id,
+        riferimentoId: l.id,
         tipo: "task",
         // Sempre nella banda del giorno, non a un orario: è una scadenza.
         data: inizioGiorno(new Date(l.scadenza)),
@@ -501,12 +599,31 @@ export default function CalendarioPage() {
                 );
                 if (fuori.length > 0)
                   return `Ci sono ${fuori.length} step programmati dopo il ${fine.toLocaleDateString("it-IT")}: spostali prima di anticipare la consegna.`;
+                const prima = new Date(l.scadenza as string);
                 updateLavoro(l.id, { scadenza: nuova.toISOString() });
+                segnaSpostamento("consegna", {
+                  riferimentoId: l.id,
+                  lavoroId: l.id,
+                  titolo: l.titolo,
+                  cliente: l.cliente,
+                  da: prima,
+                  a: nuova,
+                });
                 return null;
               }
             : undefined,
         rimuovi: role === "admin" ? () => removeLavoro(l.id) : undefined,
         lavoro: l,
+        segnaModifica: (cosa, da, a) =>
+          segnaModifica("consegna", {
+            riferimentoId: l.id,
+            lavoroId: l.id,
+            titolo: l.titolo,
+            cliente: l.cliente,
+            cosa,
+            da,
+            a,
+          }),
         modificabile: spostaConsegne && puoModificareTask(l),
         creatoDaNome: l.creatoDaNome,
       });
@@ -545,6 +662,16 @@ export default function CalendarioPage() {
     compiti.forEach((c) => {
       out.push({
         id: "cp-" + c.id,
+        riferimentoId: c.id,
+        segnaModifica: (cosa, da, a) =>
+          segnaModifica("compito", {
+            riferimentoId: c.id,
+            titolo: c.titolo,
+            cliente: c.cliente,
+            cosa,
+            da,
+            a,
+          }),
         tipo: "compito",
         data: inizioGiorno(new Date(c.entroData)),
         titolo: `${!c.fatto && !avvioCompleto(c) ? "🚦 " : ""}${c.titolo}`,
@@ -560,8 +687,16 @@ export default function CalendarioPage() {
         // Si trascina da un giorno all'altro: la data DEL calendario è la
         // data entro cui va fatto, non c'è nessun altro limite.
         sposta: (nuova) => {
+          const prima = new Date(c.entroData);
           updateCompito(c.id, {
             entroData: inizioGiorno(nuova).toISOString(),
+          });
+          segnaSpostamento("compito", {
+            riferimentoId: c.id,
+            titolo: c.titolo,
+            cliente: c.cliente,
+            da: prima,
+            a: nuova,
           });
           return null;
         },
@@ -964,6 +1099,16 @@ export default function CalendarioPage() {
           <SchedaEvento e={ev} onClose={() => setSchedaId(null)} />
         ) : null;
       })()}
+
+      {/* PERCHÉ L'HAI SPOSTATO? Compare dopo, in basso, e non blocca
+          niente: lo spostamento è già avvenuto. Scrivere è facoltativo —
+          ma quando qualcuno scrive, resta. */}
+      {ultimaModifica && (
+        <PerchéModificato
+          dati={ultimaModifica}
+          onChiudi={() => setUltimaModifica(null)}
+        />
+      )}
 
       {/* La finestrella del DUPLICA (tasto destro su uno step) */}
       {duplicaEv?.step && (
@@ -1999,14 +2144,30 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
           {/* Compito: doppie check-list bloccanti, rischedulazione, ore */}
           {e.compito && <PannelloCompito c={e.compito} />}
 
+          {/* CAMBIARE TESTO SENZA SPOSTARE LA DATA (02/09/2026, richiesta
+              dell'utente): il titolo e la nota di un compito si correggono
+              qui, e la correzione finisce nel diario come tutto il resto. */}
+          {e.compito && e.segnaModifica && (
+            <CorreggiCompito c={e.compito} onModifica={e.segnaModifica} />
+          )}
+
           {/* Modifica della task direttamente dal calendario (permessi già
               verificati a monte: il pulsante compare solo se consentito) */}
           {modifica && e.lavoro && (
             <ModificaTaskForm
               lavoro={e.lavoro}
               onDone={() => setModifica(false)}
+              onModifica={(cosa, da, a) =>
+                e.segnaModifica?.(cosa, da, a)
+              }
             />
           )}
+
+          {/* IL DIARIO: tutte le modifiche fatte a questa cosa nel tempo,
+              col motivo quando è stato scritto. È il punto della richiesta:
+              «un domani, rivedendo gli step, poter vedere tutte le note e le
+              modifiche fatte nel tempo». */}
+          {e.riferimentoId && <DiarioModifiche riferimentoId={e.riferimentoId} />}
 
           {/* Nota rapida sulla task: se sei bloccato (o devi segnalare
               qualcosa) lo comunichi a una persona senza uscire dal calendario */}
@@ -2112,9 +2273,12 @@ function NotaRapidaTask({
 function ModificaTaskForm({
   lavoro,
   onDone,
+  onModifica,
 }: {
   lavoro: Lavoro;
   onDone: () => void;
+  /** Segna nel diario cosa è cambiato (il perché lo chiede il riquadro). */
+  onModifica: (cosa: CosaModificata, da: string, a: string) => void;
 }) {
   const team = useTeam();
   const [titolo, setTitolo] = useState(lavoro.titolo);
@@ -2136,6 +2300,21 @@ function ModificaTaskForm({
   const salva = () => {
     if (!titolo.trim()) return;
     const scelti = team.filter((p) => persone.includes(p.id));
+    // NEL DIARIO, PRIMA DI SCRIVERE (02/09/2026): si confronta con com'era,
+    // così resta la storia e non solo l'ultimo stato. Una riga per genere di
+    // modifica: la data e la descrizione si leggono separate.
+    const breve = (v?: string) =>
+      v ? new Date(v).toLocaleDateString("it-IT") : "—";
+    if ((scadenza || undefined) !== (lavoro.scadenza || undefined))
+      onModifica("data", breve(lavoro.scadenza), breve(scadenza || undefined));
+    if (titolo.trim() !== lavoro.titolo)
+      onModifica("descrizione", lavoro.titolo, titolo.trim());
+    if ((note.trim() || undefined) !== (lavoro.note || undefined))
+      onModifica(
+        "descrizione",
+        lavoro.note || "(nessuna nota)",
+        note.trim() || "(nessuna nota)",
+      );
     updateLavoro(lavoro.id, {
       titolo: titolo.trim(),
       scadenza: scadenza || undefined,
@@ -3027,5 +3206,220 @@ function PannelloCompito({ c }: { c: Compito }) {
         </div>
       )}
     </div>
+  );
+}
+
+
+/**
+ * IL RIQUADRO «PERCHÉ L'HAI CAMBIATO» (02/09/2026, richiesta dell'utente).
+ * Sta in basso e non blocca niente: la modifica è già fatta e già segnata
+ * nel diario. Questa è solo la spiegazione, ed è facoltativa — se non si
+ * scrive resta comunque la riga «data: 12/09 → 19/09, di Simone», che è già
+ * un'informazione.
+ */
+function PerchéModificato({
+  dati,
+  onChiudi,
+}: {
+  dati: {
+    id: string;
+    titolo: string;
+    cosa: CosaModificata;
+    da?: string;
+    a?: string;
+  };
+  onChiudi: () => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const [salvato, setSalvato] = useState(false);
+
+  // se non si scrive nulla sparisce da sé: non deve diventare un ostacolo
+  useEffect(() => {
+    const t = window.setTimeout(onChiudi, salvato ? 1500 : 20000);
+    return () => window.clearTimeout(t);
+  }, [onChiudi, salvato]);
+
+  return (
+    <div className="fixed bottom-4 left-1/2 z-50 w-[min(30rem,92vw)] -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xl">
+      {salvato ? (
+        <p className="text-sm font-medium text-emerald-700">
+          ✓ Motivo registrato nel diario.
+        </p>
+      ) : (
+        <>
+          <p className="text-xs text-slate-500">
+            <span className="font-medium text-slate-700">{dati.titolo}</span> ·{" "}
+            {COSA_MODIFICATA_LABELS[dati.cosa].toLowerCase()}
+            {dati.da && dati.a ? `: ${dati.da} → ${dati.a}` : " cambiata"}.
+            Perché? <span className="text-slate-400">(facoltativo)</span>
+          </p>
+          <form
+            className="mt-1.5 flex gap-2"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              if (!motivo.trim()) {
+                onChiudi();
+                return;
+              }
+              scriviMotivo(dati.id, motivo);
+              setSalvato(true);
+            }}
+          >
+            <input
+              value={motivo}
+              onChange={(ev) => setMotivo(ev.target.value)}
+              autoFocus
+              placeholder="Es. il cliente ha chiesto di rimandare"
+              className="input flex-1 text-sm"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              Salva
+            </button>
+            <button
+              type="button"
+              onClick={onChiudi}
+              className="rounded-lg px-2 py-2 text-sm text-slate-400 hover:text-slate-700"
+            >
+              Chiudi
+            </button>
+          </form>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+/**
+ * IL DIARIO DI UNA COSA: cosa è cambiato, quando, per mano di chi e —
+ * quando qualcuno l'ha scritto — perché. Compare solo se c'è qualcosa da
+ * mostrare: su una cosa mai toccata sarebbe una scatola vuota.
+ */
+function DiarioModifiche({ riferimentoId }: { riferimentoId: string }) {
+  const righe = useModifiche(riferimentoId);
+  if (righe.length === 0) return null;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5">
+      <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        Modifiche nel tempo ({righe.length})
+      </p>
+      <ul className="space-y-1">
+        {righe.map((m) => (
+          <li key={m.id} className="text-[11px] leading-snug text-slate-600">
+            <span className="font-medium text-slate-700">
+              {COSA_MODIFICATA_LABELS[m.cosa]}
+            </span>
+            {m.da && m.a ? `: ${m.da} → ${m.a}` : ""}
+            <span className="text-slate-400">
+              {" · "}
+              {new Date(m.createdAt).toLocaleDateString("it-IT")}
+              {m.chiNome ? ` · ${m.chiNome}` : ""}
+            </span>
+            {m.motivo && (
+              <span className="block italic text-slate-500">
+                «{m.motivo}»
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+
+/**
+ * CORREGGERE UN COMPITO SENZA SPOSTARLO. Capita di dover precisare cosa va
+ * fatto, o di aggiungere una nota, senza toccare la data: prima si poteva
+ * solo spuntarlo o rimandarlo. Ogni correzione finisce nel diario.
+ */
+function CorreggiCompito({
+  c,
+  onModifica,
+}: {
+  c: Compito;
+  onModifica: (cosa: CosaModificata, da: string, a: string) => void;
+}) {
+  const [apri, setApri] = useState(false);
+  const [titolo, setTitolo] = useState(c.titolo);
+  const [note, setNote] = useState(c.note ?? "");
+  const cambiato = titolo.trim() !== c.titolo || note.trim() !== (c.note ?? "");
+
+  if (!apri)
+    return (
+      <button
+        type="button"
+        onClick={() => setApri(true)}
+        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+      >
+        ✏️ Correggi testo o nota
+      </button>
+    );
+
+  return (
+    <form
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        if (!titolo.trim() || !cambiato) {
+          setApri(false);
+          return;
+        }
+        if (titolo.trim() !== c.titolo)
+          onModifica("descrizione", c.titolo, titolo.trim());
+        if (note.trim() !== (c.note ?? ""))
+          onModifica(
+            "descrizione",
+            c.note || "(nessuna nota)",
+            note.trim() || "(nessuna nota)",
+          );
+        updateCompito(c.id, {
+          titolo: titolo.trim(),
+          note: note.trim() || undefined,
+        });
+        setApri(false);
+      }}
+      className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5"
+    >
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Cosa va fatto
+        </span>
+        <input
+          value={titolo}
+          onChange={(ev) => setTitolo(ev.target.value)}
+          className="input text-sm"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Nota
+        </span>
+        <textarea
+          value={note}
+          onChange={(ev) => setNote(ev.target.value)}
+          rows={2}
+          className="input resize-none text-sm"
+        />
+      </label>
+      <div className="flex items-center gap-2">
+        <button
+          type="submit"
+          disabled={!cambiato}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+        >
+          Salva
+        </button>
+        <button
+          type="button"
+          onClick={() => setApri(false)}
+          className="text-xs text-slate-400 hover:text-slate-700"
+        >
+          Annulla
+        </button>
+      </div>
+    </form>
   );
 }

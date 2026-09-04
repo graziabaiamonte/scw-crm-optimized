@@ -1021,6 +1021,25 @@ const TABELLE: Tabella[] = [
 
   // ── COMPITI (con le check-list doppie) ────────────────────────────────
   {
+    chiave: "crm-modifiche",
+    tabella: "modifiche",
+    colonne: [
+      ...BASE,
+      ["tipo", "tipo"],
+      ["riferimentoId", "riferimento_id"],
+      ["lavoroId", "lavoro_id"],
+      ["titolo", "titolo"],
+      ["cliente", "cliente"],
+      ["cosa", "cosa"],
+      ["da", "da"],
+      ["a", "a"],
+      ["motivo", "motivo"],
+      ["chiId", "chi_id"],
+      ["chiNome", "chi_nome"],
+      ["createdAt", "creato_at"],
+    ],
+  },
+  {
     chiave: "crm-compiti",
     tabella: "compiti",
     prima: (c) => ({
