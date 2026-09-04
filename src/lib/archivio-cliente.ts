@@ -46,6 +46,7 @@ export async function archiviaClienteAccettato(
         cliente: p.cliente,
         preventivo: {
           numero: numeroTxt,
+          numeroVecchio: p.numeroVecchio || undefined,
           cliente: p.cliente,
           dataTxt: new Date(p.data).toLocaleDateString("it-IT"),
           scadenzaTxt: p.scadenza

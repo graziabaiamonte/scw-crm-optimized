@@ -27,6 +27,9 @@ export type RiepilogoPdf = {
 };
 export type PreventivoPdfDati = {
   numero?: string; // es. "PREV-0003"
+  /** La vecchia numerazione, per i preventivi caricati dallo storico: il
+   *  cliente li conosce con quella, quindi si stampa accanto alla nuova. */
+  numeroVecchio?: string;
   cliente?: string;
   dataTxt: string;
   /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
@@ -102,6 +105,8 @@ function spezza(
 // totali NO. È il "cosa faremo", non il "quanto costa".
 export type PreventivoVociDati = {
   numero?: string;
+  /** anche qui: il cliente riconosce il preventivo dal numero di prima */
+  numeroVecchio?: string;
   cliente?: string;
   dataTxt: string;
   /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
@@ -151,6 +156,8 @@ export async function generaPreventivoVociPdf(
   let yMeta = y - 8;
   const meta: [string, string][] = [];
   if (d.numero) meta.push(["Offerta:", d.numero]);
+  if (d.numeroVecchio)
+    meta.push(["Vostro riferimento:", d.numeroVecchio]);
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
   if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
@@ -265,6 +272,8 @@ export async function generaPreventivoPdf(
   let yMeta = y - 8;
   const meta: [string, string][] = [];
   if (d.numero) meta.push(["Offerta:", d.numero]);
+  if (d.numeroVecchio)
+    meta.push(["Vostro riferimento:", d.numeroVecchio]);
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
   if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);

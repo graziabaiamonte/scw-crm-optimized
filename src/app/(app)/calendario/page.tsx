@@ -282,7 +282,20 @@ export default function CalendarioPage() {
   ]);
   const [filtroCliente, setFiltroCliente] = useState("");
   // Pannello "Assegnato a" (stile vtenext): a me / tutti / agli altri / persone.
-  const [selMode, setSelMode] = useState<"tutti" | "me" | "altri" | "custom">("tutti");
+  // SI APRE SUL PROPRIO CALENDARIO (02/09/2026, richiesta dell'utente):
+  // entrando col proprio utente si vuole vedere la propria giornata, non
+  // quella di tutti. «Tutti» resta a un click. Se non si sa chi sei — il
+  // selettore finto, o il primo avvio — si parte da «Tutti», altrimenti la
+  // pagina sarebbe vuota e sembrerebbe rotta.
+  const [selMode, setSelMode] = useState<"tutti" | "me" | "altri" | "custom">(
+    "tutti",
+  );
+  const sceltaIniziale = useRef(false);
+  useEffect(() => {
+    if (sceltaIniziale.current || !chiSei) return;
+    sceltaIniziale.current = true; // una volta sola: poi comanda chi guarda
+    setSelMode("me");
+  }, [chiSei]);
   const [selIds, setSelIds] = useState<string[]>([]);
   // Le cose che HO assegnato ad altri spariscono dal mio CRM;
   // questo filtro (spento di default) le fa rivedere per controllarle.

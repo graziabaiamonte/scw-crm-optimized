@@ -567,6 +567,7 @@ const TABELLE: Tabella[] = [
       ["cliente", "cliente"],
       ["contattoId", "azienda_id"],
       ["destinazione", "destinazione"],
+      ["numeroVecchio", "numero_vecchio"],
       ["stato", "stato", "da_finire"],
       ["scontoPct", "sconto_pct", 0],
       ["scontoId", "sconto_id"],

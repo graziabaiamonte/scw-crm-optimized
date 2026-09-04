@@ -206,6 +206,7 @@ export function PreventivoBuilder() {
           },
           preventivo: {
             numero: n ? `PREV-${String(n).padStart(4, "0")}` : undefined,
+            numeroVecchio: inArchivio.numeroVecchio || undefined,
             cliente: prev.cliente || undefined,
             dataTxt: new Date(inArchivio.data).toLocaleDateString("it-IT"),
             // regola di casa: ogni offerta vale 15 giorni dall'emissione
@@ -392,6 +393,32 @@ export function PreventivoBuilder() {
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
+          {/* IL NUMERO DI PRIMA (02/09/2026): caricando i preventivi vecchi,
+              quelli avevano già una numerazione e il cliente li conosce con
+              QUELLA. Il numero nuovo lo fa il CRM da sé: questo si affianca,
+              non lo sostituisce, e finisce nel PDF come «Vostro
+              riferimento». Testo libero: le vecchie numerazioni erano di
+              ogni forma («2019/42», «A-17»). */}
+          {inArchivio && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Numero del vecchio preventivo
+                <span className="ml-1 font-normal text-slate-400">
+                  · solo per quelli caricati dallo storico
+                </span>
+              </span>
+              <input
+                value={inArchivio.numeroVecchio ?? ""}
+                onChange={(e) =>
+                  updateInviato(inArchivio.id, {
+                    numeroVecchio: e.target.value.trim() || undefined,
+                  })
+                }
+                placeholder="Es. 2019/42"
+                className="input"
+              />
+            </label>
+          )}
           {/* Scadenza lavori: se accettato, i compiti andranno eseguiti ENTRO
               questa data (obbligatoria per generare i compiti operativi). */}
           <label className="block">

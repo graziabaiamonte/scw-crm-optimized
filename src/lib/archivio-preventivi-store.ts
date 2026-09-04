@@ -58,6 +58,12 @@ export type PreventivoInviato = {
   scontoPct: number; // sconto FINALE su tutto (le righe hanno il loro)
   scontoId?: string; // quale sconto dell'anagrafica era stato scelto
   scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
+  /** IL NUMERO DI PRIMA (02/09/2026, richiesta dell'utente): caricando i
+   *  preventivi vecchi, quelli avevano già una loro numerazione, e il
+   *  cliente li conosce con QUELLA. Il numero nuovo continua a farlo il
+   *  CRM da sé: questo si affianca, non lo sostituisce. È testo libero
+   *  perché le vecchie numerazioni erano di ogni forma («2019/42», «A-17»). */
+  numeroVecchio?: string;
   /** Durata del contratto in MESI concordata col cliente: va nella zona
    *  verde del contratto compilato. */
   durataMesi?: number;
