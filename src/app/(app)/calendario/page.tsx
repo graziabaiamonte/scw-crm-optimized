@@ -259,6 +259,19 @@ export default function CalendarioPage() {
     return p ? colorePersona(p) : undefined;
   };
 
+  /**
+   * IL COLORE DI UN IMPEGNO CON PIÙ PERSONE (02/09/2026, difetto segnalato).
+   * Un appuntamento messo al gruppo Proprietà veniva dipinto col colore del
+   * PRIMO invitato: chi lo guardava vedeva il colore di un collega e pensava
+   * «questo non è mio», anche essendo fra gli invitati.
+   * Ora, se ci sei dentro, vince il TUO colore: il calendario di uno deve
+   * dirgli prima di tutto cosa riguarda lui.
+   */
+  const coloreCondiviso = (persone?: string[], ripiego?: string) => {
+    if (chiSei && persone?.includes(chiSei.id)) return colorDi(chiSei.id);
+    return colorDi(persone?.[0] ?? ripiego);
+  };
+
   const [vista, setVista] = useState<Vista>("settimana");
   const [ancora, setAncora] = useState<Date>(inizioGiorno(new Date()));
   const [tipiAttivi, setTipiAttivi] = useState<TipoCal[]>([
@@ -442,7 +455,7 @@ export default function CalendarioPage() {
         cliente: e.contattoNome,
         personeIds: e.personaIds,
         personeNomi: e.personaNomi,
-        colore: colorDi(e.personaIds?.[0] ?? e.creatoDaId),
+        colore: coloreCondiviso(e.personaIds, e.creatoDaId),
         proprietari: inCaricoA(e.personaIds ?? [], e.creatoDaId),
         fatto: e.fatto,
         href: e.contattoId ? `/vendita/${e.contattoId}` : undefined,
@@ -544,7 +557,9 @@ export default function CalendarioPage() {
       // era una data inventata dal programma.
       if (!l.scadenza) return;
       out.push({
-        colore: l.gruppoId ? "#475569" : colorDi(l.assegnatiA?.[0]),
+        colore: l.gruppoId
+          ? "#475569"
+          : coloreCondiviso(l.assegnatiA),
         proprietari: inCaricoA(coinvoltiTask, l.creatoDaId),
         id: "l-" + l.id,
         riferimentoId: l.id,
