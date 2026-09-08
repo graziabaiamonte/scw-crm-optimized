@@ -25,6 +25,7 @@
 // e il CRM va come prima. La strada del ritorno è sempre aperta.
 import { useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase/client";
+import type { PostgrestError } from "@supabase/supabase-js";
 import { onSalvaLocale, leggiLocale, salvaLocale } from "@/lib/storage-sicuro";
 import { getProfiloVero } from "@/lib/accesso-store";
 import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
@@ -1344,6 +1345,37 @@ function firmaDi(t: Tabella, locale: Record_): string {
   return JSON.stringify(pezzi);
 }
 
+/**
+ * DUE BROWSER CHE SCRIVONO NELLO STESSO ISTANTE (08/09/2026, successo dal
+ * vivo su `evento_partecipanti`).
+ *
+ * Il database si è fermato con «deadlock detected»: quattro spinte
+ * contemporanee — Simone, Kristal, Diletta… — stavano riscrivendo le
+ * stesse righe, ognuna in un ordine suo, e ognuna aspettava quella
+ * davanti. Non è un dato sbagliato: è traffico. Postgres ne butta giù
+ * una a caso per sbloccare il giro, e quella arrivava a schermo come
+ * fascia rossa.
+ *
+ * Due mosse insieme: qui si RIPROVA subito (uno stallo è un attimo, e al
+ * secondo tentativo la strada è libera), e più sotto le righe si mandano
+ * SEMPRE nello stesso ordine, così due browser non si incrociano più.
+ */
+async function conPazienza<T extends { error: PostgrestError | null }>(
+  esegui: () => PromiseLike<T>,
+): Promise<T> {
+  const attese = [150, 400, 900];
+  let esito = await esegui();
+  for (const attesa of attese) {
+    const e = esito.error;
+    if (!e) return esito;
+    const stallo = e.code === "40P01" || /deadlock/i.test(e.message ?? "");
+    if (!stallo) return esito;
+    await new Promise((r) => setTimeout(r, attesa));
+    esito = await esegui();
+  }
+  return esito;
+}
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -1384,27 +1416,32 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   };
 
   if (cambiati.length > 0) {
-    const basi = cambiati.map((l) => (t.prima ? t.prima(l) : l));
+    // SEMPRE NELLO STESSO ORDINE (08/09/2026): l'elenco locale ha l'ordine
+    // in cui ognuno ha salvato le sue cose, quindi due browser mandavano
+    // le stesse righe in ordine diverso e si bloccavano a vicenda.
+    // Ordinare per id costa niente e toglie il problema alla radice.
+    const basi = cambiati
+      .map((l) => (t.prima ? t.prima(l) : l))
+      .sort((x, y) => String(x.id).localeCompare(String(y.id)));
     const padri = basi.map((l) => versoTabella(t.colonne, l));
     // negli errori si tiene anche il DETTAGLIO (es. quale chiave era
     // duplicata): senza, la spia diceva solo il titolo e si indagava al buio
     const conDettaglio = (e: { message: string; details?: string | null }) =>
       e.details ? `${e.message} — ${e.details}` : e.message;
-    const { error } = await supabase
-      .from(t.tabella)
-      .upsert(padri, { onConflict: t.pkColonna ?? "id" });
+    const { error } = await conPazienza(() =>
+      supabase.from(t.tabella).upsert(padri, { onConflict: t.pkColonna ?? "id" }),
+    );
     if (error) return fallito(`${t.tabella}: ${conDettaglio(error)}`);
     operazioni += padri.length;
 
-    const idCambiati = basi.map((l) => String(l.id));
+    const idCambiati = basi.map((l) => String(l.id)); // già ordinati
     for (const f of t.figli ?? []) {
       // via i figli vecchi dei padri cambiati (dove serve: certe cascate
       // fanno da sole), poi dentro quelli attuali
       if (f.cancellaPer) {
-        const { error: e1 } = await supabase
-          .from(f.tabella)
-          .delete()
-          .in(f.cancellaPer, idCambiati);
+        const { error: e1 } = await conPazienza(() =>
+          supabase.from(f.tabella).delete().in(f.cancellaPer!, idCambiati),
+        );
         if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
       }
       const righe = basi.flatMap((l) =>
@@ -1422,21 +1459,24 @@ async function spingi(t: Tabella, elenco: Record_[]) {
         const perChiave = new Map<string, Record_>();
         for (const r of righe)
           perChiave.set(chiavi.map((c) => String(r[c])).join(" "), r);
-        const { error: e2 } = await supabase
-          .from(f.tabella)
-          .upsert([...perChiave.values()], { onConflict: f.pk ?? "id" });
+        // stesso ordine per tutti, come per i padri
+        const ordinate = [...perChiave.entries()]
+          .sort((x, y) => x[0].localeCompare(y[0]))
+          .map(([, r]) => r);
+        const { error: e2 } = await conPazienza(() =>
+          supabase.from(f.tabella).upsert(ordinate, { onConflict: f.pk ?? "id" }),
+        );
         if (e2) return fallito(`${f.tabella}: ${conDettaglio(e2)}`);
-        operazioni += perChiave.size;
+        operazioni += ordinate.length;
       }
     }
   }
 
   if (daCancellare.length > 0) {
     // i figli cadono per cascata insieme al padre
-    const { error } = await supabase
-      .from(t.tabella)
-      .delete()
-      .in(t.pkColonna ?? "id", daCancellare);
+    const { error } = await conPazienza(() =>
+      supabase.from(t.tabella).delete().in(t.pkColonna ?? "id", [...daCancellare].sort()),
+    );
     if (error) return fallito(`${t.tabella}: ${error.message}`);
     operazioni += daCancellare.length;
   }
