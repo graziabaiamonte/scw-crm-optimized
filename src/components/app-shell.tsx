@@ -79,6 +79,9 @@ function useTapSicuro() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  // serve alla striscia rossa qui sotto: se il database non risponde, chi
+  // lavora deve saperlo prima di continuare a scrivere
+  const sincronizzazione = useSincronizzazione();
   const { role, capabilities, impostaDaPersona } = useRole();
   // Il menu arriva dai GRUPPI della persona (Super Admin → Utenti e Gruppi).
   // Chi non è in nessun gruppo vede il menu predefinito del suo tipo.
@@ -300,6 +303,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      {/* ⚠️ IL DATABASE NON RISPONDE — striscia in alto, impossibile da non
+          vedere (08/09/2026). La spia in fondo al menù era troppo discreta:
+          si e' lavorato mezza giornata senza accorgersi che le modifiche
+          restavano nel browser. Il CRM riprova da solo, ma intanto chi
+          lavora deve SAPERE che quello che scrive non sta uscendo di qui. */}
+      {sincronizzazione.fase === "errore" && (
+        <div className="fixed inset-x-0 top-0 z-[60] bg-red-600 px-4 py-1.5 text-center text-xs font-medium text-white shadow-lg">
+          ⚠️ Le modifiche non stanno arrivando al database: restano solo su
+          questo computer. Il CRM riprova da solo — non ricaricare la pagina,
+          perderesti quello che hai scritto.
+          {sincronizzazione.dettaglio && (
+            <span className="ml-1 font-normal opacity-80">
+              ({sincronizzazione.dettaglio})
+            </span>
+          )}
+        </div>
+      )}
 
       {/* RELAZIONI — colonna di destra: compare quando si sta guardando una
           scheda e mostra quante cose ci sono collegate, divise per tipo. */}

@@ -1242,6 +1242,43 @@ export function useSincronizzazione(): StatoSync {
   );
 }
 
+/**
+ * ⚠️ CHI HA FALLITO RIPROVA DA SOLO (08/09/2026).
+ *
+ * Prima, se una spinta al database non riusciva, la fotografia restava
+ * vecchia e si riprovava «al prossimo salvataggio DI QUELLA TABELLA». Se
+ * nessuno toccava più quella cosa, la modifica restava solo nel browser —
+ * e alla prima ricarica spariva, perché nella fusione vince il database.
+ * È la forma silenziosa in cui il lavoro di qualcuno si perde: nessun
+ * errore in faccia, solo una cosa che «torna indietro».
+ *
+ * Ora una tabella che fallisce entra qui e viene ritentata da sola, con
+ * attese crescenti. Quando riesce, esce dalla coda e la spia torna verde.
+ */
+const inErrore = new Set<string>();
+let timerRitenta: ReturnType<typeof setTimeout> | null = null;
+let attesaRitenta = 15_000; // 15s, poi 30, 60… fino a 5 minuti
+const ATTESA_MASSIMA = 300_000;
+
+function programmaRitenta() {
+  if (timerRitenta || inErrore.size === 0) return;
+  timerRitenta = setTimeout(async () => {
+    timerRitenta = null;
+    const chiavi = [...inErrore];
+    for (const chiave of chiavi) {
+      const t = TABELLE.find((x) => x.chiave === chiave);
+      if (t) await spingi(t, leggiElenco(t));
+    }
+    if (inErrore.size > 0) {
+      attesaRitenta = Math.min(attesaRitenta * 2, ATTESA_MASSIMA);
+      programmaRitenta();
+    } else {
+      attesaRitenta = 15_000;
+      if (stato.fase === "errore") setStato({ fase: "attiva", dettaglio: undefined });
+    }
+  }, attesaRitenta);
+}
+
 // ── IL MOTORE ───────────────────────────────────────────────────────────
 // fotografia dell'ultimo stato spinto: serve a capire cosa è cambiato.
 // Per gli annidati la firma comprende ANCHE i figli: cambia uno step,
@@ -1326,7 +1363,12 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // in console per intero: la spia lo accorcia
     console.error("[sincronizzazione]", dettaglio);
     setStato({ fase: "errore", dettaglio });
-    return; // la fotografia resta vecchia: si riproverà al prossimo salvataggio
+    // la fotografia resta vecchia (si rispinge tutto al prossimo giro) e la
+    // tabella entra nella coda dei ritenta: non si aspetta più che qualcuno
+    // per caso risalvi proprio quella cosa
+    inErrore.add(t.chiave);
+    programmaRitenta();
+    return;
   };
 
   if (cambiati.length > 0) {
@@ -1387,6 +1429,8 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     operazioni += daCancellare.length;
   }
 
+  // arrivati qui la spinta e' andata: la tabella esce dalla coda dei ritenta
+  inErrore.delete(t.chiave);
   fotografie.set(t.chiave, adesso);
   if (operazioni > 0) ultimaSpintaAt = Date.now();
   // La spia torna verde solo se questa spinta ha DAVVERO portato qualcosa:
