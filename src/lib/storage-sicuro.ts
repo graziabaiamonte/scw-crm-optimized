@@ -49,9 +49,33 @@ export function salvaLocale(chiave: string, valore: string): boolean {
     orecchie.forEach((l) => l(chiave, valore));
     return true;
   } catch {
+    // ⚠️ LA MEMORIA DEL BROWSER È PIENA (o bloccata dalle impostazioni).
+    // Prima qui finiva tutto: la modifica restava solo nella memoria
+    // volatile della pagina — a schermo si vedeva, ma non era salvata da
+    // nessuna parte e NON veniva spinta al database. Alla prima ricarica
+    // spariva senza che nessuno avesse visto un errore.
+    // Ora si avvisa lo stesso la sincronizzazione: il database diventa la
+    // rete di sicurezza quando il browser non ce la fa più.
     segnalaBlocco();
+    orecchie.forEach((l) => l(chiave, valore));
     return false;
   }
+}
+
+/** Quanto spazio stiamo occupando (in migliaia di caratteri): serve
+ *  all'avviso, per dire QUANTO è pieno e non solo che è pieno. */
+export function spazioOccupato(): number {
+  if (typeof window === "undefined") return 0;
+  let totale = 0;
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k) totale += k.length + (window.localStorage.getItem(k)?.length ?? 0);
+    }
+  } catch {
+    return 0;
+  }
+  return Math.round(totale / 1024);
 }
 
 /** Legge senza mai lanciare. */

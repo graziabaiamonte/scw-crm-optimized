@@ -1289,9 +1289,15 @@ let accesa = false;
 // tornano indietro dal realtime e non devono suonare come "novità"
 let ultimaSpintaAt = 0;
 
-const leggiElenco = (t: Tabella): Record_[] => {
+/**
+ * L'elenco di una tabella. `testo` serve quando il salvataggio locale è
+ * appena avvenuto: si usa QUELLO invece di rileggere il browser — se la
+ * memoria è piena la scrittura è fallita e rileggendo si spingerebbe la
+ * versione vecchia, cioè proprio il dato che si sta cercando di salvare.
+ */
+const leggiElenco = (t: Tabella, testo?: string): Record_[] => {
   try {
-    const v = JSON.parse(leggiLocale(t.chiave) || (t.oggetto ? "{}" : "[]"));
+    const v = JSON.parse(testo ?? (leggiLocale(t.chiave) || (t.oggetto ? "{}" : "[]")));
     const morte = morteDi(t.chiave);
     const vive = (righe: Record_[]) =>
       morte.size > 0 ? righe.filter((r) => !morte.has(String(r.id))) : righe;
@@ -1495,19 +1501,46 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     // succede quando una spinta precedente è fallita a metà — vince la
     // locale, che poi viene rispinta su. Una copia incompleta non deve
     // mai mangiarsi quella buona (successo con gli step dei progetti).
-    const megliolLocale = (loc: Record_, db: Record_): boolean => {
-      const baseLoc = t.prima ? t.prima(loc) : loc;
-      const baseDb = t.prima ? t.prima(db) : db;
-      return (t.figli ?? []).some(
-        (f) => f.estrai(baseLoc).length > 0 && f.estrai(baseDb).length === 0,
-      );
+    /**
+     * ⚠️ IL DATABASE COMANDA SUI CAMPI, IL LOCALE SALVA SOLO I FIGLI
+     * (rifatto l'08/09/2026).
+     *
+     * Prima, se la copia locale aveva i figli (righe, step…) e quella del
+     * database era monca, vinceva TUTTA la riga locale — e con lei i suoi
+     * campi VECCHI, che venivano poi rispinti su. Bastava che le righe di
+     * un preventivo non fossero ancora arrivate perché un altro browser
+     * riportasse indietro lo stato «inviato» messo da un collega. È una
+     * modifica che sparisce senza che nessuno abbia sbagliato niente.
+     *
+     * Ora si prende la riga del DATABASE — che è la più fresca — e si
+     * recuperano dal locale SOLO gli elenchi che nel database mancano.
+     * La protezione originale resta (i figli non si perdono), ma non si
+     * porta più dietro lo stato vecchio.
+     */
+    const fondi = (loc: Record_ | undefined, db: Record_): Record_ => {
+      if (!loc) return db;
+      const out: Record_ = { ...db };
+      let recuperato = false;
+      for (const [chiave, valore] of Object.entries(loc)) {
+        const suDb = (db as Record<string, unknown>)[chiave];
+        if (
+          Array.isArray(valore) &&
+          valore.length > 0 &&
+          (!Array.isArray(suDb) || suDb.length === 0)
+        ) {
+          out[chiave] = valore;
+          recuperato = true;
+        }
+      }
+      if (recuperato)
+        console.info(
+          `[sincronizzazione] ${t.tabella}/${String(db.id)}: elenchi ripresi dalla copia locale (il database li aveva vuoti)`,
+        );
+      return out;
     };
     const soloLocali = locali.filter((r) => !idDb.has(String(r.id)));
     const fusi = [
-      ...dalDb.map((db) => {
-        const loc = localePerId.get(String(db.id));
-        return loc && megliolLocale(loc, db) ? loc : db;
-      }),
+      ...dalDb.map((db) => fondi(localePerId.get(String(db.id)), db)),
       ...soloLocali,
     ];
 
@@ -1541,9 +1574,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   }
 
   // da qui in poi: ogni salvataggio locale viene spinto
-  onSalvaLocale((chiave) => {
+  onSalvaLocale((chiave, valore) => {
     const t = TABELLE.find((x) => x.chiave === chiave);
-    if (t) void spingi(t, leggiElenco(t));
+    // si spinge quello che è stato appena salvato, non quello che c'è nel
+    // browser: se la memoria è piena i due non coincidono
+    if (t) void spingi(t, leggiElenco(t, valore));
   });
 
   // ── AGGIORNAMENTO LIVE ──────────────────────────────────────────────
