@@ -7,6 +7,13 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
 import { addNotifica } from "@/lib/notifiche-store";
 import type { Argomento } from "@/lib/argomenti";
+import {
+  dateRicorrenti,
+  idCopiaSerie,
+  quanteSenzaFine,
+  MESI_AVANTI_SENZA_FINE,
+  type Cadenza,
+} from "@/lib/ricorrenze";
 
 export type VoceChecklist = { testo: string; fatto: boolean };
 
@@ -16,6 +23,16 @@ export type Compito = Argomento & {
   entroData: string; // ISO (solo data): il compito va fatto ENTRO questo giorno
   // (il vecchio `scadenzaMassima` è stato tolto: il compito lo si mette a
   // calendario nel giorno entro cui va fatto, non c'è nessun altro limite)
+  // ── LA SERIE (08/09/2026) ──────────────────────────────────────────
+  // Le ripetizioni sono COPIE vere, non una regola srotolata a video: una
+  // si spunta, porta le ore, ha le sue note. Questo è il filo che le tiene
+  // insieme, e serve a due cose: cancellare tutta la serie in un colpo, e
+  // allungare da sola quella «senza fine».
+  serieId?: string;
+  /** ogni quanto si ripete: serve a prolungare le serie senza fine */
+  serieCadenza?: string;
+  /** vero = non ha una fine decisa: il CRM la tiene avanti nel tempo */
+  serieSenzaFine?: boolean;
   assegnatoA?: string; // persona del team
   assegnatoNome?: string;
   cliente?: string;
@@ -112,6 +129,114 @@ export function toggleCompito(id: string) {
         : c,
     ),
   );
+}
+
+/**
+ * LA SERIE INTERA (08/09/2026, «come fa Outlook»).
+ *
+ * Si toglie quello che deve ancora succedere. Quelli GIÀ CONCLUSI restano:
+ * portano le ore fatte e i report le contano — cancellarli vorrebbe dire
+ * riscrivere il lavoro di qualcuno. Torna quanti ne ha tolti.
+ */
+/**
+ * ALLUNGA DA SÉ LE SERIE SENZA FINE (08/09/2026).
+ *
+ * Una serie «infinita» in realtà è un elenco di copie lungo due anni: qui
+ * si controlla, a ogni accesso, se sta per finire, e nel caso si allunga
+ * fino a coprire di nuovo due anni avanti. Chi lavora non se ne accorge.
+ *
+ * SI TOCCANO SOLO LE PROPRIE. Se ognuno allungasse le serie di tutti,
+ * cinque browser scriverebbero le stesse righe: ognuno tiene avanti le
+ * sue. E l'id della copia è ricavato da serie + giorno (non a caso), così
+ * lo stesso utente col CRM aperto su due macchine scrive la stessa riga
+ * invece di due doppioni.
+ *
+ * Torna quante copie ha aggiunto.
+ */
+export function prolungaSerieCompiti(chiSeiId?: string): number {
+  if (!chiSeiId) return 0;
+  const tutti = read();
+  const oggi = new Date();
+  // si interviene solo quando manca meno di un anno alla fine dell'elenco
+  const soglia = new Date(oggi);
+  soglia.setMonth(soglia.getMonth() + MESI_AVANTI_SENZA_FINE / 2);
+  const traguardo = new Date(oggi);
+  traguardo.setMonth(traguardo.getMonth() + MESI_AVANTI_SENZA_FINE);
+
+  const gia = new Set(tutti.map((c) => c.id));
+  const nuovi: Compito[] = [];
+
+  const serie = new Map<string, Compito[]>();
+  tutti.forEach((c) => {
+    if (!c.serieSenzaFine || !c.serieId || !c.serieCadenza) return;
+    // è mia? vale l'assegnazione; senza assegnato, vale chi l'ha creata
+    const mia = c.assegnatoA
+      ? c.assegnatoA === chiSeiId
+      : c.creatoDaId === chiSeiId;
+    if (!mia) return;
+    const lista = serie.get(c.serieId);
+    if (lista) lista.push(c);
+    else serie.set(c.serieId, [c]);
+  });
+
+  serie.forEach((copie, serieId) => {
+    const ordinate = [...copie].sort(
+      (a, b) => +new Date(a.entroData) - +new Date(b.entroData),
+    );
+    const ultima = ordinate[ordinate.length - 1];
+    const fine = new Date(ultima.entroData);
+    if (Number.isNaN(fine.getTime()) || fine >= soglia) return;
+
+    // si riparte dall'ultima e si va avanti fino a coprire il traguardo
+    const cadenza = ultima.serieCadenza as Cadenza;
+    // quante bastano a coprire due anni con questa cadenza, più un margine
+    const passi = dateRicorrenti(
+      fine,
+      cadenza,
+      quanteSenzaFine(cadenza) + 4,
+    ).filter((d) => d > fine && d <= traguardo);
+    passi.forEach((giorno) => {
+      const id = idCopiaSerie(serieId, giorno);
+      if (gia.has(id)) return;
+      gia.add(id);
+      // la copia nuova nasce pulita: niente ore, niente spunte, niente
+      // conclusione dell'occorrenza precedente
+      nuovi.push({
+        ...ultima,
+        id,
+        entroData: giorno.toISOString(),
+        fatto: false,
+        conclusoAt: undefined,
+        oreEffettive: undefined,
+        checklistAvvio: ultima.checklistAvvio?.map((v) => ({
+          ...v,
+          fatto: false,
+        })),
+        checklistChiusura: ultima.checklistChiusura?.map((v) => ({
+          ...v,
+          fatto: false,
+        })),
+        checklist: ultima.checklist?.map((v) => ({ ...v, fatto: false })),
+        createdAt: new Date().toISOString(),
+      });
+    });
+  });
+
+  if (nuovi.length === 0) return 0;
+  write([...nuovi, ...tutti]);
+  return nuovi.length;
+}
+
+export function removeSerieCompiti(serieId: string): number {
+  const prima = read();
+  const dopo = prima.filter((c) => !(c.serieId === serieId && !c.fatto));
+  write(dopo);
+  return prima.length - dopo.length;
+}
+
+/** Quanti ne restano da fare in questa serie (per la domanda a schermo). */
+export function contaSerieCompiti(serieId: string): number {
+  return read().filter((c) => c.serieId === serieId && !c.fatto).length;
 }
 
 export function removeCompito(id: string) {

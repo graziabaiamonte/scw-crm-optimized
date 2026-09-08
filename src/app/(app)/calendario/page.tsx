@@ -31,6 +31,7 @@ import {
 import {
   SceltaRicorrenza,
   dateRicorrenti,
+  quanteSenzaFine,
   type Cadenza,
 } from "@/components/ricorrenza-nuovo";
 import { useRole } from "@/components/role-context";
@@ -79,6 +80,9 @@ import {
   updateEvento,
   toggleEventoFatto,
   removeEvento,
+  removeSerieEventi,
+  prolungaSerieEventi,
+  contaSerieEventi,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
@@ -92,6 +96,9 @@ import {
   toggleCompito,
   updateCompito,
   removeCompito,
+  removeSerieCompiti,
+  prolungaSerieCompiti,
+  contaSerieCompiti,
   avvioCompleto,
   chiusuraCompleta,
   type Compito,
@@ -165,6 +172,11 @@ type EventoCal = {
   telefono?: string; // chiamata rapida
   statoTask?: { stato: StatoLavoro; set: (s: StatoLavoro) => void };
   rimuovi?: () => void;
+  /**
+   * Fa parte di una ricorrenza. Serve alla domanda «solo questo o tutta la
+   * serie?» quando si preme Elimina.
+   */
+  serie?: { quante: number; senzaFine?: boolean; rimuoviTutte: () => void };
   lavoro?: Lavoro; // task originale (per la modifica)
   /** Segna nel diario una modifica fatta dalla scheda (data, descrizione…). */
   segnaModifica?: (cosa: CosaModificata, da: string, a: string) => void;
@@ -252,6 +264,19 @@ export default function CalendarioPage() {
   const note = useNote();
   const eventi = useEventi();
   const compiti = useCompiti();
+
+  /**
+   * LE SERIE SENZA FINE SI ALLUNGANO DA SOLE.
+   * Anche qui, non solo all'accesso: il CRM resta aperto per giorni di
+   * fila, e un «per sempre» che si ferma perché nessuno ha rifatto il
+   * login non sarebbe un per sempre. Costa niente: se non manca poco alla
+   * fine dell'elenco, la funzione esce subito.
+   */
+  useEffect(() => {
+    if (!chiSei?.id) return;
+    prolungaSerieCompiti(chiSei.id);
+    prolungaSerieEventi(chiSei.id);
+  }, [chiSei?.id]);
 
   // Colore dell'utente (per i blocchi stile vtenext).
   const colorDi = (personaId?: string) => {
@@ -490,6 +515,13 @@ export default function CalendarioPage() {
         },
         rimuovi: puoEliminare(e.creatoDaId)
           ? () => removeEvento(e.id)
+          : undefined,
+        serie: e.serieId
+          ? {
+              quante: contaSerieEventi(e.serieId),
+              senzaFine: e.serieSenzaFine,
+              rimuoviTutte: () => removeSerieEventi(e.serieId!),
+            }
           : undefined,
       });
     });
@@ -734,6 +766,13 @@ export default function CalendarioPage() {
         proprietari: inCaricoA([c.assegnatoA], c.creatoDaId),
         rimuovi: puoEliminare(c.creatoDaId)
           ? () => removeCompito(c.id)
+          : undefined,
+        serie: c.serieId
+          ? {
+              quante: contaSerieCompiti(c.serieId),
+              senzaFine: c.serieSenzaFine,
+              rimuoviTutte: () => removeSerieCompiti(c.serieId!),
+            }
           : undefined,
       });
     });
@@ -1966,6 +2005,8 @@ function GrigliaOraria({
 function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
   const M = TIPO_META[e.tipo];
   const [modifica, setModifica] = useState(false);
+  // «solo questo o tutta la serie?»: aperta solo per le ricorrenze
+  const [chiediSerie, setChiediSerie] = useState(false);
   const conOrario =
     e.data.getHours() !== 0 || e.data.getMinutes() !== 0;
 
@@ -2170,13 +2211,63 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             {e.rimuovi && (
               <button
                 type="button"
-                onClick={e.rimuovi}
+                onClick={() => {
+                  // Se si ripete, prima si chiede: cancellarne una sola o
+                  // tutte quante non è la stessa cosa.
+                  if (e.serie && e.serie.quante > 1) setChiediSerie(true);
+                  else e.rimuovi!();
+                }}
                 className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 hover:bg-red-50 hover:text-red-600"
               >
                 <Trash2 className="h-3 w-3" /> Elimina
               </button>
             )}
           </div>
+
+          {/* SOLO QUESTO O TUTTA LA SERIE? (08/09/2026, «come fa Outlook»).
+              Nessuna scorciatoia: chi cancella deve dire quale delle due
+              cose intende, perché una è un attimo e l'altra è un mese. */}
+          {chiediSerie && e.serie && e.rimuovi && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+              <p className="mb-2 text-xs text-amber-900">
+                Questo si ripete
+                {e.serie.senzaFine ? " senza fine" : ""}: in programma ce ne
+                sono <b>{e.serie.quante}</b>. Cosa elimino?
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChiediSerie(false);
+                    e.rimuovi!();
+                  }}
+                  className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  Solo questo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChiediSerie(false);
+                    e.serie!.rimuoviTutte();
+                  }}
+                  className="rounded-lg bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  Tutta la serie ({e.serie.quante})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChiediSerie(false)}
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
+                >
+                  Lascia stare
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] text-amber-700">
+                Quelli già conclusi restano comunque: portano le ore fatte.
+              </p>
+            </div>
+          )}
 
           {/* Step di progetto: giorno, tempo di realizzo e fatto/non fatto */}
           {e.step && <PannelloStep dati={e.step} />}
@@ -2482,6 +2573,7 @@ function NuovoAppuntamentoForm({
   const [note, setNote] = useState("");
   const [cadenza, setCadenza] = useState<Cadenza>("");
   const [quante, setQuante] = useState(12);
+  const [senzaFine, setSenzaFine] = useState(false);
 
   const [errore, setErrore] = useState("");
 
@@ -2499,10 +2591,20 @@ function NuovoAppuntamentoForm({
     // Un gruppo invita tutti i suoi membri.
     const invitati = personeDa(persone, gruppi);
     const scelti = team.filter((p) => invitati.includes(p.id));
-    dateRicorrenti(new Date(quando), cadenza, quante).forEach((giorno) =>
+    // Il filo che tiene insieme le copie nate ora: serve a cancellarle in
+    // blocco e ad allungare da sole quelle «senza fine».
+    const serieId = cadenza ? crypto.randomUUID() : undefined;
+    dateRicorrenti(
+      new Date(quando),
+      cadenza,
+      senzaFine ? quanteSenzaFine(cadenza) : quante,
+    ).forEach((giorno) =>
     addEvento({
       titolo: titolo.trim(),
       quando: giorno.toISOString(),
+      serieId,
+      serieCadenza: serieId ? cadenza : undefined,
+      serieSenzaFine: serieId && senzaFine ? true : undefined,
       ...argomento,
       contattoId: argomento.aziendaId,
       contattoNome: argomento.aziendaNome,
@@ -2583,6 +2685,8 @@ function NuovoAppuntamentoForm({
         setCadenza={setCadenza}
         quante={quante}
         setQuante={setQuante}
+        senzaFine={senzaFine}
+        setSenzaFine={setSenzaFine}
         inizio={quando ? new Date(quando) : undefined}
       />
       <label className="block">
@@ -2636,6 +2740,7 @@ function NuovoCompitoForm({
   const [note, setNote] = useState("");
   const [cadenza, setCadenza] = useState<Cadenza>("");
   const [quante, setQuante] = useState(12);
+  const [senzaFine, setSenzaFine] = useState(false);
 
   const [errore, setErrore] = useState("");
 
@@ -2659,12 +2764,22 @@ function NuovoCompitoForm({
     // «Si ripete»: si creano davvero le copie, una per data (vedi il
     // commento in ricorrenza-nuovo.tsx: un compito si spunta e porta le ore,
     // quindi ogni ripetizione dev'essere una cosa a sé).
-    const quando = dateRicorrenti(new Date(entroData), cadenza, quante);
-    perChi.forEach((p) =>
+    const quando = dateRicorrenti(
+      new Date(entroData),
+      cadenza,
+      senzaFine ? quanteSenzaFine(cadenza) : quante,
+    );
+    // Una serie per ciascuna persona: se Anna cancella tutta la sua, quella
+    // di Marco resta in piedi.
+    perChi.forEach((p) => {
+      const serieId = cadenza ? crypto.randomUUID() : undefined;
       quando.forEach((giorno) =>
       addCompito({
         titolo: titolo.trim(),
         entroData: giorno.toISOString(),
+        serieId,
+        serieCadenza: serieId ? cadenza : undefined,
+        serieSenzaFine: serieId && senzaFine ? true : undefined,
         assegnatoA: p?.id,
         assegnatoNome: p?.nome,
         ...argomento,
@@ -2673,8 +2788,8 @@ function NuovoCompitoForm({
         creatoDaId: chiSei?.id,
         creatoDaNome: chiSei?.nome,
       }),
-      ),
-    );
+      );
+    });
     onDone();
   };
 
@@ -2738,6 +2853,8 @@ function NuovoCompitoForm({
         setCadenza={setCadenza}
         quante={quante}
         setQuante={setQuante}
+        senzaFine={senzaFine}
+        setSenzaFine={setSenzaFine}
         inizio={entroData ? new Date(entroData) : undefined}
       />
       <label className="block">

@@ -111,6 +111,15 @@ export function AccessoVero() {
       riparaOrfaniReportWidget();
       riparaPerUtente(p.id, p.ruolo === "admin");
 
+      // LE RICORRENZE SENZA FINE si allungano da sole (08/09/2026): un
+      // «per sempre» in realtà è un elenco di copie lungo due anni, e a
+      // ogni accesso si controlla se sta per finire. Ognuno tiene avanti
+      // le proprie, così cinque browser non riscrivono le stesse righe.
+      const { prolungaSerieCompiti } = await import("@/lib/compiti-store");
+      const { prolungaSerieEventi } = await import("@/lib/eventi-store");
+      prolungaSerieCompiti(p.id);
+      prolungaSerieEventi(p.id);
+
       const { avviaSincronizzazione } = await import("@/lib/sincronizzazione");
       const cambiato = await avviaSincronizzazione();
       if (cambiato && !sessionStorage.getItem("crm-sync-ricaricato")) {

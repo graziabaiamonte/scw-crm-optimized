@@ -11,91 +11,49 @@
 // check-list e le sue note. Ogni ripetizione dev'essere una cosa a sé, che
 // si sposta, si conclude o si cancella senza toccare le altre.
 //
-// Il prezzo da pagare, detto chiaro: cambiare tutta la serie dopo vuol dire
-// aprire le copie una per una. Se un domani darà fastidio, si aggiunge un
-// legame fra le copie nate insieme.
+// Qui c'è solo la schermata: i conti sulle date stanno in
+// src/lib/ricorrenze.ts, perché li usa anche la manutenzione che allunga
+// da sola le serie senza fine.
 import { Repeat } from "lucide-react";
+import {
+  CADENZE,
+  RIPETIZIONI_MAX,
+  riassuntoSerie,
+  type Cadenza,
+} from "@/lib/ricorrenze";
 
-export type Cadenza = "" | "settimana" | "due-settimane" | "mese" | "trimestre";
-
-export const CADENZE: { id: Cadenza; label: string }[] = [
-  { id: "", label: "Una volta sola" },
-  { id: "settimana", label: "Ogni settimana" },
-  { id: "due-settimane", label: "Ogni due settimane" },
-  { id: "mese", label: "Ogni mese" },
-  { id: "trimestre", label: "Ogni tre mesi" },
-];
-
-/** Quante copie al massimo: due anni di roba settimanale è già tanto. */
-export const RIPETIZIONI_MAX = 52;
-
-/**
- * Le date della serie, partendo da quella scelta (compresa).
- *
- * Il mese si sposta col calendario, non a 30 giorni: chi mette «ogni mese»
- * il 31 gennaio intende il 28 febbraio, non il 2 marzo. Se il giorno non
- * esiste nel mese d'arrivo si scala all'ultimo disponibile.
- */
-export function dateRicorrenti(
-  inizio: Date,
-  cadenza: Cadenza,
-  quante: number,
-): Date[] {
-  if (!cadenza || quante <= 1) return [inizio];
-  const totale = Math.min(Math.max(1, Math.round(quante)), RIPETIZIONI_MAX);
-  const giorno = inizio.getDate();
-  const out: Date[] = [];
-  for (let i = 0; i < totale; i++) {
-    const d = new Date(inizio);
-    if (cadenza === "settimana") d.setDate(giorno + i * 7);
-    else if (cadenza === "due-settimane") d.setDate(giorno + i * 14);
-    else {
-      const passo = cadenza === "mese" ? 1 : 3;
-      d.setDate(1); // prima il mese, poi il giorno: evita il salto di mese
-      d.setMonth(inizio.getMonth() + i * passo);
-      const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      d.setDate(Math.min(giorno, ultimo));
-      d.setHours(
-        inizio.getHours(),
-        inizio.getMinutes(),
-        inizio.getSeconds(),
-        0,
-      );
-    }
-    out.push(d);
-  }
-  return out;
-}
-
-/** Il riassunto in italiano, così si sa cosa si sta per creare. */
-export function riassuntoSerie(
-  inizio: Date,
-  cadenza: Cadenza,
-  quante: number,
-): string {
-  const date = dateRicorrenti(inizio, cadenza, quante);
-  if (date.length <= 1) return "";
-  const ultima = date[date.length - 1].toLocaleDateString("it-IT");
-  return `Se ne creano ${date.length}, l'ultima il ${ultima}.`;
-}
+export {
+  CADENZE,
+  RIPETIZIONI_MAX,
+  MESI_AVANTI_SENZA_FINE,
+  quanteSenzaFine,
+  dateRicorrenti,
+  riassuntoSerie,
+  idCopiaSerie,
+} from "@/lib/ricorrenze";
+export type { Cadenza } from "@/lib/ricorrenze";
 
 export function SceltaRicorrenza({
   cadenza,
   setCadenza,
   quante,
   setQuante,
+  senzaFine,
+  setSenzaFine,
   inizio,
 }: {
   cadenza: Cadenza;
   setCadenza: (c: Cadenza) => void;
   quante: number;
   setQuante: (n: number) => void;
+  senzaFine: boolean;
+  setSenzaFine: (v: boolean) => void;
   /** la data scelta nel modulo: serve solo a scrivere il riassunto */
   inizio?: Date;
 }) {
   const riassunto =
     inizio && !Number.isNaN(inizio.getTime())
-      ? riassuntoSerie(inizio, cadenza, quante)
+      ? riassuntoSerie(inizio, cadenza, quante, senzaFine)
       : "";
   return (
     <div className="sm:col-span-2">
@@ -116,19 +74,38 @@ export function SceltaRicorrenza({
           ))}
         </select>
         {cadenza && (
-          <label className="flex items-center gap-1.5 text-sm text-slate-600">
-            per
-            <input
-              type="number"
-              min={2}
-              max={RIPETIZIONI_MAX}
-              value={quante}
-              onChange={(e) => setQuante(Number(e.target.value))}
-              aria-label="Quante volte"
-              className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
-            />
-            volte
-          </label>
+          <>
+            <select
+              value={senzaFine ? "sempre" : "volte"}
+              onChange={(e) => setSenzaFine(e.target.value === "sempre")}
+              aria-label="Fino a quando"
+              className="rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+            >
+              <option value="volte">per un numero di volte</option>
+              <option value="sempre">senza fine</option>
+            </select>
+            {!senzaFine && (
+              <label className="flex items-center gap-1.5 text-sm text-slate-600">
+                <input
+                  type="number"
+                  min={2}
+                  max={RIPETIZIONI_MAX}
+                  value={quante}
+                  onChange={(e) =>
+                    setQuante(
+                      Math.min(
+                        Math.max(2, Number(e.target.value) || 2),
+                        RIPETIZIONI_MAX,
+                      ),
+                    )
+                  }
+                  aria-label="Quante volte"
+                  className="w-16 rounded-lg border border-slate-200 px-2 py-1.5 text-sm"
+                />
+                volte
+              </label>
+            )}
+          </>
         )}
       </div>
       {riassunto && (

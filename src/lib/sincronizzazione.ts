@@ -1014,6 +1014,9 @@ const TABELLE: Tabella[] = [
       ["aziendaNome", "azienda_nome"],
       ["note", "note"],
       ["fatto", "fatto", false],
+      ["serieId", "serie_id"],
+      ["serieCadenza", "serie_cadenza"],
+      ["serieSenzaFine", "serie_senza_fine", false],
       ...FIRMA,
     ],
     figli: [
@@ -1091,6 +1094,9 @@ const TABELLE: Tabella[] = [
       ["conclusoAt", "concluso_at"],
       ["note", "note"],
       ["fatto", "fatto", false],
+      ["serieId", "serie_id"],
+      ["serieCadenza", "serie_cadenza"],
+      ["serieSenzaFine", "serie_senza_fine", false],
       ...FIRMA,
     ],
     figli: [
