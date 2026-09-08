@@ -3238,6 +3238,10 @@ function PannelloCompito({ c }: { c: Compito }) {
 }
 
 
+/** Testo accorciato con i puntini: i riassunti non devono allagare. */
+const corto = (t: string, quanti: number) =>
+  t.length > quanti ? `${t.slice(0, quanti).trimEnd()}…` : t;
+
 /**
  * IL RIQUADRO «PERCHÉ L'HAI CAMBIATO» (02/09/2026, richiesta dell'utente).
  * Sta in basso e non blocca niente: la modifica è già fatta e già segnata
@@ -3261,11 +3265,25 @@ function PerchéModificato({
   const [motivo, setMotivo] = useState("");
   const [salvato, setSalvato] = useState(false);
 
-  // se non si scrive nulla sparisce da sé: non deve diventare un ostacolo
+  // ⚠️ NON SPARISCE MENTRE SCRIVI (corretto l'08/09/2026, segnalato
+  // dall'utente). Prima si chiudeva da solo dopo venti secondi: chi si
+  // fermava a pensare la frase se la vedeva sparire sotto le dita, e il
+  // testo era perso. Ora resta finché non decidi tu — con «Salva», con
+  // «Chiudi» o con Esc. Solo DOPO aver salvato si toglie di mezzo da solo.
   useEffect(() => {
-    const t = window.setTimeout(onChiudi, salvato ? 1500 : 20000);
+    if (!salvato) return;
+    const t = window.setTimeout(onChiudi, 1500);
     return () => window.clearTimeout(t);
   }, [onChiudi, salvato]);
+
+  // Esc chiude, come ovunque nel CRM
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onChiudi();
+    };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onChiudi]);
 
   return (
     <div className="fixed bottom-4 left-1/2 z-50 w-[min(30rem,92vw)] -translate-x-1/2 rounded-xl border border-slate-200 bg-white p-3 shadow-2xl">
@@ -3275,14 +3293,25 @@ function PerchéModificato({
         </p>
       ) : (
         <>
-          <p className="text-xs text-slate-500">
-            <span className="font-medium text-slate-700">{dati.titolo}</span> ·{" "}
-            {COSA_MODIFICATA_LABELS[dati.cosa].toLowerCase()}
-            {dati.da && dati.a ? `: ${dati.da} → ${dati.a}` : " cambiata"}.
-            Perché? <span className="text-slate-400">(facoltativo)</span>
+          {/* il prima/dopo si accorcia: su una descrizione lunga riempiva
+              tre righe e il campo per scrivere finiva schiacciato in fondo */}
+          <p className="text-xs leading-snug text-slate-500">
+            <span className="font-medium text-slate-700">
+              {corto(dati.titolo, 60)}
+            </span>{" "}
+            · {COSA_MODIFICATA_LABELS[dati.cosa].toLowerCase()}
+            {dati.da && dati.a
+              ? `: ${corto(dati.da, 32)} → ${corto(dati.a, 32)}`
+              : " cambiata"}
+          </p>
+          <p className="mt-1 text-xs font-medium text-slate-700">
+            Perché?{" "}
+            <span className="font-normal text-slate-400">
+              (facoltativo — resta nel diario di questo elemento)
+            </span>
           </p>
           <form
-            className="mt-1.5 flex gap-2"
+            className="mt-1.5"
             onSubmit={(ev) => {
               ev.preventDefault();
               if (!motivo.trim()) {
@@ -3293,26 +3322,42 @@ function PerchéModificato({
               setSalvato(true);
             }}
           >
-            <input
+            {/* CAMPO GRANDE (08/09/2026): una riga sola invitava a scrivere
+                tre parole. Qui ci sta una spiegazione vera, e si allarga
+                trascinando l'angolo se serve ancora più spazio. */}
+            <textarea
               value={motivo}
               onChange={(ev) => setMotivo(ev.target.value)}
+              onKeyDown={(ev) => {
+                // Invio manda, A-capo con Maiusc+Invio: come nelle chat
+                if (ev.key === "Enter" && !ev.shiftKey) {
+                  ev.preventDefault();
+                  ev.currentTarget.form?.requestSubmit();
+                }
+              }}
               autoFocus
-              placeholder="Es. il cliente ha chiesto di rimandare"
-              className="input flex-1 text-sm"
+              rows={3}
+              placeholder="Es. il cliente ha chiesto di rimandare a dopo la fiera, ci risente lui la settimana prossima"
+              className="input w-full resize-y text-sm"
             />
-            <button
-              type="submit"
-              className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              Salva
-            </button>
-            <button
-              type="button"
-              onClick={onChiudi}
-              className="rounded-lg px-2 py-2 text-sm text-slate-400 hover:text-slate-700"
-            >
-              Chiudi
-            </button>
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                Salva
+              </button>
+              <button
+                type="button"
+                onClick={onChiudi}
+                className="rounded-lg px-2 py-2 text-sm text-slate-400 hover:text-slate-700"
+              >
+                Chiudi
+              </button>
+              <span className="ml-auto text-[10px] text-slate-400">
+                Invio per salvare · Maiusc+Invio per andare a capo
+              </span>
+            </div>
           </form>
         </>
       )}
