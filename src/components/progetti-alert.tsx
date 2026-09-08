@@ -596,6 +596,12 @@ function RigaProgetto({
 }) {
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
+  // quanto lavoro risulta fatto senza che nessuno abbia detto quanto è
+  // costato: con tre o più step così vale la pena farlo notare
+  const fattiSenzaTempo = step.filter(
+    (s) => s.fatto && !(typeof s.minuti === "number" && s.minuti > 0),
+  ).length;
+  const senzaOre = fattiSenzaTempo >= 3 && minutiProgetto(l) === 0;
   const avvio = avvioFatto(l);
   // Dal 28/08/2026 la data mostrata è sempre e solo la CONSEGNA dei
   // lavori: le tappe del piano («da mandare entro», «ok entro») non
@@ -730,6 +736,21 @@ function RigaProgetto({
               </>
             )}
           </p>
+
+          {/* ⏱ NESSUNA ORA DICHIARATA (08/09/2026, chiesto dall'utente
+              quando abbiamo messo lo zero di fabbrica: «per non lasciarci
+              sfuggire nulla»). Non blocca e non accusa: fa notare che su
+              parecchio lavoro fatto non risulta un minuto, e i report delle
+              ore leggono esattamente quello. Se erano promemoria va bene
+              così: si ignora e sparisce da sé quando qualcosa avrà un tempo. */}
+          {senzaOre && (
+            <p className="text-[11px] text-amber-700">
+              ⏱ {fattiSenzaTempo} step fatti e nessuna ora dichiarata. Se ci
+              avete lavorato, il tempo si mette dal riquadro dello step: i
+              report delle ore leggono quello.
+            </p>
+          )}
+
           {/* A CHE PUNTO È IL CANONE: i mesi esistono già tutti, ma se ne
               vede uno per volta; qui si legge quanti ne restano. */}
           {l.giriTotali && l.giriTotali > 1 && (
