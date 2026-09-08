@@ -274,8 +274,20 @@ export const DURATA_STEP_DEFAULT = 60; // un'ora
 export const PASSO_MINUTI = 30;
 
 /** La durata dello step in minuti: senza indicazione vale un'ora. */
+/**
+ * Il tempo di uno step. ZERO È UN VALORE VERO (08/09/2026, richiesta
+ * dell'utente): non tutto quello che si spunta è lavoro — un promemoria
+ * («ricordarsi di sentire il cliente») si fa in dieci secondi, e contarlo
+ * un'ora gonfia i report delle ore di chi lavora. Prima lo zero veniva
+ * trattato come «non l'ha detto nessuno» e diventava un'ora.
+ *
+ * L'ora di fabbrica resta solo per gli step VECCHI, dove il tempo non fu
+ * mai scritto: lì un valore va pur messo, e quello era.
+ */
 export function durataStep(s: StepProgetto): number {
-  return s.minuti && s.minuti > 0 ? s.minuti : DURATA_STEP_DEFAULT;
+  return typeof s.minuti === "number" && s.minuti >= 0
+    ? s.minuti
+    : DURATA_STEP_DEFAULT;
 }
 
 /** Arrotonda alla mezz'ora (in giù): niente 11 o 28 minuti. */

@@ -3103,8 +3103,13 @@ function PannelloCompito({ c }: { c: Compito }) {
   const avvioOk = avvioCompleto(c);
   const chiusuraOk = chiusuraCompleta(c);
   const oreNum = Number(ore.replace(",", "."));
+  // ZERO ORE È UNA RISPOSTA VALIDA (08/09/2026, richiesta dell'utente):
+  // molti compiti sono promemoria — «ricordarsi di sentire il cliente» — e
+  // pretendere un numero maggiore di zero costringeva a inventare mezz'ora
+  // di lavoro mai fatta, che poi finiva nei report delle ore. Il campo
+  // resta obbligatorio (bisogna dire QUALCOSA), ma può dire «0».
   const puoConcludere =
-    !c.fatto && avvioOk && chiusuraOk && ore.trim() !== "" && oreNum > 0;
+    !c.fatto && avvioOk && chiusuraOk && ore.trim() !== "" && oreNum >= 0;
 
   // Spunta una voce di una delle check-list del compito.
   const toggleVoce = (
@@ -3196,9 +3201,11 @@ function PannelloCompito({ c }: { c: Compito }) {
             <input
               type="number"
               step="0.5"
-              min="0.5"
+              // zero ammesso: un promemoria non è lavoro (08/09/2026)
+              min="0"
               value={ore}
               onChange={(e) => setOre(e.target.value)}
+              placeholder="0"
               className="w-20 rounded-md border border-slate-200 px-2 py-1 text-xs"
               aria-label="Ore effettive"
             />

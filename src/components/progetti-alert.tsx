@@ -103,8 +103,10 @@ function perInput(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-// Le durate selezionabili: mezz'ore fino a 12 ore.
-const DURATE = Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI);
+// Le durate selezionabili: ZERO (un promemoria, non lavoro) e poi mezz'ore
+// fino a 12 ore. Lo zero c'è dall'08/09/2026: non tutto quello che si
+// spunta è lavoro, e contarlo un'ora falsava le ore per operatore.
+const DURATE = [0, ...Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI)];
 
 // ── APRI LA SVEGLIA SU UN PROGETTO PRECISO (19/08/2026) ─────────────────
 // La Dashboard (e chiunque altro) può chiedere alla sveglia di aprirsi già
@@ -818,7 +820,9 @@ function RigaStep({
   const stato = statoStep(s);
   const [apri, setApri] = useState(false);
   const [quando, setQuando] = useState("");
-  const [durata, setDurata] = useState(DURATA_STEP_DEFAULT);
+  // di fabbrica ZERO: si aggiunge il tempo quando c'è davvero del lavoro,
+  // invece di doverlo togliere ogni volta che non c'è
+  const [durata, setDurata] = useState(0);
   const [errore, setErrore] = useState("");
 
   // Il progetto concluso si tocca solo da Admin.
@@ -890,11 +894,13 @@ function RigaStep({
     });
   };
 
-  // Apre il riquadro con i valori già pronti: se lo step non è mai stato
-  // messo a calendario, propone ADESSO e un'ora di lavoro.
+  // Apre il riquadro coi valori già pronti: se lo step non è mai stato messo
+  // a calendario propone ADESSO e — dall'08/09/2026 — SENZA TEMPO. Il tempo
+  // si aggiunge quando c'è davvero del lavoro, invece di doverlo togliere
+  // ogni volta che non c'è: la maggior parte delle spunte sono promemoria.
   const apriRiquadro = () => {
     setQuando(s.quando ? perInput(new Date(s.quando)) : perInput(adessoTondo()));
-    setDurata(durataStep(s));
+    setDurata(typeof s.minuti === "number" ? s.minuti : 0);
     setErrore("");
     setApri(true);
   };
@@ -1032,12 +1038,14 @@ function RigaStep({
                     fattoDaId: chiSei?.id,
                     fattoDaNome: chiSei?.nome,
                     quando: quandoOra,
-                    minuti: durataStep(s),
+                    // spuntato al volo = nessun tempo dichiarato: se c'è
+                    // stato lavoro lo si scrive dal riquadro
+                    minuti: typeof s.minuti === "number" ? s.minuti : 0,
                     assegnatoA: s.assegnatoA ?? chiSei?.id,
                     assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
                   });
                 }}
-                title="Segna come fatto (data di oggi e 1 ora, poi correggibili)"
+                title="Segna come fatto (data di oggi, senza tempo: si aggiunge dal riquadro)"
                 className="grid h-5 w-5 place-items-center rounded bg-white/70 hover:bg-white"
               >
                 <Check className="h-3.5 w-3.5" />
@@ -1070,7 +1078,7 @@ function RigaStep({
           >
             {DURATE.map((m) => (
               <option key={m} value={m}>
-                {oreMinuti(m)}
+                {m === 0 ? "senza tempo (promemoria)" : oreMinuti(m)}
               </option>
             ))}
           </select>
