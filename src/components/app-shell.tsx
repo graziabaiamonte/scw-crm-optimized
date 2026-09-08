@@ -311,9 +311,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           lavora deve SAPERE che quello che scrive non sta uscendo di qui. */}
       {sincronizzazione.fase === "errore" && (
         <div className="fixed inset-x-0 top-0 z-[60] bg-red-600 px-4 py-1.5 text-center text-xs font-medium text-white shadow-lg">
-          ⚠️ Le modifiche non stanno arrivando al database: restano solo su
-          questo computer. Il CRM riprova da solo — non ricaricare la pagina,
-          perderesti quello che hai scritto.
+          ⚠️ Le modifiche non stanno arrivando al database: per ora restano su
+          questo computer
+          {sincronizzazione.inAttesa > 0 &&
+            ` (${sincronizzazione.inAttesa} in attesa)`}
+          . Il CRM riprova da solo, e{" "}
+          <b>ricaricare la pagina non le fa perdere</b>.
           {sincronizzazione.dettaglio && (
             <span className="ml-1 font-normal opacity-80">
               ({sincronizzazione.dettaglio})
@@ -464,7 +467,8 @@ function RoleSwitcher({
             {sync.fase === "attiva" &&
               `● database collegato${sync.spinte > 0 ? ` · ${sync.spinte} salvate` : ""}`}
             {sync.fase === "scarico" && "○ scarico i dati…"}
-            {sync.fase === "errore" && `● database: errore — ${sync.dettaglio}`}
+            {sync.fase === "errore" &&
+              `● database: ${sync.inAttesa > 0 ? `${sync.inAttesa} da mandare su` : "errore"} — ${sync.dettaglio}`}
             {sync.fase === "spenta" && "○ solo questo browser"}
           </span>
           {/* un collega ha cambiato qualcosa: si ricarica quando VUOI tu

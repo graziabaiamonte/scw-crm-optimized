@@ -1231,8 +1231,18 @@ export type StatoSync = {
   spinte: number; // righe spinte al database da inizio sessione
   /** un collega ha cambiato qualcosa: alla prossima ricarica arriva */
   novita: boolean;
+  /** righe scritte qui e non ancora arrivate al database */
+  inAttesa: number;
 };
-let stato: StatoSync = { fase: "spenta", spinte: 0, novita: false };
+let stato: StatoSync = { fase: "spenta", spinte: 0, novita: false, inAttesa: 0 };
+
+/** Quante righe sono rimaste qui, tabella per tabella. */
+const inAttesaPerTabella = new Map<string, number>();
+function aggiornaAttesa() {
+  let n = 0;
+  inAttesaPerTabella.forEach((v) => (n += v));
+  setStato({ inAttesa: n });
+}
 const ascoltatori = new Set<() => void>();
 function setStato(patch: Partial<StatoSync>) {
   stato = { ...stato, ...patch };
@@ -1336,13 +1346,79 @@ const versoOggetto = (righe: Record_[]): Record_ => {
   return out;
 };
 
+/**
+ * Un numero corto che cambia se cambia il testo. Serve solo a dire «questa
+ * riga e' diversa da prima»: tenere per intero la firma di duemila righe
+ * vorrebbe dire raddoppiare lo spazio occupato nel browser, e lo spazio
+ * qui e' gia' un problema.
+ */
+function impronta(testo: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < testo.length; i++) {
+    h ^= testo.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
 /** La firma di un blocco: padre tradotto + tutti i suoi figli tradotti. */
 function firmaDi(t: Tabella, locale: Record_): string {
   const base = t.prima ? t.prima(locale) : locale;
   const pezzi: unknown[] = [versoTabella(t.colonne, base)];
   for (const f of t.figli ?? [])
     pezzi.push(f.estrai(base).map((r) => versoTabella(f.colonne, r)));
-  return JSON.stringify(pezzi);
+  return impronta(JSON.stringify(pezzi));
+}
+
+/**
+ * 📌 LA RICEVUTA DI QUELLO CHE E' GIA' ARRIVATO SU (08/09/2026).
+ *
+ * Le firme dell'ultima spinta ANDATA A BUON FINE, scritte nel browser e
+ * quindi vive anche dopo aver chiuso tutto. Servono a una domanda sola,
+ * ma decisiva: al prossimo avvio, questa riga qui davanti e' gia' nel
+ * database o l'ho scritta io e non e' mai uscita?
+ *
+ * Senza questa risposta la fusione fa vincere il database su tutto, e
+ * quello che uno aveva appena scritto sparisce senza un errore: e' il
+ * modo silenzioso in cui si perde il lavoro di qualcuno.
+ */
+const CHIAVE_CONFERME = "crm-sync-confermato";
+
+function leggiConferme(): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  try {
+    const grezzo = JSON.parse(leggiLocale(CHIAVE_CONFERME) || "{}");
+    for (const [chiave, righe] of Object.entries(grezzo as Record_))
+      out.set(
+        chiave,
+        new Map(Object.entries(righe as Record<string, string>)),
+      );
+  } catch {
+    // ricevuta illeggibile: si riparte da zero, al massimo si rispinge
+  }
+  return out;
+}
+
+let timerConferme: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Scrive la ricevuta, ma non piu' di una volta al secondo: una spinta puo'
+ * partire a ogni salvataggio, e riscrivere ogni volta l'elenco intero
+ * sarebbe uno spreco. Se il browser si chiude prima, si perde solo
+ * l'ultimo secondo di ricevuta: quelle righe risultano «da rimandare su»
+ * e si rispingono — mai il contrario.
+ */
+function salvaConferme() {
+  if (timerConferme) return;
+  timerConferme = setTimeout(() => {
+    timerConferme = null;
+    const out: Record<string, Record<string, string>> = {};
+    fotografie.forEach((m, chiave) => {
+      out[chiave] = Object.fromEntries(m);
+    });
+    // NON e' la chiave di nessuna tabella: non fa ripartire nessuna spinta
+    salvaLocale(CHIAVE_CONFERME, JSON.stringify(out));
+  }, 1000);
 }
 
 /**
@@ -1411,6 +1487,9 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // tabella entra nella coda dei ritenta: non si aspetta più che qualcuno
     // per caso risalvi proprio quella cosa
     inErrore.add(t.chiave);
+    // quante righe sono rimaste in questo computer: si vedono a schermo
+    inAttesaPerTabella.set(t.chiave, cambiati.length + daCancellare.length);
+    aggiornaAttesa();
     programmaRitenta();
     return;
   };
@@ -1484,6 +1563,10 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   // arrivati qui la spinta e' andata: la tabella esce dalla coda dei ritenta
   inErrore.delete(t.chiave);
   fotografie.set(t.chiave, adesso);
+  inAttesaPerTabella.delete(t.chiave);
+  aggiornaAttesa();
+  // la ricevuta: da qui in avanti si sa che queste righe sono arrivate su
+  salvaConferme();
   if (operazioni > 0) ultimaSpintaAt = Date.now();
   // La spia torna verde solo se questa spinta ha DAVVERO portato qualcosa:
   // una passata a vuoto non deve coprire il rosso di un errore precedente
@@ -1507,6 +1590,9 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   setStato({ fase: "scarico" });
   const supabase = createClient();
   let cambiatoLocale = false;
+  // le ricevute dell'ultima volta: dicono cosa era gia' arrivato al
+  // database prima che questo browser venisse chiuso
+  const conferme = leggiConferme();
 
   for (const t of TABELLE) {
     const { data, error } = await supabase.from(t.tabella).select("*");
@@ -1542,6 +1628,44 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     const idDb = new Set(dalDb.map((r) => String(r.id)));
     const locali = leggiElenco(t);
     const localePerId = new Map(locali.map((r) => [String(r.id), r]));
+
+    /**
+     * 🛟 QUELLO CHE HO SCRITTO IO E NON È MAI USCITO DI QUI (08/09/2026).
+     *
+     * Il difetto, detto in due righe: la fusione faceva vincere il
+     * database su TUTTO. Chi aveva appena spostato un appuntamento e
+     * ricaricava la pagina — o si vedeva ricaricare la scheda da sola,
+     * perché un collega aveva toccato qualcosa — si ritrovava la riga
+     * vecchia. Nessun errore, nessun avviso: la modifica «tornava
+     * indietro». Era la fascia rossa a dirlo: «non ricaricare la pagina,
+     * perderesti quello che hai scritto».
+     *
+     * Ora si confronta quello che c'è qui con la RICEVUTA dell'ultima
+     * spinta riuscita. Se una riga è diversa dalla ricevuta, vuol dire
+     * che è stata modificata su questo computer e non è mai arrivata su:
+     * vince la copia locale, e la spinta subito sotto la porta al
+     * database. Ricaricare non fa più perdere niente.
+     *
+     * ⚠️ IL PREZZO, detto chiaro: se nel frattempo un collega aveva
+     * cambiato LA STESSA riga, la sua modifica viene coperta dalla mia.
+     * Fra le due, si è scelto di non perdere il lavoro di chi ha davanti
+     * lo schermo — e il diario delle modifiche tiene traccia di entrambe.
+     */
+    const confermate = conferme.get(t.chiave);
+    const inSospeso = new Set<string>();
+    if (confermate) {
+      for (const r of locali) {
+        const id = String(r.id ?? "");
+        if (!id || !idDb.has(id)) continue;
+        const ricevuta = confermate.get(id);
+        if (ricevuta !== undefined && ricevuta !== firmaDi(t, r))
+          inSospeso.add(id);
+      }
+      if (inSospeso.size > 0)
+        console.info(
+          `[sincronizzazione] ${t.tabella}: ${inSospeso.size} righe scritte qui e non ancora arrivate al database — si tengono e si rispingono`,
+        );
+    }
     // Sullo stesso id vince il database, MA CON PRUDENZA: se la copia
     // locale ha i figli (step, righe…) e quella del database è monca —
     // succede quando una spinta precedente è fallita a metà — vince la
@@ -1565,6 +1689,8 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      */
     const fondi = (loc: Record_ | undefined, db: Record_): Record_ => {
       if (!loc) return db;
+      // scritta qui e mai salita: comanda questa, non quella del database
+      if (inSospeso.has(String(db.id))) return loc;
       const out: Record_ = { ...db };
       let recuperato = false;
       for (const [chiave, valore] of Object.entries(loc)) {
