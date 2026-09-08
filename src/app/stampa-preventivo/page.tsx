@@ -113,12 +113,9 @@ export default function StampaPreventivoPage() {
               {validitaOfferta(dataDoc).toLocaleDateString("it-IT")}
             </strong>
           </div>
-          {inviato?.scadenza && (
-            <div>
-              Esecuzione lavori entro il{" "}
-              {new Date(inviato.scadenza).toLocaleDateString("it-IT")}
-            </div>
-          )}
+          {/* «Esecuzione lavori entro il …» tolto l'08/09/2026: al cliente
+              in offerta non serve, ed è la stessa testata del PDF. La data
+              resta nel preventivo e serve al CRM per calendarizzare. */}
         </div>
       </div>
 

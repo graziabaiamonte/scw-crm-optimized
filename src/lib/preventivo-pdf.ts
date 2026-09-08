@@ -161,7 +161,11 @@ export async function generaPreventivoVociPdf(
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
   if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
-  if (d.scadenzaTxt) meta.push(["Esecuzione lavori entro il", d.scadenzaTxt]);
+  // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
+  // dell'utente): al cliente, in fase di offerta, quella data non serve —
+  // è la scadenza che il CRM usa DENTRO, per calendarizzare il lavoro una
+  // volta accettato. Il campo resta e continua a fare il suo mestiere: qui
+  // semplicemente non si stampa.
   for (const [etichetta, valore] of meta) {
     const lv = font.widthOfTextAtSize(san(valore), 9);
     testo(valore, 0, yMeta, { aDestraDi: A4[0] - MARGINE });
@@ -277,7 +281,11 @@ export async function generaPreventivoPdf(
   if (d.cliente) meta.push(["Cliente:", d.cliente]);
   meta.push(["Data:", d.dataTxt]);
   if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
-  if (d.scadenzaTxt) meta.push(["Esecuzione lavori entro il", d.scadenzaTxt]);
+  // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
+  // dell'utente): al cliente, in fase di offerta, quella data non serve —
+  // è la scadenza che il CRM usa DENTRO, per calendarizzare il lavoro una
+  // volta accettato. Il campo resta e continua a fare il suo mestiere: qui
+  // semplicemente non si stampa.
   for (const [etichetta, valore] of meta) {
     const larghezzaV = font.widthOfTextAtSize(san(valore), 9);
     testo(pagina, valore, 0, yMeta, { aDestraDi: A4[0] - MARGINE });

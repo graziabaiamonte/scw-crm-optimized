@@ -94,8 +94,28 @@ const FIRMA: Colonne = [
   ["createdAt", "creato_at"],
 ];
 
-const soloData = (v: unknown): unknown =>
-  typeof v === "string" && v.length >= 10 ? v.slice(0, 10) : v;
+/**
+ * ⚠️ IL GIORNO CHE SI VEDE A SCHERMO, NON QUELLO DI GREENWICH (corretto
+ * l'08/09/2026, difetto grave segnalato dall'utente).
+ *
+ * Le colonne `date` del database vogliono "2026-09-08". Prima si tagliavano
+ * le prime dieci lettere della data completa — che è scritta in UTC — e un
+ * compito messo a mezzanotte dell'8 settembre in Italia vale
+ * "2026-09-07T22:00:00Z": tagliato diventava il 7. Ogni spostamento
+ * PERDEVA UN GIORNO, e alla ricarica l'impegno tornava dov'era: misurato
+ * su sette compiti spostati, sette volte un giorno indietro.
+ *
+ * Ora il giorno si legge dall'orologio di chi lavora, che è quello che
+ * conta: se sullo schermo c'è l'8, nel database va l'8.
+ */
+const soloData = (v: unknown): unknown => {
+  if (typeof v !== "string" || v.length < 10) return v;
+  if (v.length === 10) return v; // è già una data secca
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v.slice(0, 10);
+  const due = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`;
+};
 
 // ── GLI ARCHIVI ─────────────────────────────────────────────────────────
 // L'ORDINE CONTA: le aziende prima delle persone che le citano, i
