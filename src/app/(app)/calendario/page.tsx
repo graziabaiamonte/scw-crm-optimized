@@ -1890,7 +1890,14 @@ function GrigliaOraria({
                           className={cn(
                             "absolute z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left shadow-sm ring-1 ring-black/5 hover:opacity-90",
                             e.colore ? "text-white" : TIPO_META[e.tipo].badge,
-                            e.fatto && e.tipo !== "step" && "opacity-50",
+                            // ⚠️ FATTO SI DEVE VEDERE (08/09/2026, segnalato
+                            // dall'utente: «rivedo attivi dei promemoria in
+                            // orari che avevo detto Fatto»). Prima l'unico
+                            // segno era un filo di trasparenza: a questa
+                            // dimensione un blu appena più pallido non si
+                            // distingue da uno attivo. Ora c'è anche la
+                            // spunta e il titolo barrato.
+                            e.fatto && "opacity-60 saturate-50",
                             e.sposta && "cursor-grab active:cursor-grabbing",
                             inMano && "z-30 opacity-90 shadow-lg ring-2 ring-slate-900/20",
                           )}
@@ -1909,8 +1916,13 @@ function GrigliaOraria({
                             ...(e.colore ? { backgroundColor: e.colore } : {}),
                           }}
                         >
-                          <span className="block truncate text-[10px] font-semibold leading-tight">
-                            {e.fatto && e.tipo === "step" ? "✓ " : ""}
+                          <span
+                            className={cn(
+                              "block truncate text-[10px] font-semibold leading-tight",
+                              e.fatto && "line-through",
+                            )}
+                          >
+                            {e.fatto ? "✓ " : ""}
                             {fmtOra(e.data)} {e.titolo}
                           </span>
                           {e.sottotitolo && (
