@@ -712,6 +712,8 @@ const TABELLE: Tabella[] = [
       // 24/08/2026: la catena delle campagne (una si sblocca dopo l'altra)
       ["sbloccaDopoId", "sblocca_dopo_id"],
       ["apreIl", "apre_il"],
+      // 09/09/2026 (blocco 30): la domanda sull'avvio è già stata fatta
+      ["avvioDeciso", "avvio_deciso", false],
       // 19/08/2026: i numeri della campagna del mese (oggetto jsonb intero)
       ["campagna", "campagna"],
       ["fatto", "fatto", false],
@@ -764,6 +766,8 @@ const TABELLE: Tabella[] = [
           ["rigaPianoId", "riga_piano_id"],
           // 27/08/2026: il perché di uno step nato duplicando (blocco 21)
           ["motivo", "motivo"],
+          // 09/09/2026: saltato perché fatto il primo mese (blocco 30)
+          ["saltato", "saltato", false],
         ],
       },
     ],

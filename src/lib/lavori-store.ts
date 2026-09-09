@@ -90,6 +90,13 @@ export type StepProgetto = {
    *  attività), qui resta scritto il perché — si legge nella scheda e nel
    *  report «Step fatti». Colonna `motivo` (blocco 21). */
   motivo?: string;
+  /**
+   * SALTATO PERCHÉ FATTO IL PRIMO MESE (09/09/2026): la check-list di
+   * avvio di un giro mensile si fa una volta sola; negli altri mesi le sue
+   * voci risultano fatte così, con zero minuti, e non contano nei report
+   * degli step fatti. Colonna `saltato` (blocco 30).
+   */
+  saltato?: boolean;
 };
 
 export type SezioneProgetto = {
@@ -145,6 +152,13 @@ export type Lavoro = {
    *  precedente al suo. Prima di allora il giro esiste ma non disturba
    *  nessuno. Il primo giro di un contratto non ce l'ha: si vede subito. */
   apreIl?: string;
+  /**
+   * LA DOMANDA SULL'AVVIO È GIÀ STATA FATTA (09/09/2026): finita la
+   * check-list di avvio del primo mese, il CRM chiede una volta sola se
+   * vada rifatta negli altri mesi. Sì o no, la risposta si segna qui su
+   * tutti i giri, e la domanda non torna. Colonna `avvio_deciso`.
+   */
+  avvioDeciso?: boolean;
   /** STORICO: le vecchie tappe del «15 + 5», tolte il 28/08/2026. Nessuno
    *  le legge più; restano perché i dati vecchi le hanno scritte. */
   scadenzaInvio?: string;
@@ -465,6 +479,123 @@ export function aggiornaStep(
         fattoDaNome: fatto ? daNome : undefined,
       });
   }
+}
+
+// ── LA CHECK-LIST DI AVVIO UNA VOLTA SOLA (09/09/2026) ─────────────────
+// Nei giri mensili la check-list di avvio è la stessa ogni mese, ma
+// l'avvio di un cliente si fa una volta. Finita quella del primo mese
+// lavorato, si chiede all'operativo se vada rifatta negli altri: se dice
+// di no, negli altri mesi le voci risultano «saltate» (fatte, zero
+// minuti, non contate fra gli step fatti) e gli step si sbloccano subito.
+
+/** I giri dello stesso servizio dello stesso contratto (tutti i mesi). */
+export function giroDi(l: Lavoro): Lavoro[] {
+  if (l.numeroGiro == null || !l.preventivoId) return [l];
+  return read()
+    .filter(
+      (x) =>
+        x.numeroGiro != null &&
+        x.preventivoId === l.preventivoId &&
+        x.servizioCodice === l.servizioCodice &&
+        (x.numeroPezzo ?? 1) === (l.numeroPezzo ?? 1),
+    )
+    .sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+}
+
+/** Uno step di avvio è ancora da fare (né fatto né saltato)? */
+const avvioAperto = (x: Lavoro) =>
+  (x.sezioni ?? [])
+    .filter((s) => s.bloccante)
+    .some((s) => s.step.some((st) => !st.fatto));
+
+/**
+ * Va fatta la domanda? Sì se questo giro mensile ha appena finito la sua
+ * check-list di avvio, nessuno ha ancora risposto per questo contratto,
+ * e ci sono altri mesi con l'avvio ancora da fare.
+ */
+export function avvioDaChiedere(l: Lavoro | undefined): boolean {
+  if (!l || l.numeroGiro == null || l.avvioDeciso) return false;
+  if (!(l.sezioni ?? []).some((s) => s.bloccante)) return false;
+  if (!avvioFatto(l)) return false;
+  const altri = giroDi(l).filter((x) => x.id !== l.id);
+  if (altri.some((x) => x.avvioDeciso)) return false;
+  return altri.some(avvioAperto);
+}
+
+/** Lo stato del progetto dopo aver toccato gli step (come in aggiornaStep). */
+function ricalcolaStato(l: Lavoro): Lavoro {
+  const tutti = (l.sezioni ?? []).flatMap((x) => x.step);
+  const finito = tutti.length > 0 && tutti.every((s) => s.fatto);
+  return {
+    ...l,
+    stato: finito ? "completato" : "in_corso",
+    fatto: finito,
+    completatoAt: finito ? (l.completatoAt ?? new Date().toISOString()) : undefined,
+  };
+}
+
+/**
+ * «Sì, basta questa volta»: negli altri mesi del giro le voci di avvio
+ * ancora aperte risultano saltate, e la domanda è chiusa per tutti.
+ */
+export function saltaAvvioAltriMesi(lavoroId: string): number {
+  const l = read().find((x) => x.id === lavoroId);
+  if (!l) return 0;
+  const ids = new Set(giroDi(l).map((x) => x.id));
+  const adesso = new Date().toISOString();
+  let toccati = 0;
+  write(
+    read().map((x) => {
+      if (!ids.has(x.id)) return x;
+      if (x.id === lavoroId || !avvioAperto(x)) return { ...x, avvioDeciso: true };
+      toccati += 1;
+      const sezioni = (x.sezioni ?? []).map((s) =>
+        s.bloccante
+          ? {
+              ...s,
+              step: s.step.map((st) =>
+                st.fatto
+                  ? st
+                  : { ...st, fatto: true, saltato: true, fattoAt: adesso, minuti: 0 },
+              ),
+            }
+          : s,
+      );
+      return ricalcolaStato({ ...x, sezioni, avvioDeciso: true });
+    }),
+  );
+  return toccati;
+}
+
+/** «No, ogni mese»: resta tutto com'è, ma la domanda non torna più. */
+export function tieniAvvioOgniMese(lavoroId: string) {
+  const l = read().find((x) => x.id === lavoroId);
+  if (!l) return;
+  const ids = new Set(giroDi(l).map((x) => x.id));
+  write(read().map((x) => (ids.has(x.id) ? { ...x, avvioDeciso: true } : x)));
+}
+
+/** Ci ha ripensato per UN mese: le voci saltate tornano da fare. */
+export function riapriAvvioDelMese(lavoroId: string) {
+  write(
+    read().map((x) => {
+      if (x.id !== lavoroId) return x;
+      const sezioni = (x.sezioni ?? []).map((s) => ({
+        ...s,
+        step: s.step.map((st) =>
+          st.saltato
+            ? { ...st, fatto: false, saltato: false, fattoAt: undefined, minuti: undefined }
+            : st,
+        ),
+      }));
+      return ricalcolaStato({ ...x, sezioni });
+    }),
+  );
+}
+
+/** Ha voci di avvio saltate (fatte il primo mese)? */
+export function haAvvioSaltato(l: Lavoro): boolean {
+  return (l.sezioni ?? []).some((s) => s.step.some((st) => st.saltato));
 }
 
 /** Un progetto per id, letto fresco (per i moduli, non per i componenti). */

@@ -203,7 +203,7 @@ const rigaNelMese = (r: RigaPreventivo): number => {
 function stepFatti(d: DatiFonti) {
   return d.lavori.flatMap((l) =>
     stepDi(l)
-      .filter((s) => s.fatto)
+      .filter((s) => s.fatto && !s.saltato)
       .map((s) => ({ lavoro: l, step: s })),
   );
 }
@@ -456,7 +456,7 @@ export const FONTI: FonteReport[] = [
         .filter((l) => (l.sezioni?.length ?? 0) > 0)
         .map((l) => {
           const step = stepDi(l);
-          const fatti = step.filter((s) => s.fatto);
+          const fatti = step.filter((s) => s.fatto && !s.saltato);
           return {
             id: l.id,
             cliente: l.cliente ?? "",

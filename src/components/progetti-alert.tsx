@@ -40,6 +40,13 @@ import {
   decidiScadenza,
   stepDi,
   avvioFatto,
+  avvioDaChiedere,
+  saltaAvvioAltriMesi,
+  tieniAvvioOgniMese,
+  riapriAvvioDelMese,
+  haAvvioSaltato,
+  giroDi,
+  getLavoro,
   progettoConcluso,
   statoStep,
   puoVedereProgetto,
@@ -603,6 +610,8 @@ function RigaProgetto({
   ).length;
   const senzaOre = fattiSenzaTempo >= 3 && minutiProgetto(l) === 0;
   const avvio = avvioFatto(l);
+  // il progetto concluso si tocca solo da Admin (vale anche per l'avvio)
+  const soloLettura = progettoConcluso(l) && !isAdmin;
   // Dal 28/08/2026 la data mostrata è sempre e solo la CONSEGNA dei
   // lavori: le tappe del piano («da mandare entro», «ok entro») non
   // esistono più.
@@ -800,6 +809,25 @@ function RigaProgetto({
                     </span>
                   )}
                   {chiusa && <Lock className="h-3 w-3 text-slate-400" />}
+                  {/* L'AVVIO FATTO IL PRIMO MESE (09/09/2026): qui le voci
+                      sono saltate; se per questo mese serve rifarle, un click */}
+                  {sez.bloccante && sez.step.some((s) => s.saltato) && (
+                    <>
+                      <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-medium text-slate-600">
+                        fatta il primo mese
+                      </span>
+                      {!soloLettura && (
+                        <button
+                          type="button"
+                          onClick={() => riapriAvvioDelMese(l.id)}
+                          title="Per questo mese la check-list va rifatta: le voci tornano da fare"
+                          className="text-[10px] font-medium text-blue-700 hover:underline"
+                        >
+                          rifalla questo mese
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
                 <ul className="mt-0.5 space-y-0.5">
                   {sez.step.map((s) => (
@@ -845,6 +873,12 @@ function RigaStep({
   // invece di doverlo togliere ogni volta che non c'è
   const [durata, setDurata] = useState(0);
   const [errore, setErrore] = useState("");
+  // LA DOMANDA SULL'AVVIO (09/09/2026): compare una volta sola, appena
+  // questa spunta chiude la check-list di avvio del primo mese lavorato
+  const [chiedi, setChiedi] = useState(false);
+  const controllaAvvio = () => {
+    if (avvioDaChiedere(getLavoro(lavoro.id))) setChiedi(true);
+  };
 
   // Il progetto concluso si tocca solo da Admin.
   const soloLettura = progettoConcluso(lavoro) && !isAdmin;
@@ -954,6 +988,7 @@ function RigaStep({
       assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
     });
     setApri(false);
+    if (concludi) controllaAvvio();
   };
 
   return (
@@ -1002,6 +1037,14 @@ function RigaStep({
         >
           {s.testo}
         </span>
+        {s.saltato && (
+          <span
+            title="Fatta il primo mese del servizio: qui non conta ore"
+            className="shrink-0 rounded-full bg-white/70 px-1.5 text-[10px] font-medium text-slate-600"
+          >
+            fatta il primo mese
+          </span>
+        )}
 
         {/* Quando è e quanto dura: sempre visibile una volta programmato */}
         {s.quando && (
@@ -1065,6 +1108,7 @@ function RigaStep({
                     assegnatoA: s.assegnatoA ?? chiSei?.id,
                     assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
                   });
+                  controllaAvvio();
                 }}
                 title="Segna come fatto (data di oggi, senza tempo: si aggiunge dal riquadro)"
                 className="grid h-5 w-5 place-items-center rounded bg-white/70 hover:bg-white"
@@ -1131,6 +1175,45 @@ function RigaStep({
               <Trash2 className="h-3 w-3" /> Togli dal calendario
             </button>
           )}
+        </div>
+      )}
+
+      {/* LA DOMANDA, una volta sola per contratto: la check-list di avvio
+          va rifatta negli altri mesi? Sì = negli altri mesi le voci
+          risultano fatte il primo mese (zero ore) e gli step si sbloccano. */}
+      {chiedi && (
+        <div className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">
+          <p className="font-semibold">
+            Check-list di avvio completata. Confermi che non vada rifatta per
+            gli altri {giroDi(lavoro).length - 1} mesi di questo servizio?
+          </p>
+          <p className="mt-0.5 text-amber-800">
+            Se sì, negli altri mesi le voci risultano «fatte il primo mese»,
+            senza ore, e gli step di quei mesi si sbloccano subito. Per un
+            singolo mese si può sempre rifarla dalla sua check-list.
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                saltaAvvioAltriMesi(lavoro.id);
+                setChiedi(false);
+              }}
+              className="rounded-md bg-emerald-600 px-2 py-1 font-medium text-white hover:bg-emerald-700"
+            >
+              Sì, basta questa volta
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                tieniAvvioOgniMese(lavoro.id);
+                setChiedi(false);
+              }}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              No, ogni mese
+            </button>
+          </div>
         </div>
       )}
 
