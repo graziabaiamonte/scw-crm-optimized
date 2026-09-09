@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
 import { GlobalSearch } from "@/components/global-search";
+import { ContattoAlVolo } from "@/components/contatto-al-volo";
 import { PannelloRelazioni } from "@/components/pannello-relazioni";
 import {
   useTeam,
@@ -220,6 +221,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ricarica resta UN CLICK — mai strappare la pagina di mano a
               chi sta scrivendo una bozza. */}
           <AvvisoNovita />
+          {/* CONTATTO AL VOLO (09/09/2026): un nominativo segnato in dieci
+              secondi da qualunque pagina, senza passare dall'anagrafica */}
+          <ContattoAlVolo />
           {/* CALENDARIO: sta qui, tra le icone in alto a destra */}
           <Link
             href={CALENDARIO.href}

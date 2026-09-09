@@ -691,17 +691,17 @@ export default function DatiProvaPage() {
 
     // 5-sexies) INTERAZIONI — il registro dei contatti avuti
     addInterazione({
-      contattoId: alfa.id,
+      aziendaId: alfa.id,
       tipo: "chiamata",
       testo: `${M}: sentito Marco, ok alla variante del logo`,
     });
     addInterazione({
-      contattoId: beta.id,
+      aziendaId: beta.id,
       tipo: "email",
       testo: `${M}: mandato il piano editoriale in approvazione`,
     });
     addInterazione({
-      contattoId: beta.id,
+      aziendaId: beta.id,
       tipo: "whatsapp",
       testo: `${M}: Giulia conferma la call di venerdì`,
     });

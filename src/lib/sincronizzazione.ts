@@ -465,20 +465,32 @@ const TABELLE: Tabella[] = [
       ["consensoOrigine", "consenso_origine"],
       // 25/08/2026: le aree operative del contatto (id delle aree)
       ["areeOperative", "aree_operative", []],
+      // 09/09/2026: il prossimo contatto deciso nel diario
+      ["risentireIl", "risentire_il"],
       ["assegnatoA", "assegnato_a"],
       ...FIRMA,
     ],
   },
+  // ── IL DIARIO «COSA ABBIAMO FATTO» (09/09/2026, blocco 27) ───────────
+  // Una voce può stare su una persona, su un'azienda o su tutte e due.
   {
     chiave: "crm-interazioni",
     tabella: "interazioni",
     colonne: [
       ...BASE,
-      ["contattoId", "azienda_id"],
+      ["personaId", "contatto_id"],
+      ["aziendaId", "azienda_id"],
       ["tipo", "tipo"],
       ["testo", "testo"],
       ["data", "data"],
+      ["risentireIl", "risentire_il"],
+      ...FIRMA,
     ],
+    // le voci di prima chiamavano l'azienda `contattoId`
+    prima: (locale) =>
+      locale.contattoId && !locale.aziendaId
+        ? { ...locale, aziendaId: locale.contattoId }
+        : locale,
   },
   {
     chiave: "crm-note",

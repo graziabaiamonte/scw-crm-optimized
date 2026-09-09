@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   Sun,
+  PhoneOutgoing,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -40,8 +41,16 @@ import { useCompiti } from "@/lib/compiti-store";
 import {
   usePersone,
   giorniAllaRicorrenza,
+  giorniAlRisentire,
   TIPO_RICORRENZA_LABELS,
+  type PersonaContatto,
 } from "@/lib/persone-store";
+import {
+  useTutteInterazioni,
+  ultimaInterazioneDi,
+  TIPO_INTERAZIONE_LABELS,
+} from "@/lib/interazioni-store";
+import { fmtGiorno, testoGiorni } from "@/components/diario-contatto";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { WidgetDashboard } from "@/components/widget-dashboard";
 
@@ -109,10 +118,36 @@ export default function DashboardPage() {
   const eventi = useEventi();
   const compiti = useCompiti();
   const persone = usePersone();
+  const interazioni = useTutteInterazioni();
   // quale riquadro è aperto sull'elenco dei dettagli
-  const [aperto, setAperto] = useState<"" | "giornata" | "progetti">("");
+  const [aperto, setAperto] = useState<
+    "" | "giornata" | "progetti" | "risentire"
+  >("");
 
   const vedeTutto = role === "admin" || role === "responsabile";
+  const commerciale = role === "venditore" || vedeTutto;
+
+  // ── DA RISENTIRE (09/09/2026): i contatti a freddo con un «risentire
+  // il» arrivato o passato. Riquadro suo, NON nella sveglia (che è dei
+  // progetti): il venditore vede i suoi, direzione e capo tutti. ──────
+  const mioContatto = (p: PersonaContatto) =>
+    p.creatoDaId === chiSei?.id ||
+    p.assegnatoA === chiSei?.id ||
+    (p.assegnatiA ?? []).includes(chiSei?.id ?? "");
+  const conPromemoria = commerciale
+    ? persone
+        .filter((p) => giorniAlRisentire(p) !== null)
+        .filter((p) => vedeTutto || mioContatto(p))
+        .sort((a, b) => (a.risentireIl ?? "").localeCompare(b.risentireIl ?? ""))
+    : [];
+  const daRisentire = conPromemoria.filter(
+    (p) => (giorniAlRisentire(p) ?? 1) <= 0,
+  );
+  // …e quelli dei prossimi 7 giorni, per pianificare
+  const prossimi = conPromemoria.filter((p) => {
+    const g = giorniAlRisentire(p) ?? 0;
+    return g > 0 && g <= 7;
+  });
 
   // ── LA GIORNATA DI OGGI: solo cose di OGGI, di chi è entrato ──────────
   const voci: VoceGiornata[] = [];
@@ -242,7 +277,12 @@ export default function DashboardPage() {
       </div>
 
       {/* ── I DUE RIQUADRI: solo il totale; il click apre l'elenco ── */}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div
+        className={cn(
+          "grid gap-3 sm:grid-cols-2",
+          commerciale && "lg:grid-cols-3",
+        )}
+      >
         <Riquadro
           label={vedeTutto ? "La giornata di oggi" : "La mia giornata"}
           value={totaleGiornata}
@@ -263,7 +303,57 @@ export default function DashboardPage() {
             setAperto(aperto === "progetti" ? "" : "progetti")
           }
         />
+        {commerciale && (
+          <Riquadro
+            label="Da risentire"
+            value={daRisentire.length}
+            icon={PhoneOutgoing}
+            nota={
+              prossimi.length > 0
+                ? `contatti da risentire oggi o in ritardo · ${prossimi.length} nei prossimi 7 giorni`
+                : "contatti a freddo da risentire oggi o in ritardo"
+            }
+            aperto={aperto === "risentire"}
+            onToggle={() =>
+              setAperto(aperto === "risentire" ? "" : "risentire")
+            }
+          />
+        )}
       </div>
+
+      {/* ── DA RISENTIRE: la riga apre la scheda col diario ── */}
+      {aperto === "risentire" && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          {daRisentire.length === 0 && prossimi.length === 0 ? (
+            <Empty>
+              Nessuno da risentire: il «risentire il…» si decide scrivendo
+              nel diario del contatto, o dal contatto al volo in alto.
+            </Empty>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {daRisentire.map((p) => (
+                <RigaDaRisentire
+                  key={p.id}
+                  p={p}
+                  ultima={ultimaInterazioneDi(interazioni, p.id)}
+                />
+              ))}
+              {prossimi.length > 0 && (
+                <li className="bg-slate-50 px-3 py-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                  Prossimi 7 giorni
+                </li>
+              )}
+              {prossimi.map((p) => (
+                <RigaDaRisentire
+                  key={p.id}
+                  p={p}
+                  ultima={ultimaInterazioneDi(interazioni, p.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* ── L'ELENCO DEI DETTAGLI: righe fitte come nella sveglia ⏰ ── */}
       {aperto === "giornata" && (
@@ -414,6 +504,50 @@ function RigaProgettoAperto({ l }: { l: Lavoro }) {
           {fmtData(l.scadenza)}
         </span>
       </button>
+    </li>
+  );
+}
+
+// Un contatto da risentire: nome, azienda, l'ultima cosa scritta nel
+// diario e quanto manca. Il click apre la scheda col diario pronto.
+function RigaDaRisentire({
+  p,
+  ultima,
+}: {
+  p: PersonaContatto;
+  ultima?: { tipo: keyof typeof TIPO_INTERAZIONE_LABELS; testo?: string };
+}) {
+  const g = giorniAlRisentire(p) ?? 0;
+  return (
+    <li>
+      <Link
+        href={`/contatti?apri=${p.id}`}
+        className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50"
+      >
+        <PhoneOutgoing className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
+          {p.nome}
+          <span className="ml-1.5 font-normal text-slate-400">
+            {p.aziendaNome ? `· ${p.aziendaNome} ` : ""}
+            {ultima
+              ? `· ${TIPO_INTERAZIONE_LABELS[ultima.tipo]}${ultima.testo ? `: ${ultima.testo}` : ""}`
+              : ""}
+            {p.telefono ? ` · ${p.telefono}` : ""}
+          </span>
+        </span>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+            g < 0
+              ? "bg-red-100 text-red-700"
+              : g === 0
+                ? "bg-amber-100 text-amber-800"
+                : "bg-slate-100 text-slate-600",
+          )}
+        >
+          {fmtGiorno(p.risentireIl)} · {testoGiorni(g)}
+        </span>
+      </Link>
     </li>
   );
 }

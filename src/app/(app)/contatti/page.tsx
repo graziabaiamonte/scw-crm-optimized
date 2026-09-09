@@ -4,7 +4,12 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Contact, Plus, X, KeyRound } from "lucide-react";
+import { Contact, Plus, X, KeyRound, BellRing } from "lucide-react";
+import {
+  DiarioContatto,
+  fmtGiorno,
+  testoGiorni,
+} from "@/components/diario-contatto";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -27,6 +32,7 @@ import {
   addPersonaContatto,
   updatePersonaContatto,
   removePersonaContatto,
+  giorniAlRisentire,
   TIPI_RICORRENZA,
   TIPO_RICORRENZA_LABELS,
   type TipoRicorrenza,
@@ -69,6 +75,19 @@ function PaginaContatti() {
   const [apertaId, setApertaId] = useState<string | null>(
     () => params.get("apri"),
   );
+  // …e se il ?apri= cambia mentre si è già qui (dal «contatto al volo»
+  // o dalla Dashboard) la scheda giusta si apre lo stesso (09/09/2026).
+  const apriParam = params.get("apri");
+  const [ultimoApri, setUltimoApri] = useState(apriParam);
+  if (apriParam !== ultimoApri) {
+    // stato derivato dall'indirizzo: si aggiusta durante il disegno,
+    // senza passare da un effetto (regola di React)
+    setUltimoApri(apriParam);
+    if (apriParam) {
+      setApertaId(apriParam);
+      setFormAperto(false);
+    }
+  }
   const inModifica = persone.find((p) => p.id === apertaId) ?? null;
   const setInModifica = (p: PersonaContatto | null) => setApertaId(p?.id ?? null);
   const numeri = useNumeri("contatti", persone);
@@ -179,6 +198,31 @@ function PaginaContatti() {
           <span className="text-slate-300">—</span>
         ),
     },
+    // «RISENTIRE IL…» (09/09/2026): il prossimo contatto deciso nel diario
+    {
+      key: "risentire",
+      label: "Da risentire",
+      filtro: (r) => r.risentireIl ?? "",
+      render: (r) => {
+        const g = giorniAlRisentire(r);
+        if (g === null) return <span className="text-slate-300">—</span>;
+        return (
+          <span
+            className={cn(
+              "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+              g < 0
+                ? "bg-red-100 text-red-700"
+                : g === 0
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-slate-100 text-slate-600",
+            )}
+          >
+            <BellRing className="h-3 w-3" />
+            {fmtGiorno(r.risentireIl)} · {testoGiorni(g)}
+          </span>
+        );
+      },
+    },
     {
       key: "assegnati",
       label: "Assegnato a",
@@ -225,17 +269,23 @@ function PaginaContatti() {
       </div>
 
       {aperta ? (
-        <FormPersona
-          persona={inModifica}
-          aziende={aziendeVisibili.map((a) => ({
-            id: a.id,
-            nome: a.azienda || a.nome,
-          }))}
-          onDone={() => {
-            setFormAperto(false);
-            setInModifica(null);
-          }}
-        />
+        <>
+          <FormPersona
+            persona={inModifica}
+            aziende={aziendeVisibili.map((a) => ({
+              id: a.id,
+              nome: a.azienda || a.nome,
+            }))}
+            onDone={() => {
+              setFormAperto(false);
+              setInModifica(null);
+            }}
+          />
+          {/* IL DIARIO «COSA ABBIAMO FATTO» (09/09/2026): sotto la scheda,
+              solo per un contatto già salvato. Non è una relazione ma la
+              storia del contatto stesso, per questo sta qui e non a destra. */}
+          {inModifica && <DiarioContatto persona={inModifica} />}
+        </>
       ) : (
         <ListaTabella
           righe={persone}

@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
+import { rimuoviInterazioniDi } from "@/lib/interazioni-store";
 
 export type PersonaContatto = {
   id: string;
@@ -38,6 +39,13 @@ export type PersonaContatto = {
    * MIRARE le newsletter. L'elenco vive in aree-operative-store.
    */
   areeOperative?: string[];
+  /**
+   * «RISENTIRE IL…» (09/09/2026): la data viva del prossimo contatto,
+   * decisa dal venditore scrivendo nel diario. Una sola per persona: la
+   * Dashboard la mostra nel riquadro «Da risentire» quando arriva o è
+   * passata; si azzera scrivendo la voce successiva o col «fatto».
+   */
+  risentireIl?: string; // "YYYY-MM-DD"
   assegnatoA?: string; // id persona del team che lo gestisce
   assegnatiA?: string[]; // persone del CRM da tenere informate (Alert)
   // Chi ha inserito il contatto: firmato dallo store, serve ai report
@@ -81,6 +89,19 @@ export function giorniAllaRicorrenza(p: PersonaContatto): number | null {
   );
   if (prossima < oggi) prossima.setFullYear(oggi.getFullYear() + 1);
   return Math.round((prossima.getTime() - oggi.getTime()) / 86400000);
+}
+
+/**
+ * Quanti giorni mancano al «risentire il» (0 = oggi, negativo = in
+ * ritardo). null = nessun promemoria.
+ */
+export function giorniAlRisentire(p: PersonaContatto): number | null {
+  if (!p.risentireIl) return null;
+  const d = new Date(p.risentireIl + "T00:00:00");
+  if (Number.isNaN(d.getTime())) return null;
+  const oggi = new Date();
+  oggi.setHours(0, 0, 0, 0);
+  return Math.round((d.getTime() - oggi.getTime()) / 86400000);
 }
 
 /** Lettura secca per moduli non-React (campanella, report). */
@@ -136,6 +157,9 @@ export function updatePersonaContatto(
 
 export function removePersonaContatto(id: string) {
   write(read().filter((p) => p.id !== id));
+  // il diario segue la persona (sul database lo fa la cascata; qui va
+  // fatto a mano, altrimenti restano voci orfane nel browser)
+  rimuoviInterazioniDi({ personaId: id });
 }
 
 function subscribe(l: () => void) {

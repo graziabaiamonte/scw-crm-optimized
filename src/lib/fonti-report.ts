@@ -273,23 +273,36 @@ export const FONTI: FonteReport[] = [
     id: "interazioni",
     nome: "Interazioni",
     unita: "interazioni",
-    descrizione: "Chiamate, email, WhatsApp e note registrate sulle aziende.",
+    descrizione:
+      "Il diario «cosa abbiamo fatto»: chiamate, email, WhatsApp, incontri e note su persone e aziende.",
     campi: [
+      { id: "contatto", nome: "Contatto", tipo: "testo" },
       { id: "azienda", nome: "Azienda", tipo: "testo" },
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "testo", nome: "Testo", tipo: "testo" },
+      { id: "chi", nome: "Scritta da", tipo: "testo" },
       { id: "data", nome: "Quando", tipo: "data" },
       { id: "mese", nome: "Mese", tipo: "mese" },
+      { id: "risentire", nome: "Risentire il", tipo: "data" },
     ],
     righe: (d) =>
-      d.interazioni.map((i) => ({
-        id: i.id,
-        azienda: nomeAzienda(d.aziende.find((a) => a.id === i.contattoId)),
-        tipo: TIPO_INTERAZIONE_LABELS[i.tipo],
-        testo: i.testo ?? "",
-        data: i.data,
-        mese: mese(i.data),
-      })),
+      d.interazioni.map((i) => {
+        const persona = i.personaId
+          ? d.persone.find((p) => p.id === i.personaId)
+          : undefined;
+        const aziendaId = i.aziendaId ?? persona?.aziendaId;
+        return {
+          id: i.id,
+          contatto: persona?.nome ?? "",
+          azienda: nomeAzienda(d.aziende.find((a) => a.id === aziendaId)),
+          tipo: TIPO_INTERAZIONE_LABELS[i.tipo],
+          testo: i.testo ?? "",
+          chi: i.creatoDaNome ?? "",
+          data: i.data,
+          mese: mese(i.data),
+          risentire: i.risentireIl ?? "",
+        };
+      }),
   },
 
   {
