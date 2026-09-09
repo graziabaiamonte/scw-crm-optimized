@@ -4,12 +4,18 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Contact, Plus, X, KeyRound, BellRing } from "lucide-react";
+import { Contact, Plus, X, KeyRound, BellRing, CalendarDays } from "lucide-react";
 import {
   DiarioContatto,
   fmtGiorno,
   testoGiorni,
 } from "@/components/diario-contatto";
+import {
+  useTutteInterazioni,
+  ultimoStepFatto,
+  TIPO_INTERAZIONE_LABELS,
+} from "@/lib/interazioni-store";
+import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -69,6 +75,9 @@ function PaginaContatti() {
   const gruppi = useGruppi();
   // sottoscrizione alle aree: la colonna «Aree» si ridisegna se cambiano
   useAreeOperative();
+  // per la colonna «Ultimo step» (09/09/2026)
+  const interazioni = useTutteInterazioni();
+  const opportunita = useOpportunita();
   const zone = zoneVisibili(role);
   const [formAperto, setFormAperto] = useState(false);
   // Arrivando dalle RELAZIONI (?apri=<id>) la scheda si apre già aperta.
@@ -223,6 +232,36 @@ function PaginaContatti() {
         );
       },
     },
+    // «ULTIMO STEP» (09/09/2026): l'ultima cosa fatta col contatto e su
+    // quante opportunità aperte si sta muovendo
+    {
+      key: "ultimoStep",
+      label: "Ultimo step",
+      filtro: (r) => {
+        const u = ultimoStepFatto(interazioni, { personaId: r.id });
+        return u ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${u.testo ?? ""}` : "";
+      },
+      render: (r) => {
+        const u = ultimoStepFatto(interazioni, { personaId: r.id });
+        const aperte = opportunitaDi(opportunita, { personaId: r.id }).filter(
+          (o) => o.stato === "aperta",
+        );
+        if (!u && aperte.length === 0)
+          return <span className="text-slate-300">—</span>;
+        return (
+          <span className="block max-w-[16rem] truncate text-xs text-slate-600">
+            {u
+              ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${new Date(u.data).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}${u.testo ? `: ${u.testo}` : ""}`
+              : "nessuno step"}
+            {aperte.length > 0 && (
+              <span className="ml-1 rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
+                {aperte.map((o) => o.areaNome).join(", ")}
+              </span>
+            )}
+          </span>
+        );
+      },
+    },
     {
       key: "assegnati",
       label: "Assegnato a",
@@ -255,16 +294,25 @@ function PaginaContatti() {
         {/* Il pulsante Password sta DENTRO la scheda del singolo contatto;
             con una scheda aperta il Crea si nasconde (si torna con la X). */}
         {!aperta && (
-          <button
-            type="button"
-            onClick={() => {
-              setInModifica(null);
-              setFormAperto(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            <Plus className="h-4 w-4" /> Crea
-          </button>
+          <div className="flex items-center gap-2">
+            {/* il calendario A PARTE dei venditori (09/09/2026) */}
+            <Link
+              href="/contatti/calendario"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <CalendarDays className="h-4 w-4" /> Calendario vendite
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setInModifica(null);
+                setFormAperto(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              <Plus className="h-4 w-4" /> Crea
+            </button>
+          </div>
         )}
       </div>
 

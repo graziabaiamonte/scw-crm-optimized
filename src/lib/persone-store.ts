@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 import { rimuoviInterazioniDi } from "@/lib/interazioni-store";
+import { rimuoviOpportunitaDi } from "@/lib/opportunita-store";
 
 export type PersonaContatto = {
   id: string;
@@ -160,6 +161,7 @@ export function removePersonaContatto(id: string) {
   // il diario segue la persona (sul database lo fa la cascata; qui va
   // fatto a mano, altrimenti restano voci orfane nel browser)
   rimuoviInterazioniDi({ personaId: id });
+  rimuoviOpportunitaDi({ personaId: id });
 }
 
 function subscribe(l: () => void) {

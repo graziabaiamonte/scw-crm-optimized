@@ -20,7 +20,10 @@ import {
   Link2,
   X,
   Euro,
+  Sparkles,
 } from "lucide-react";
+import { useOpportunita, opportunitaDi, STATO_OPPORTUNITA_LABELS } from "@/lib/opportunita-store";
+import { useTutteInterazioni, ultimoStepFatto, TIPO_INTERAZIONE_LABELS } from "@/lib/interazioni-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { useContesto, TIPO_CONTESTO_LABELS } from "@/lib/contesto-store";
@@ -55,6 +58,7 @@ import { getContatto } from "@/lib/contatti-store";
 import { CercaSharepoint } from "@/components/cerca-sharepoint";
 
 type ChiaveVoce =
+  | "opportunita"
   | "piani"
   | "contatti"
   | "aziende"
@@ -76,6 +80,8 @@ export function PannelloRelazioni() {
   const documenti = useDocumenti();
   const piani = usePiani();
   const costi = useCosti();
+  const opportunita = useOpportunita();
+  const interazioni = useTutteInterazioni();
   const [aperta, setAperta] = useState<ChiaveVoce | null>(null);
   const [suMobile, setSuMobile] = useState(false);
   const [collega, setCollega] = useState(false);
@@ -126,6 +132,15 @@ export function PannelloRelazioni() {
   })();
 
   const dati = {
+    // LE OPPORTUNITÀ (09/09/2026): sul contatto le sue, sull'azienda tutte
+    // quelle dei suoi contatti (e le sue proprie). Il click porta alla
+    // timeline nel calendario vendite.
+    opportunita:
+      contesto.tipo === "contatto"
+        ? opportunitaDi(opportunita, { personaId: contesto.id })
+        : contesto.tipo === "azienda"
+          ? opportunitaDi(opportunita, { aziendaId: contesto.id })
+          : [],
     contatti: aziendaId
       ? persone.filter((p) => p.aziendaId === aziendaId)
       : [],
@@ -175,6 +190,13 @@ export function PannelloRelazioni() {
   };
   const voci: Voce[] = (
     [
+      {
+        key: "opportunita",
+        label: "Opportunità",
+        icon: Sparkles,
+        n: dati.opportunita.length,
+        mostra: contesto.tipo === "contatto" || contesto.tipo === "azienda",
+      },
       {
         key: "contatti",
         label: "Contatti",
@@ -311,6 +333,37 @@ export function PannelloRelazioni() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Tutte le relazioni
           </button>
+
+          {aperta === "opportunita" && (
+            <Elenco vuoto="Nessuna opportunità: si apre dal diario del contatto o dal calendario vendite.">
+              {dati.opportunita.map((o) => {
+                const ultimo = ultimoStepFatto(interazioni, { opportunitaId: o.id });
+                const chi =
+                  contesto.tipo === "azienda" && o.personaNome
+                    ? `${o.personaNome} · `
+                    : "";
+                return (
+                  <Voce
+                    key={o.id}
+                    titolo={`${o.areaNome} · ${STATO_OPPORTUNITA_LABELS[o.stato]}`}
+                    sotto={
+                      chi +
+                      (ultimo
+                        ? `${TIPO_INTERAZIONE_LABELS[ultimo.tipo]} ${fmtData(ultimo.data)}${ultimo.testo ? `: ${ultimo.testo}` : ""}`
+                        : "nessuno step ancora")
+                    }
+                    onApri={() =>
+                      vai(
+                        o.personaId
+                          ? `/contatti/calendario?contatto=${o.personaId}&opportunita=${o.id}`
+                          : `/contatti/calendario?azienda=${o.aziendaId ?? ""}&opportunita=${o.id}`,
+                      )
+                    }
+                  />
+                );
+              })}
+            </Elenco>
+          )}
 
           {aperta === "contatti" && (
             <Elenco vuoto="Nessun contatto per questa azienda.">

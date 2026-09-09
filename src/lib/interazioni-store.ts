@@ -9,6 +9,11 @@
 // dei venditori. Ogni voce può stare su una persona, su un'azienda, o su
 // tutte e due. Regola voluta dall'utente: VELOCE e SENZA CAMPI OBBLIGATORI —
 // una voce può essere anche solo «Chiamata», senza una parola di testo.
+//
+// UNA VOCE È UNO STEP (sempre 09/09/2026, col calendario vendite): se
+// `fatto` è vero è una cosa successa, se è falso è in PROGRAMMA e compare
+// nel calendario vendite alla sua data. Con `opportunitaId` lo step entra
+// nella timeline di quell'opportunità (contatto × area operativa).
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
@@ -34,9 +39,15 @@ export type Interazione = {
   personaId?: string;
   /** l'azienda (tabella `aziende`) — quella della persona, o da sola */
   aziendaId?: string;
+  /** l'opportunità (contatto × area) di cui questo step fa parte */
+  opportunitaId?: string;
   tipo: TipoInterazione;
   testo?: string;
-  data: string; // ISO: quando è successo
+  data: string; // ISO: quando è successo, o quando è in programma
+  /** vero = successo; falso = in programma (calendario vendite) */
+  fatto: boolean;
+  /** quanto dura lo step in programma (minuti) */
+  durataMin?: number;
   /** «risentire il…» deciso in questa voce ("YYYY-MM-DD") */
   risentireIl?: string;
   // chi l'ha scritta: firmato dallo store
@@ -62,13 +73,20 @@ function read(): Interazione[] {
   if (cache) return cache;
   if (typeof window === "undefined") return EMPTY;
   try {
-    const grezze = JSON.parse(leggiLocale(KEY) || "[]") as (Interazione & {
+    const grezze = JSON.parse(leggiLocale(KEY) || "[]") as (Omit<
+      Interazione,
+      "fatto"
+    > & {
       contattoId?: string;
+      fatto?: boolean;
     })[];
-    // le voci di prima del 09/09/2026 chiamavano l'azienda `contattoId`
-    cache = grezze.map(({ contattoId, ...i }) =>
-      contattoId && !i.aziendaId ? { ...i, aziendaId: contattoId } : i,
-    );
+    cache = grezze.map(({ contattoId, ...i }) => ({
+      ...i,
+      // le voci di prima del 09/09/2026 chiamavano l'azienda `contattoId`
+      ...(contattoId && !i.aziendaId ? { aziendaId: contattoId } : {}),
+      // …e non sapevano di essere step: una voce scritta è una cosa fatta
+      fatto: i.fatto !== false,
+    }));
   } catch {
     cache = [];
   }
@@ -86,11 +104,15 @@ function write(next: Interazione[]) {
 export function addInterazione(i: {
   personaId?: string;
   aziendaId?: string;
+  opportunitaId?: string;
   tipo: TipoInterazione;
   testo?: string;
   risentireIl?: string;
-  /** quando è successo; se manca, adesso */
+  /** quando è successo (o quando è in programma); se manca, adesso */
   data?: string;
+  /** falso = in programma; se manca, è una cosa fatta */
+  fatto?: boolean;
+  durataMin?: number;
 }): Interazione {
   const adesso = new Date().toISOString();
   const item: Interazione = {
@@ -100,6 +122,7 @@ export function addInterazione(i: {
     risentireIl: i.risentireIl || undefined,
     id: crypto.randomUUID(),
     data: i.data ?? adesso,
+    fatto: i.fatto !== false,
     createdAt: adesso,
   };
   write([item, ...read()]);
@@ -134,10 +157,16 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
-/** Le voci di una persona, o di un'azienda (dalla più recente). */
+/** Lettura secca per moduli non-React. */
+export function interazioniTutte(): Interazione[] {
+  return read();
+}
+
+/** Le voci di una persona, di un'azienda o di un'opportunità (dalla più recente). */
 export function useInterazioni(filtro: {
   personaId?: string;
   aziendaId?: string;
+  opportunitaId?: string;
 }): Interazione[] {
   const all = useSyncExternalStore(
     subscribe,
@@ -148,7 +177,8 @@ export function useInterazioni(filtro: {
     .filter(
       (i) =>
         (filtro.personaId && i.personaId === filtro.personaId) ||
-        (filtro.aziendaId && i.aziendaId === filtro.aziendaId),
+        (filtro.aziendaId && i.aziendaId === filtro.aziendaId) ||
+        (filtro.opportunitaId && i.opportunitaId === filtro.opportunitaId),
     )
     .sort((a, b) => b.data.localeCompare(a.data));
 }
@@ -167,10 +197,41 @@ export function ultimaInterazioneDi(
   tutte: Interazione[],
   personaId: string,
 ): Interazione | undefined {
+  return ultimoStepFatto(tutte, { personaId });
+}
+
+/** L'ultimo step FATTO di una persona, di un'azienda o di un'opportunità. */
+export function ultimoStepFatto(
+  tutte: Interazione[],
+  di: { personaId?: string; aziendaId?: string; opportunitaId?: string },
+): Interazione | undefined {
   let ultima: Interazione | undefined;
   for (const i of tutte) {
-    if (i.personaId !== personaId) continue;
+    if (!i.fatto) continue;
+    const mio =
+      (di.personaId && i.personaId === di.personaId) ||
+      (di.aziendaId && i.aziendaId === di.aziendaId) ||
+      (di.opportunitaId && i.opportunitaId === di.opportunitaId);
+    if (!mio) continue;
     if (!ultima || i.data > ultima.data) ultima = i;
   }
   return ultima;
+}
+
+/** Il prossimo step IN PROGRAMMA (il più vicino nel tempo). */
+export function prossimoStep(
+  tutte: Interazione[],
+  di: { personaId?: string; aziendaId?: string; opportunitaId?: string },
+): Interazione | undefined {
+  let prossimo: Interazione | undefined;
+  for (const i of tutte) {
+    if (i.fatto) continue;
+    const mio =
+      (di.personaId && i.personaId === di.personaId) ||
+      (di.aziendaId && i.aziendaId === di.aziendaId) ||
+      (di.opportunitaId && i.opportunitaId === di.opportunitaId);
+    if (!mio) continue;
+    if (!prossimo || i.data < prossimo.data) prossimo = i;
+  }
+  return prossimo;
 }

@@ -12,7 +12,8 @@
 // Proprietà/Amministrazione non li vede (stessa regola dei prezzi a video).
 import { useContatti, type Contatto } from "@/lib/contatti-store";
 import { usePersone, type PersonaContatto, TIPO_RICORRENZA_LABELS } from "@/lib/persone-store";
-import { useTutteInterazioni, TIPO_INTERAZIONE_LABELS, type Interazione } from "@/lib/interazioni-store";
+import { useTutteInterazioni, TIPO_INTERAZIONE_LABELS, ultimoStepFatto, type Interazione } from "@/lib/interazioni-store";
+import { useOpportunita, STATO_OPPORTUNITA_LABELS, type Opportunita } from "@/lib/opportunita-store";
 import {
   useArchivioPreventivi,
   statoPreventivo,
@@ -118,6 +119,7 @@ export type DatiFonti = {
   aziende: Contatto[];
   persone: PersonaContatto[];
   interazioni: Interazione[];
+  opportunita: Opportunita[];
   preventivi: PreventivoInviato[];
   lavori: Lavoro[];
   piani: Piano[];
@@ -137,6 +139,7 @@ export function useDatiFonti(): DatiFonti {
     aziende: useContatti(),
     persone: usePersone(),
     interazioni: useTutteInterazioni(),
+    opportunita: useOpportunita(),
     preventivi: useArchivioPreventivi(),
     lavori: useLavori(),
     piani: usePiani(),
@@ -281,6 +284,8 @@ export const FONTI: FonteReport[] = [
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "testo", nome: "Testo", tipo: "testo" },
       { id: "chi", nome: "Scritta da", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "area", nome: "Area (opportunità)", tipo: "testo" },
       { id: "data", nome: "Quando", tipo: "data" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "risentire", nome: "Risentire il", tipo: "data" },
@@ -291,6 +296,9 @@ export const FONTI: FonteReport[] = [
           ? d.persone.find((p) => p.id === i.personaId)
           : undefined;
         const aziendaId = i.aziendaId ?? persona?.aziendaId;
+        const opp = i.opportunitaId
+          ? d.opportunita.find((o) => o.id === i.opportunitaId)
+          : undefined;
         return {
           id: i.id,
           contatto: persona?.nome ?? "",
@@ -298,9 +306,55 @@ export const FONTI: FonteReport[] = [
           tipo: TIPO_INTERAZIONE_LABELS[i.tipo],
           testo: i.testo ?? "",
           chi: i.creatoDaNome ?? "",
+          stato: i.fatto ? "Fatto" : "In programma",
+          area: opp?.areaNome ?? "",
           data: i.data,
           mese: mese(i.data),
           risentire: i.risentireIl ?? "",
+        };
+      }),
+  },
+
+  // LE OPPORTUNITÀ (09/09/2026): contatto × area operativa, con stato,
+  // motivo di perdita e ultimo step. La base delle statistiche dei
+  // contatti a freddo (quante aperte per area, quante vinte, perché perse).
+  {
+    id: "opportunita",
+    nome: "Opportunità",
+    unita: "opportunità",
+    descrizione:
+      "I contatti a freddo in movimento su un'area operativa: aperte, vinte, perse (col motivo).",
+    campi: [
+      { id: "contatto", nome: "Contatto", tipo: "testo" },
+      { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "area", nome: "Area operativa", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "motivo", nome: "Motivo perdita", tipo: "testo" },
+      { id: "chi", nome: "Aperta da", tipo: "testo" },
+      { id: "step", nome: "Step fatti", tipo: "numero" },
+      { id: "ultimo", nome: "Ultimo step", tipo: "testo" },
+      { id: "apertaIl", nome: "Aperta il", tipo: "data" },
+      { id: "mese", nome: "Mese apertura", tipo: "mese" },
+      { id: "chiusaIl", nome: "Chiusa il", tipo: "data" },
+    ],
+    righe: (d) =>
+      d.opportunita.map((o) => {
+        const ultimo = ultimoStepFatto(d.interazioni, { opportunitaId: o.id });
+        return {
+          id: o.id,
+          contatto: o.personaNome ?? "",
+          azienda: o.aziendaNome ?? "",
+          area: o.areaNome,
+          stato: STATO_OPPORTUNITA_LABELS[o.stato],
+          motivo: o.motivoPerdita ?? "",
+          chi: o.creatoDaNome ?? "",
+          step: d.interazioni.filter((i) => i.opportunitaId === o.id && i.fatto).length,
+          ultimo: ultimo
+            ? `${TIPO_INTERAZIONE_LABELS[ultimo.tipo]}${ultimo.testo ? `: ${ultimo.testo}` : ""}`
+            : "",
+          apertaIl: o.apertaIl,
+          mese: mese(o.apertaIl),
+          chiusaIl: o.chiusaIl ?? "",
         };
       }),
   },

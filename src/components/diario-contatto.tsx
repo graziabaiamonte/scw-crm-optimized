@@ -9,7 +9,13 @@
 // registrare anche solo «Chiamata», senza testo; Invio aggiunge la voce.
 // Non passa dal «Salva modifiche» della scheda: ogni riga si salva da sé
 // nel momento in cui la scrivi, come un diario.
+//
+// Dal pomeriggio dello stesso giorno ogni riga è anche uno STEP di
+// un'OPPORTUNITÀ (contatto × area operativa): si sceglie l'opportunità
+// con una pastiglia, e il «risentire il» mette in programma uno step nel
+// calendario vendite. Le voci in programma compaiono qui con «fatto».
 import { useState } from "react";
+import Link from "next/link";
 import {
   Phone,
   Mail,
@@ -19,16 +25,29 @@ import {
   Trash2,
   BellRing,
   Check,
+  CalendarDays,
+  Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   useInterazioni,
-  addInterazione,
-  removeInterazione,
   TIPI_INTERAZIONE,
   TIPO_INTERAZIONE_LABELS,
+  prossimoStep,
   type TipoInterazione,
 } from "@/lib/interazioni-store";
+import {
+  useOpportunita,
+  opportunitaDi,
+  STATO_OPPORTUNITA_LABELS,
+} from "@/lib/opportunita-store";
+import { useAreeOperative } from "@/lib/aree-operative-store";
+import {
+  registraStep,
+  segnaStepFatto,
+  eliminaStep,
+  apriOpportunita,
+} from "@/lib/vendite";
 import {
   updatePersonaContatto,
   giorniAlRisentire,
@@ -135,32 +154,139 @@ export function CampoRisentire({
   );
 }
 
+/**
+ * Le pastiglie delle OPPORTUNITÀ di una persona: si sceglie a quale
+ * appartiene lo step (o nessuna), e con «+ area» se ne apre una nuova.
+ * Le usano il diario e il calendario vendite.
+ */
+export function SceltaOpportunita({
+  personaId,
+  aziendaId,
+  valore,
+  onChange,
+}: {
+  personaId?: string;
+  aziendaId?: string;
+  /** id dell'opportunità scelta, "" = nessuna */
+  valore: string;
+  onChange: (id: string) => void;
+}) {
+  const tutte = useOpportunita();
+  const aree = useAreeOperative();
+  const [nuova, setNuova] = useState(false);
+  const opps = opportunitaDi(tutte, { personaId, aziendaId }).filter(
+    (o) => o.stato === "aperta" || o.id === valore,
+  );
+  const areeLibere = aree.filter(
+    (a) => !opps.some((o) => o.areaId === a.id && o.stato === "aperta"),
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="text-xs font-medium text-slate-500">Opportunità</span>
+      <button
+        type="button"
+        onClick={() => onChange("")}
+        className={cn(
+          "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+          valore === ""
+            ? "border-slate-900 bg-slate-900 text-white"
+            : "border-slate-200 bg-white text-slate-500 hover:border-slate-400",
+        )}
+      >
+        nessuna
+      </button>
+      {opps.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          onClick={() => onChange(o.id)}
+          title={`${o.areaNome} · ${STATO_OPPORTUNITA_LABELS[o.stato]}`}
+          className={cn(
+            "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+            valore === o.id
+              ? "border-blue-700 bg-blue-700 text-white"
+              : "border-blue-200 bg-blue-50 text-blue-700 hover:border-blue-400",
+          )}
+        >
+          {o.areaNome}
+        </button>
+      ))}
+      {nuova ? (
+        <select
+          autoFocus
+          defaultValue=""
+          aria-label="Area della nuova opportunità"
+          onChange={(e) => {
+            if (!e.target.value) return;
+            const o = apriOpportunita({
+              personaId,
+              aziendaId,
+              areaId: e.target.value,
+            });
+            onChange(o.id);
+            setNuova(false);
+          }}
+          onBlur={() => setNuova(false)}
+          className="input !w-auto !py-0.5 text-[11px]"
+        >
+          <option value="">— area… —</option>
+          {areeLibere.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nome}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setNuova(true)}
+          disabled={areeLibere.length === 0}
+          title={
+            areeLibere.length === 0
+              ? "Nessun'altra area disponibile (si creano in Super Admin)"
+              : "Apri una nuova opportunità su un'area"
+          }
+          className="inline-flex items-center gap-0.5 rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] font-medium text-slate-500 hover:border-slate-900 hover:text-slate-900 disabled:opacity-40"
+        >
+          <Plus className="h-3 w-3" /> area
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
   const voci = useInterazioni({ personaId: persona.id });
+  const opps = useOpportunita();
   const [tipo, setTipo] = useState<TipoInterazione>("chiamata");
   const [testo, setTesto] = useState("");
   const [risentire, setRisentire] = useState("");
+  const [oppId, setOppId] = useState("");
   const [daEliminare, setDaEliminare] = useState<string | null>(null);
 
   const giorni = giorniAlRisentire(persona);
+  const prossimo = prossimoStep(voci, { personaId: persona.id });
+  const areaDi = (opportunitaId?: string) =>
+    opportunitaId ? opps.find((o) => o.id === opportunitaId)?.areaNome : undefined;
 
   const aggiungi = () => {
-    addInterazione({
+    registraStep({
       personaId: persona.id,
       aziendaId: persona.aziendaId,
+      opportunitaId: oppId || undefined,
       tipo,
       testo,
       risentireIl: risentire,
     });
-    // La data VIVA sulla persona: la nuova voce la decide. Se non ne
-    // mette una, il promemoria già arrivato (oggi o passato) si considera
-    // fatto e sparisce; uno futuro resta in piedi.
-    const scaduto = giorni !== null && giorni <= 0;
-    updatePersonaContatto(persona.id, {
-      risentireIl: risentire || (scaduto ? undefined : persona.risentireIl),
-    });
     setTesto("");
     setRisentire("");
+  };
+
+  // «fatto» sul promemoria: lo step in programma più vicino è fatto; se
+  // c'è solo la data vecchia (senza step), si toglie quella
+  const promemoriaFatto = () => {
+    if (prossimo) segnaStepFatto(prossimo.id);
+    else updatePersonaContatto(persona.id, { risentireIl: undefined });
   };
 
   return (
@@ -172,35 +298,41 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
             il diario di {persona.nome}
           </span>
         </h2>
-        {persona.risentireIl && giorni !== null && (
-          <span
-            className={cn(
-              "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
-              giorni < 0
-                ? "bg-red-100 text-red-700"
-                : giorni === 0
-                  ? "bg-amber-100 text-amber-800"
-                  : "bg-slate-100 text-slate-600",
-            )}
-          >
-            <BellRing className="h-3.5 w-3.5" />
-            Da risentire il {fmtGiorno(persona.risentireIl)} ·{" "}
-            {testoGiorni(giorni)}
-            <button
-              type="button"
-              onClick={() =>
-                updatePersonaContatto(persona.id, { risentireIl: undefined })
-              }
-              title="Segna come fatto: toglie il promemoria"
-              className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-white/70 px-1.5 text-[11px] hover:bg-white"
+        <span className="flex flex-wrap items-center gap-2">
+          {persona.risentireIl && giorni !== null && (
+            <span
+              className={cn(
+                "flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium",
+                giorni < 0
+                  ? "bg-red-100 text-red-700"
+                  : giorni === 0
+                    ? "bg-amber-100 text-amber-800"
+                    : "bg-slate-100 text-slate-600",
+              )}
             >
-              <Check className="h-3 w-3" /> fatto
-            </button>
-          </span>
-        )}
+              <BellRing className="h-3.5 w-3.5" />
+              Da risentire il {fmtGiorno(persona.risentireIl)} ·{" "}
+              {testoGiorni(giorni)}
+              <button
+                type="button"
+                onClick={promemoriaFatto}
+                title="Segna come fatto: toglie il promemoria"
+                className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-white/70 px-1.5 text-[11px] hover:bg-white"
+              >
+                <Check className="h-3 w-3" /> fatto
+              </button>
+            </span>
+          )}
+          <Link
+            href={`/contatti/calendario?contatto=${persona.id}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          >
+            <CalendarDays className="h-3.5 w-3.5" /> Calendario vendite
+          </Link>
+        </span>
       </div>
 
-      {/* LA RIGA NUOVA: tipo a pastiglie, testo libero, promemoria. Invio aggiunge. */}
+      {/* LA RIGA NUOVA: tipo a pastiglie, testo libero, opportunità, promemoria. */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -243,6 +375,12 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
             className="input min-w-[12rem] flex-1 !py-1 text-sm"
           />
         </div>
+        <SceltaOpportunita
+          personaId={persona.id}
+          aziendaId={persona.aziendaId}
+          valore={oppId}
+          onChange={setOppId}
+        />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CampoRisentire valore={risentire} onChange={setRisentire} />
           <button
@@ -254,7 +392,8 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
         </div>
       </form>
 
-      {/* LE VOCI: dalla più recente, fitte come nella campana */}
+      {/* LE VOCI: dalla più recente, fitte come nella campana. Gli step in
+          programma stanno in cima con la pastiglia e il «fatto». */}
       {voci.length === 0 ? (
         <p className="px-1 pt-3 text-xs text-slate-400">
           Ancora niente: la prima chiamata, email o nota va scritta qui sopra.
@@ -263,12 +402,22 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
         <ul className="mt-2 divide-y divide-slate-100">
           {voci.map((v) => {
             const Icona = ICONA_INTERAZIONE[v.tipo];
+            const ritardo = !v.fatto && v.data < new Date().toISOString();
+            const area = areaDi(v.opportunitaId);
             return (
               <li
                 key={v.id}
-                className="flex items-start gap-2 px-1 py-1.5 leading-tight"
+                className={cn(
+                  "flex items-start gap-2 px-1 py-1.5 leading-tight",
+                  !v.fatto && "bg-blue-50/40",
+                )}
               >
-                <Icona className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <Icona
+                  className={cn(
+                    "mt-0.5 h-3.5 w-3.5 shrink-0",
+                    v.fatto ? "text-slate-400" : ritardo ? "text-red-500" : "text-blue-500",
+                  )}
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-slate-400">
                     <span className="font-medium text-slate-600">
@@ -276,6 +425,21 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
                     </span>
                     <span className="tabular-nums">{fmtQuando(v.data)}</span>
                     {v.creatoDaNome && <span>· {v.creatoDaNome}</span>}
+                    {area && (
+                      <span className="rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
+                        {area}
+                      </span>
+                    )}
+                    {!v.fatto && (
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 text-[10px] font-medium",
+                          ritardo ? "bg-red-100 text-red-700" : "bg-blue-100 text-blue-700",
+                        )}
+                      >
+                        {ritardo ? "in ritardo" : "in programma"}
+                      </span>
+                    )}
                     {v.risentireIl && (
                       <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-1.5 text-[10px] font-medium text-slate-600">
                         <BellRing className="h-2.5 w-2.5" /> risentire il{" "}
@@ -289,13 +453,23 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
                     </p>
                   )}
                 </div>
+                {!v.fatto && (
+                  <button
+                    type="button"
+                    onClick={() => segnaStepFatto(v.id)}
+                    title="Fatto: lo step è successo"
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-white"
+                  >
+                    <Check className="h-3 w-3" /> fatto
+                  </button>
+                )}
                 {/* niente finestre di conferma del browser: due tocchi */}
                 {daEliminare === v.id ? (
                   <span className="flex shrink-0 items-center gap-1 text-[11px]">
                     <button
                       type="button"
                       onClick={() => {
-                        removeInterazione(v.id);
+                        eliminaStep(v.id);
                         setDaEliminare(null);
                       }}
                       className="rounded-md bg-red-600 px-1.5 py-0.5 font-medium text-white"

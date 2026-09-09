@@ -1,0 +1,1076 @@
+"use client";
+
+// IL CALENDARIO VENDITE (09/09/2026) — il calendario A PARTE dei
+// venditori, per i contatti a freddo. Non c'entra con quello di produzione
+// (step dei progetti, appunti personali): qui ci sono solo gli STEP coi
+// contatti — chiamate, email, WhatsApp, incontri — fatti e in programma.
+//
+// In cima i filtri CONTATTO e AZIENDA (più la ricerca libera). Con un
+// filtro impostato, sopra il calendario compaiono le TIMELINE delle
+// opportunità di quel contatto/azienda, una per area operativa: gli step
+// fatti e quelli da fare, in fila. Senza filtro, un riepilogo delle
+// opportunità aperte da cui si entra con un click.
+//
+// Uno step è una voce del diario (`interazioni-store`): la stessa cosa
+// che si vede sotto la scheda del contatto. Le operazioni passano da
+// `vendite.ts`, che tiene allineato il «risentire il» della persona.
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Check,
+  Trash2,
+  X,
+  CalendarDays,
+  List,
+  Search,
+  ArrowLeft,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
+import { ComboRicerca } from "@/components/combo-ricerca";
+import { useChiSei } from "@/lib/team-store";
+import { usePersone } from "@/lib/persone-store";
+import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
+import {
+  useTutteInterazioni,
+  ultimoStepFatto,
+  TIPI_INTERAZIONE,
+  TIPO_INTERAZIONE_LABELS,
+  type Interazione,
+  type TipoInterazione,
+} from "@/lib/interazioni-store";
+import {
+  useOpportunita,
+  opportunitaDi,
+  type Opportunita,
+} from "@/lib/opportunita-store";
+import { useAreeOperative } from "@/lib/aree-operative-store";
+import {
+  pianificaStep,
+  segnaStepFatto,
+  riapriStep,
+  modificaStep,
+  eliminaStep,
+  apriOpportunita,
+} from "@/lib/vendite";
+import { TimelineOpportunita } from "@/components/timeline-opportunita";
+import {
+  ICONA_INTERAZIONE,
+  SceltaOpportunita,
+} from "@/components/diario-contatto";
+
+// ── date ─────────────────────────────────────────────────────────────
+const GIORNI = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const DURATE = [15, 30, 45, 60, 90, 120];
+
+function lunediDi(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+function piuGiorni(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+const due = (n: number) => String(n).padStart(2, "0");
+const ymd = (d: Date) => `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}`;
+/** ISO → valore per <input type="datetime-local"> (ora locale) */
+const perCampo = (iso: string) => {
+  const d = new Date(iso);
+  return `${ymd(d)}T${due(d.getHours())}:${due(d.getMinutes())}`;
+};
+const daCampo = (v: string) => new Date(v).toISOString();
+const fmtOra = (iso: string) =>
+  new Date(iso).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+const fmtGiornoLungo = (iso: string) =>
+  new Date(iso).toLocaleDateString("it-IT", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+/** domani alle 9, nel formato del campo */
+function domaniAlleNove(): string {
+  const d = piuGiorni(new Date(), 1);
+  d.setHours(9, 0, 0, 0);
+  return d.toISOString();
+}
+
+// I parametri dell'indirizzo (?contatto=…) richiedono il contorno Suspense.
+export default function CalendarioVenditePage() {
+  return (
+    <Suspense fallback={null}>
+      <Pagina />
+    </Suspense>
+  );
+}
+
+function Pagina() {
+  const params = useSearchParams();
+  const { role } = useRole();
+  const chiSei = useChiSei();
+  const vedeTutto = role === "admin" || role === "responsabile";
+  const persone = usePersone();
+  const aziende = useContatti();
+  const tutte = useTutteInterazioni();
+  const opps = useOpportunita();
+  const aree = useAreeOperative();
+
+  const [personaId, setPersonaId] = useState(params.get("contatto") ?? "");
+  const [aziendaId, setAziendaId] = useState(params.get("azienda") ?? "");
+  const [oppEvidenziata, setOppEvidenziata] = useState(
+    params.get("opportunita") ?? "",
+  );
+  // se l'indirizzo cambia mentre si è già qui (dalle Relazioni), i filtri
+  // seguono: stato derivato, aggiustato durante il disegno
+  const chiaveParams = `${params.get("contatto")}|${params.get("azienda")}|${params.get("opportunita")}`;
+  const [ultimaChiave, setUltimaChiave] = useState(chiaveParams);
+  if (chiaveParams !== ultimaChiave) {
+    setUltimaChiave(chiaveParams);
+    setPersonaId(params.get("contatto") ?? "");
+    setAziendaId(params.get("azienda") ?? "");
+    setOppEvidenziata(params.get("opportunita") ?? "");
+  }
+
+  const [cerca, setCerca] = useState("");
+  // il venditore vede i suoi; direzione e capo partono da «tutti»
+  const [soloMiei, setSoloMiei] = useState(!vedeTutto);
+  const [vista, setVista] = useState<"settimana" | "elenco">("settimana");
+  const [lunedi, setLunedi] = useState(() => lunediDi(new Date()));
+  const [nuovo, setNuovo] = useState<null | {
+    quando?: string;
+    opp?: Opportunita;
+  }>(null);
+  const [apertoId, setApertoId] = useState<string | null>(null);
+
+  const zone = zoneVisibili(role);
+  const aziendeVisibili = aziende
+    .filter((a) => zone.includes(relazioneDi(a)))
+    .map((a) => ({ id: a.id, label: a.azienda || a.nome }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  const personeOpzioni = persone
+    .map((p) => ({
+      id: p.id,
+      label: p.aziendaNome ? `${p.nome} · ${p.aziendaNome}` : p.nome,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+
+  const nomePersona = (id?: string) =>
+    id ? (persone.find((p) => p.id === id)?.nome ?? "") : "";
+  const nomeAzienda = (id?: string) => {
+    if (!id) return "";
+    const a = aziende.find((x) => x.id === id);
+    return a ? a.azienda || a.nome : "";
+  };
+  const areaDi = (id?: string) =>
+    id ? opps.find((o) => o.id === id)?.areaNome : undefined;
+
+  // ── gli step che passano i filtri ────────────────────────────────────
+  const q = cerca.trim().toLowerCase();
+  const step = tutte.filter((i) => {
+    if (personaId && i.personaId !== personaId) return false;
+    if (aziendaId && i.aziendaId !== aziendaId) return false;
+    if (soloMiei && i.creatoDaId && i.creatoDaId !== chiSei?.id) return false;
+    if (q) {
+      const testo = [
+        i.testo,
+        nomePersona(i.personaId),
+        nomeAzienda(i.aziendaId),
+        areaDi(i.opportunitaId),
+        TIPO_INTERAZIONE_LABELS[i.tipo],
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!testo.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const giorni = Array.from({ length: 7 }, (_, i) => piuGiorni(lunedi, i));
+  const oggi = ymd(new Date());
+  const adesso = new Date().toISOString();
+  const perGiorno = (d: Date) =>
+    step
+      .filter((s) => ymd(new Date(s.data)) === ymd(d))
+      .sort((a, b) => a.data.localeCompare(b.data));
+  const inSettimana = giorni.flatMap(perGiorno);
+
+  // ── le opportunità del filtro (o il riepilogo di quelle aperte) ──────
+  const filtroAttivo = !!personaId || !!aziendaId;
+  const oppFiltro = filtroAttivo
+    ? opportunitaDi(opps, {
+        personaId: personaId || undefined,
+        aziendaId: personaId ? undefined : aziendaId || undefined,
+      })
+    : [];
+  const oppAperte = opps
+    .filter((o) => o.stato === "aperta")
+    .filter((o) => !soloMiei || !o.creatoDaId || o.creatoDaId === chiSei?.id)
+    .sort((a, b) => b.apertaIl.localeCompare(a.apertaIl));
+  const areeLibere = aree.filter(
+    (a) => !oppFiltro.some((o) => o.areaId === a.id && o.stato === "aperta"),
+  );
+
+  const aperto = apertoId ? tutte.find((i) => i.id === apertoId) : undefined;
+
+  const etichettaSettimana = `${giorni[0].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} – ${giorni[6].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <Link
+            href="/contatti"
+            className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Contatti
+          </Link>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <CalendarDays className="h-6 w-6" /> Calendario vendite
+          </h1>
+          <p className="text-sm text-slate-500">
+            Gli step coi contatti a freddo: fatti e in programma. Niente
+            produzione, niente appunti personali.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setNuovo({})}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+        >
+          <Plus className="h-4 w-4" /> Nuovo step
+        </button>
+      </div>
+
+      {/* ── I FILTRI: contatto, azienda, ricerca, miei/tutti ── */}
+      <div className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Contatto
+          </span>
+          <ComboRicerca
+            ariaLabel="Contatto"
+            valore={personaId}
+            opzioni={personeOpzioni}
+            onChange={(id) => {
+              setPersonaId(id);
+              setOppEvidenziata("");
+            }}
+            etichettaVuoto="— Tutti —"
+            placeholder="Scrivi per cercare…"
+          />
+        </div>
+        <div>
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Azienda
+          </span>
+          <ComboRicerca
+            ariaLabel="Azienda"
+            valore={aziendaId}
+            opzioni={aziendeVisibili}
+            onChange={(id) => {
+              setAziendaId(id);
+              setOppEvidenziata("");
+            }}
+            etichettaVuoto="— Tutte —"
+            placeholder="Scrivi per cercare…"
+          />
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Cerca ovunque
+          </span>
+          <span className="relative block">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              value={cerca}
+              onChange={(e) => setCerca(e.target.value)}
+              placeholder="testo, nome, area…"
+              className="input !pl-7"
+            />
+          </span>
+        </label>
+        <div className="flex items-end gap-1">
+          {vedeTutto && (
+            <button
+              type="button"
+              onClick={() => setSoloMiei((v) => !v)}
+              className={cn(
+                "rounded-lg border px-3 py-2 text-xs font-medium",
+                soloMiei
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 text-slate-600 hover:bg-slate-50",
+              )}
+            >
+              {soloMiei ? "Solo i miei" : "Di tutti"}
+            </button>
+          )}
+          {(personaId || aziendaId || cerca) && (
+            <button
+              type="button"
+              onClick={() => {
+                setPersonaId("");
+                setAziendaId("");
+                setCerca("");
+                setOppEvidenziata("");
+              }}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Azzera filtri
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── LE TIMELINE (col filtro) o il riepilogo delle aperte ── */}
+      {filtroAttivo ? (
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-800">
+              Opportunità di{" "}
+              {personaId ? nomePersona(personaId) : nomeAzienda(aziendaId)}
+              <span className="ml-1.5 text-xs font-normal text-slate-400">
+                una timeline per area operativa
+              </span>
+            </h2>
+            <select
+              value=""
+              aria-label="Apri una nuova opportunità"
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const o = apriOpportunita({
+                  personaId: personaId || undefined,
+                  aziendaId: personaId ? undefined : aziendaId || undefined,
+                  areaId: e.target.value,
+                });
+                setOppEvidenziata(o.id);
+              }}
+              disabled={areeLibere.length === 0}
+              className="input !w-auto !py-1 text-xs"
+            >
+              <option value="">+ Nuova opportunità su area…</option>
+              {areeLibere.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+          {oppFiltro.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-xs text-slate-400">
+              Nessuna opportunità ancora: aprine una scegliendo l&apos;area qui
+              sopra. Gli step senza opportunità restano comunque nel calendario.
+            </p>
+          ) : (
+            oppFiltro.map((o) => (
+              <TimelineOpportunita
+                key={o.id}
+                opp={o}
+                step={tutte.filter((i) => i.opportunitaId === o.id)}
+                evidenziata={o.id === oppEvidenziata}
+                onNuovoStep={(opp) => setNuovo({ opp })}
+                onApriStep={(s) => {
+                  setLunedi(lunediDi(new Date(s.data)));
+                  setApertoId(s.id);
+                }}
+              />
+            ))
+          )}
+        </section>
+      ) : (
+        <section className="rounded-xl border border-slate-200 bg-white p-3">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+            <Sparkles className="h-4 w-4 text-slate-400" /> Opportunità aperte
+            <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[11px] text-white">
+              {oppAperte.length}
+            </span>
+            <span className="text-xs font-normal text-slate-400">
+              scegli un contatto o un&apos;azienda per vedere le timeline
+            </span>
+          </h2>
+          {oppAperte.length > 0 && (
+            <ul className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+              {oppAperte.slice(0, 12).map((o) => {
+                const ultimo = ultimoStepFatto(tutte, { opportunitaId: o.id });
+                return (
+                  <li key={o.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (o.personaId) setPersonaId(o.personaId);
+                        else if (o.aziendaId) setAziendaId(o.aziendaId);
+                        setOppEvidenziata(o.id);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg border border-slate-100 px-2 py-1 text-left hover:bg-slate-50"
+                    >
+                      <span className="shrink-0 rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        {o.areaNome}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs text-slate-700">
+                        {o.personaNome ?? o.aziendaNome}
+                        <span className="text-slate-400">
+                          {ultimo
+                            ? ` · ${TIPO_INTERAZIONE_LABELS[ultimo.tipo]} ${new Date(ultimo.data).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}`
+                            : " · nessuno step ancora"}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* ── LA SETTIMANA ── */}
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLunedi(piuGiorni(lunedi, -7))}
+              aria-label="Settimana precedente"
+              className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLunedi(lunediDi(new Date()))}
+              className="rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Oggi
+            </button>
+            <button
+              type="button"
+              onClick={() => setLunedi(piuGiorni(lunedi, 7))}
+              aria-label="Settimana successiva"
+              className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            <span className="ml-2 text-sm font-medium text-slate-800">
+              {etichettaSettimana}
+            </span>
+            <span className="ml-2 text-[11px] text-slate-400">
+              {inSettimana.length} step
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            {(["settimana", "elenco"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setVista(v)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
+                  vista === v
+                    ? "bg-slate-900 text-white"
+                    : "text-slate-600 hover:bg-slate-100",
+                )}
+              >
+                {v === "settimana" ? (
+                  <CalendarDays className="h-3.5 w-3.5" />
+                ) : (
+                  <List className="h-3.5 w-3.5" />
+                )}
+                {v === "settimana" ? "Settimana" : "Elenco"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {vista === "settimana" ? (
+          <div className="grid grid-cols-7 divide-x divide-slate-100">
+            {giorni.map((d, i) => {
+              const chiave = ymd(d);
+              const eOggi = chiave === oggi;
+              const delGiorno = perGiorno(d);
+              return (
+                <div key={chiave} className="min-h-[14rem]">
+                  <div
+                    className={cn(
+                      "flex items-center justify-between border-b border-slate-100 px-1.5 py-1",
+                      eOggi && "bg-amber-50",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "text-[11px] font-medium",
+                        eOggi ? "text-amber-800" : "text-slate-500",
+                      )}
+                    >
+                      {GIORNI[i]}{" "}
+                      <span className="tabular-nums">{d.getDate()}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = new Date(d);
+                        q.setHours(9, 0, 0, 0);
+                        setNuovo({ quando: q.toISOString() });
+                      }}
+                      aria-label="Nuovo step in questo giorno"
+                      className="grid h-5 w-5 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <ul className="space-y-1 p-1">
+                    {delGiorno.map((s) => (
+                      <li key={s.id}>
+                        <CardStep
+                          s={s}
+                          persona={nomePersona(s.personaId)}
+                          azienda={nomeAzienda(s.aziendaId)}
+                          area={areaDi(s.opportunitaId)}
+                          ritardo={!s.fatto && s.data < adesso}
+                          onClick={() => setApertoId(s.id)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        ) : inSettimana.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-slate-400">
+            Nessuno step in questa settimana.
+          </p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {inSettimana.map((s) => {
+              const Icona = ICONA_INTERAZIONE[s.tipo];
+              const ritardo = !s.fatto && s.data < adesso;
+              return (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onClick={() => setApertoId(s.id)}
+                    className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50"
+                  >
+                    <span className="w-24 shrink-0 text-[11px] tabular-nums text-slate-500">
+                      {fmtGiornoLungo(s.data)}
+                    </span>
+                    <span className="w-10 shrink-0 text-[11px] tabular-nums text-slate-500">
+                      {fmtOra(s.data)}
+                    </span>
+                    <Icona className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                    <span className="min-w-0 flex-1 truncate text-xs text-slate-800">
+                      <span className="font-medium">
+                        {nomePersona(s.personaId) || nomeAzienda(s.aziendaId) || "—"}
+                      </span>
+                      {s.personaId && nomeAzienda(s.aziendaId) && (
+                        <span className="text-slate-400"> · {nomeAzienda(s.aziendaId)}</span>
+                      )}
+                      {s.testo && <span className="text-slate-500"> · {s.testo}</span>}
+                    </span>
+                    {areaDi(s.opportunitaId) && (
+                      <span className="shrink-0 rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
+                        {areaDi(s.opportunitaId)}
+                      </span>
+                    )}
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium",
+                        s.fatto
+                          ? "bg-emerald-100 text-emerald-700"
+                          : ritardo
+                            ? "bg-red-100 text-red-700"
+                            : "bg-blue-100 text-blue-700",
+                      )}
+                    >
+                      {s.fatto ? "fatto" : ritardo ? "in ritardo" : "in programma"}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      {nuovo && (
+        <NuovoStep
+          iniziale={nuovo}
+          personaId={nuovo.opp?.personaId ?? personaId}
+          aziendaId={nuovo.opp?.aziendaId ?? aziendaId}
+          persone={personeOpzioni}
+          aziende={aziendeVisibili}
+          onChiudi={() => setNuovo(null)}
+          onSalvato={(s) => {
+            setNuovo(null);
+            setLunedi(lunediDi(new Date(s.data)));
+          }}
+        />
+      )}
+
+      {aperto && (
+        <DettaglioStep
+          s={aperto}
+          persona={nomePersona(aperto.personaId)}
+          azienda={nomeAzienda(aperto.aziendaId)}
+          area={areaDi(aperto.opportunitaId)}
+          onChiudi={() => setApertoId(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+// La card di uno step nella colonna del giorno: fitta, col colore che
+// dice se è fatto (verde), in programma (blu) o in ritardo (rosso).
+function CardStep({
+  s,
+  persona,
+  azienda,
+  area,
+  ritardo,
+  onClick,
+}: {
+  s: Interazione;
+  persona: string;
+  azienda: string;
+  area?: string;
+  ritardo: boolean;
+  onClick: () => void;
+}) {
+  const Icona = ICONA_INTERAZIONE[s.tipo];
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={`${TIPO_INTERAZIONE_LABELS[s.tipo]} · ${fmtOra(s.data)}${s.testo ? ` · ${s.testo}` : ""}`}
+      className={cn(
+        "block w-full rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:brightness-95",
+        s.fatto
+          ? "border-emerald-500 bg-emerald-50"
+          : ritardo
+            ? "border-red-500 bg-red-50"
+            : "border-blue-500 bg-blue-50",
+      )}
+    >
+      <span className="flex items-center gap-1 text-[10px] text-slate-500">
+        <span className="tabular-nums">{fmtOra(s.data)}</span>
+        <Icona className="h-3 w-3" />
+        {s.fatto && <Check className="h-3 w-3 text-emerald-600" />}
+      </span>
+      <span className="block truncate text-[11px] font-medium text-slate-800">
+        {persona || azienda || TIPO_INTERAZIONE_LABELS[s.tipo]}
+      </span>
+      {persona && azienda && (
+        <span className="block truncate text-[10px] text-slate-500">{azienda}</span>
+      )}
+      {area && (
+        <span className="mt-0.5 inline-block rounded-full bg-white/80 px-1 text-[9px] font-medium text-blue-700">
+          {area}
+        </span>
+      )}
+      {s.testo && (
+        <span className="block truncate text-[10px] text-slate-500">{s.testo}</span>
+      )}
+    </button>
+  );
+}
+
+// La finestra «Nuovo step»: contatto, azienda, opportunità, tipo, quando,
+// durata, due parole. Solo la data è già compilata; il resto è facoltativo.
+function NuovoStep({
+  iniziale,
+  personaId: personaIniziale,
+  aziendaId: aziendaIniziale,
+  persone,
+  aziende,
+  onChiudi,
+  onSalvato,
+}: {
+  iniziale: { quando?: string; opp?: Opportunita };
+  personaId: string;
+  aziendaId: string;
+  persone: { id: string; label: string }[];
+  aziende: { id: string; label: string }[];
+  onChiudi: () => void;
+  onSalvato: (s: Interazione) => void;
+}) {
+  const tuttePersone = usePersone();
+  const [personaId, setPersonaId] = useState(personaIniziale ?? "");
+  const [aziendaId, setAziendaId] = useState(
+    aziendaIniziale ||
+      (personaIniziale
+        ? (tuttePersone.find((p) => p.id === personaIniziale)?.aziendaId ?? "")
+        : ""),
+  );
+  const [oppId, setOppId] = useState(iniziale.opp?.id ?? "");
+  const [tipo, setTipo] = useState<TipoInterazione>("chiamata");
+  const [quando, setQuando] = useState(perCampo(iniziale.quando ?? domaniAlleNove()));
+  const [durata, setDurata] = useState(30);
+  const [testo, setTesto] = useState("");
+
+  const scegliPersona = (id: string) => {
+    setPersonaId(id);
+    setOppId("");
+    const p = tuttePersone.find((x) => x.id === id);
+    if (p?.aziendaId) setAziendaId(p.aziendaId);
+  };
+
+  const salva = () => {
+    if (!quando) return;
+    const s = pianificaStep({
+      personaId: personaId || undefined,
+      aziendaId: aziendaId || undefined,
+      opportunitaId: oppId || undefined,
+      tipo,
+      quando: daCampo(quando),
+      durataMin: durata,
+      testo,
+    });
+    onSalvato(s);
+  };
+
+  return (
+    <Finestra titolo="Nuovo step" onChiudi={onChiudi}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          salva();
+        }}
+        className="grid gap-3"
+      >
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Contatto
+            </span>
+            <ComboRicerca
+              ariaLabel="Contatto"
+              valore={personaId}
+              opzioni={persone}
+              onChange={scegliPersona}
+              etichettaVuoto="— Nessuno —"
+              placeholder="Scrivi per cercare…"
+            />
+          </div>
+          <div>
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Azienda
+            </span>
+            <ComboRicerca
+              ariaLabel="Azienda"
+              valore={aziendaId}
+              opzioni={aziende}
+              onChange={(id) => {
+                setAziendaId(id);
+                setOppId("");
+              }}
+              etichettaVuoto="— Nessuna —"
+              placeholder="Scrivi per cercare…"
+            />
+          </div>
+        </div>
+        <SceltaOpportunita
+          personaId={personaId || undefined}
+          aziendaId={aziendaId || undefined}
+          valore={oppId}
+          onChange={setOppId}
+        />
+        <div className="flex flex-wrap items-center gap-1">
+          {TIPI_INTERAZIONE.map((t) => {
+            const Icona = ICONA_INTERAZIONE[t];
+            return (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTipo(t)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium",
+                  t === tipo
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                )}
+              >
+                <Icona className="h-3 w-3" /> {TIPO_INTERAZIONE_LABELS[t]}
+              </button>
+            );
+          })}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Quando
+            </span>
+            <input
+              type="datetime-local"
+              value={quando}
+              onChange={(e) => setQuando(e.target.value)}
+              className="input"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Durata
+            </span>
+            <select
+              value={durata}
+              onChange={(e) => setDurata(Number(e.target.value))}
+              className="input"
+            >
+              {DURATE.map((d) => (
+                <option key={d} value={d}>
+                  {d} min
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Due parole (facoltativo)
+          </span>
+          <input
+            value={testo}
+            onChange={(e) => setTesto(e.target.value)}
+            placeholder="Es. presentare l'offerta sito"
+            className="input"
+          />
+        </label>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onChiudi}
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Annulla
+          </button>
+          <button
+            type="submit"
+            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            Metti in programma
+          </button>
+        </div>
+      </form>
+    </Finestra>
+  );
+}
+
+// La finestra di uno step: fatto (con l'esito), sposta, cambia tipo o
+// testo, elimina. Niente finestre di conferma del browser.
+function DettaglioStep({
+  s,
+  persona,
+  azienda,
+  area,
+  onChiudi,
+}: {
+  s: Interazione;
+  persona: string;
+  azienda: string;
+  area?: string;
+  onChiudi: () => void;
+}) {
+  const [esito, setEsito] = useState("");
+  const [testo, setTesto] = useState(s.testo ?? "");
+  const [elimino, setElimino] = useState(false);
+  const ritardo = !s.fatto && s.data < new Date().toISOString();
+
+  return (
+    <Finestra
+      titolo={`${TIPO_INTERAZIONE_LABELS[s.tipo]} · ${persona || azienda || "step"}`}
+      onChiudi={onChiudi}
+    >
+      <div className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+          {persona && azienda && <span>{azienda}</span>}
+          {area && (
+            <span className="rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
+              {area}
+            </span>
+          )}
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-0.5 text-[11px] font-medium",
+              s.fatto
+                ? "bg-emerald-100 text-emerald-700"
+                : ritardo
+                  ? "bg-red-100 text-red-700"
+                  : "bg-blue-100 text-blue-700",
+            )}
+          >
+            {s.fatto ? "fatto" : ritardo ? "in ritardo" : "in programma"}
+          </span>
+          {s.creatoDaNome && <span>· {s.creatoDaNome}</span>}
+          {s.personaId && (
+            <Link
+              href={`/contatti?apri=${s.personaId}`}
+              className="ml-auto text-blue-700 hover:underline"
+            >
+              Apri la scheda
+            </Link>
+          )}
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Quando
+            </span>
+            <input
+              type="datetime-local"
+              value={perCampo(s.data)}
+              onChange={(e) =>
+                e.target.value && modificaStep(s.id, { data: daCampo(e.target.value) })
+              }
+              className="input"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Tipo
+            </span>
+            <select
+              value={s.tipo}
+              onChange={(e) =>
+                modificaStep(s.id, { tipo: e.target.value as TipoInterazione })
+              }
+              className="input"
+            >
+              {TIPI_INTERAZIONE.map((t) => (
+                <option key={t} value={t}>
+                  {TIPO_INTERAZIONE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Testo
+          </span>
+          <input
+            value={testo}
+            onChange={(e) => setTesto(e.target.value)}
+            onBlur={() =>
+              testo.trim() !== (s.testo ?? "") &&
+              modificaStep(s.id, { testo: testo.trim() || undefined })
+            }
+            className="input"
+          />
+        </label>
+
+        {!s.fatto && (
+          <div className="rounded-lg border border-dashed border-slate-200 p-2">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Com&apos;è andata? (facoltativo)
+              </span>
+              <input
+                value={esito}
+                onChange={(e) => setEsito(e.target.value)}
+                placeholder="Es. interessato, vuole il preventivo"
+                className="input"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                segnaStepFatto(s.id, esito);
+                onChiudi();
+              }}
+              className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+            >
+              <Check className="h-4 w-4" /> Fatto
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2">
+          {s.fatto ? (
+            <button
+              type="button"
+              onClick={() => riapriStep(s.id)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Rimetti in programma
+            </button>
+          ) : (
+            <span />
+          )}
+          {elimino ? (
+            <span className="flex items-center gap-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  eliminaStep(s.id);
+                  onChiudi();
+                }}
+                className="rounded-md bg-red-600 px-2 py-1 font-medium text-white"
+              >
+                Elimina davvero
+              </button>
+              <button
+                type="button"
+                onClick={() => setElimino(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                no
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setElimino(true)}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-slate-400 hover:bg-slate-100 hover:text-red-600"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Elimina
+            </button>
+          )}
+        </div>
+      </div>
+    </Finestra>
+  );
+}
+
+function Finestra({
+  titolo,
+  onChiudi,
+  children,
+}: {
+  titolo: string;
+  onChiudi: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/30 p-4 pt-16">
+      <button
+        type="button"
+        aria-label="Chiudi"
+        onClick={onChiudi}
+        className="absolute inset-0 cursor-default"
+      />
+      <div className="relative w-full max-w-xl rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <span className="text-sm font-semibold text-slate-800">{titolo}</span>
+          <button
+            type="button"
+            onClick={onChiudi}
+            aria-label="Chiudi"
+            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

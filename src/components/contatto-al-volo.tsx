@@ -18,7 +18,8 @@ import {
   zoneVisibili,
 } from "@/lib/contatti-store";
 import { addPersonaContatto } from "@/lib/persone-store";
-import { addInterazione } from "@/lib/interazioni-store";
+import { useAreeOperative } from "@/lib/aree-operative-store";
+import { registraStep, pianificaStep, apriOpportunita, alleNove } from "@/lib/vendite";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { CampoRisentire } from "@/components/diario-contatto";
 
@@ -32,6 +33,10 @@ export function ContattoAlVolo() {
   const [aziendaTesto, setAziendaTesto] = useState("");
   const [nota, setNota] = useState("");
   const [risentire, setRisentire] = useState("");
+  // le AREE OPERATIVE a cui è interessato: per ognuna nasce un'OPPORTUNITÀ
+  // con la sua timeline nel calendario vendite
+  const aree = useAreeOperative();
+  const [areeScelte, setAreeScelte] = useState<string[]>([]);
   const [errore, setErrore] = useState("");
   const [fatto, setFatto] = useState<{ id: string; nome: string } | null>(
     null,
@@ -72,6 +77,7 @@ export function ContattoAlVolo() {
     setAziendaTesto("");
     setNota("");
     setRisentire("");
+    setAreeScelte([]);
     setErrore("");
   };
 
@@ -118,14 +124,30 @@ export function ContattoAlVolo() {
       email: email.trim() || undefined,
       risentireIl: risentire || undefined,
     });
-    // la prima riga del diario, se c'è qualcosa da ricordare
-    if (nota.trim() || risentire) {
-      addInterazione({
+    // le OPPORTUNITÀ: una per area scelta (la prima raccoglie il promemoria)
+    const opps = areeScelte.map((areaId) =>
+      apriOpportunita({ personaId: p.id, aziendaId, areaId }),
+    );
+    const opportunitaId = opps[0]?.id;
+    // la prima riga del diario, se c'è qualcosa da ricordare; il «risentire
+    // il» diventa uno step in programma nel calendario vendite
+    if (nota.trim()) {
+      registraStep({
         personaId: p.id,
         aziendaId,
+        opportunitaId,
         tipo: "nota",
         testo: nota,
         risentireIl: risentire,
+      });
+    } else if (risentire) {
+      pianificaStep({
+        personaId: p.id,
+        aziendaId,
+        opportunitaId,
+        tipo: "chiamata",
+        quando: alleNove(risentire),
+        testo: "Risentire",
       });
     }
     setFatto({ id: p.id, nome: p.nome });
@@ -242,6 +264,38 @@ export function ContattoAlVolo() {
               aria-label="Prima nota"
               className="input !py-1.5 text-sm"
             />
+            {/* interessato a… → un'opportunità per area, con la sua timeline */}
+            {aree.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-xs font-medium text-slate-500">
+                  Interessato a
+                </span>
+                {aree.map((a) => {
+                  const attiva = areeScelte.includes(a.id);
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() =>
+                        setAreeScelte(
+                          attiva
+                            ? areeScelte.filter((x) => x !== a.id)
+                            : [...areeScelte, a.id],
+                        )
+                      }
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                        attiva
+                          ? "border-blue-700 bg-blue-700 text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
+                      )}
+                    >
+                      {a.nome}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <CampoRisentire valore={risentire} onChange={setRisentire} />
             <div className="flex items-center justify-end gap-2 pt-1">
               <button

@@ -16,6 +16,12 @@ import {
   avvisaAssegnati,
 } from "@/components/assegnato-a";
 import { colonnaNumero } from "@/components/numero-progressivo";
+import {
+  useTutteInterazioni,
+  ultimoStepFatto,
+  TIPO_INTERAZIONE_LABELS,
+} from "@/lib/interazioni-store";
+import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
 import { useNumeri } from "@/lib/progressivi-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { useChiSei, useTeam } from "@/lib/team-store";
@@ -42,6 +48,9 @@ export default function AziendePage() {
   const team = useTeam();
   const gruppi = useGruppi();
   const [creaAperto, setCreaAperto] = useState(false);
+  // per la colonna «Ultimo step» (09/09/2026)
+  const interazioni = useTutteInterazioni();
+  const opportunita = useOpportunita();
   // Azienda aperta in scheda SOPRA l'elenco (come per i Contatti).
   const [apertaId, setApertaId] = useState<string | null>(null);
   const aperta = contatti.find((c) => c.id === apertaId) ?? null;
@@ -142,6 +151,36 @@ export default function AziendePage() {
           </span>
         ) : (
           <span className="text-slate-300">—</span>
+        );
+      },
+    },
+    // «ULTIMO STEP» (09/09/2026): l'ultima cosa fatta dai venditori con
+    // questa azienda (o coi suoi contatti) e le opportunità aperte
+    {
+      key: "ultimoStep",
+      label: "Ultimo step",
+      filtro: (r) => {
+        const u = ultimoStepFatto(interazioni, { aziendaId: r.id });
+        return u ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${u.testo ?? ""}` : "";
+      },
+      render: (r) => {
+        const u = ultimoStepFatto(interazioni, { aziendaId: r.id });
+        const aperte = opportunitaDi(opportunita, { aziendaId: r.id }).filter(
+          (o) => o.stato === "aperta",
+        );
+        if (!u && aperte.length === 0)
+          return <span className="text-slate-300">—</span>;
+        return (
+          <span className="block max-w-[16rem] truncate text-xs text-slate-600">
+            {u
+              ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${new Date(u.data).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}${u.testo ? `: ${u.testo}` : ""}`
+              : "nessuno step"}
+            {aperte.length > 0 && (
+              <span className="ml-1 rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
+                {aperte.map((o) => o.areaNome).join(", ")}
+              </span>
+            )}
+          </span>
         );
       },
     },

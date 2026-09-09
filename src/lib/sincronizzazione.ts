@@ -471,8 +471,32 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── LE OPPORTUNITÀ (09/09/2026, blocco 28): contatto × area operativa.
+  // Prima delle interazioni: gli step le nominano (opportunita_id).
+  {
+    chiave: "crm-opportunita",
+    tabella: "opportunita",
+    colonne: [
+      ...BASE,
+      ["personaId", "contatto_id"],
+      ["personaNome", "contatto_nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["areaId", "area_id"],
+      ["areaNome", "area_nome", "Area"],
+      ["stato", "stato", "aperta"],
+      ["motivoPerdita", "motivo_perdita"],
+      ["note", "note"],
+      ["preventivoId", "preventivo_id"],
+      ["apertaIl", "aperta_il"],
+      ["chiusaIl", "chiusa_il"],
+      ...FIRMA,
+    ],
+  },
   // ── IL DIARIO «COSA ABBIAMO FATTO» (09/09/2026, blocco 27) ───────────
   // Una voce può stare su una persona, su un'azienda o su tutte e due.
+  // Dal blocco 28 è anche uno STEP: fatto=false → in programma nel
+  // calendario vendite, opportunita_id → la sua timeline.
   {
     chiave: "crm-interazioni",
     tabella: "interazioni",
@@ -480,9 +504,12 @@ const TABELLE: Tabella[] = [
       ...BASE,
       ["personaId", "contatto_id"],
       ["aziendaId", "azienda_id"],
+      ["opportunitaId", "opportunita_id"],
       ["tipo", "tipo"],
       ["testo", "testo"],
       ["data", "data"],
+      ["fatto", "fatto", true],
+      ["durataMin", "durata_min"],
       ["risentireIl", "risentire_il"],
       ...FIRMA,
     ],
