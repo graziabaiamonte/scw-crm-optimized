@@ -485,6 +485,8 @@ const TABELLE: Tabella[] = [
       ["areaId", "area_id"],
       ["areaNome", "area_nome", "Area"],
       ["stato", "stato", "aperta"],
+      // 09/09/2026 (blocco 29): a che punto è
+      ["fase", "fase"],
       ["motivoPerdita", "motivo_perdita"],
       ["note", "note"],
       ["preventivoId", "preventivo_id"],

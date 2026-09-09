@@ -21,8 +21,10 @@ import {
   addOpportunita,
   updateOpportunita,
   opportunitaTutte,
+  avanzaFase,
   type Opportunita,
   type StatoOpportunita,
+  type FaseOpportunita,
 } from "@/lib/opportunita-store";
 import { updatePersonaContatto, personeTutte } from "@/lib/persone-store";
 import { areeTutte } from "@/lib/aree-operative-store";
@@ -82,6 +84,8 @@ export function registraStep(s: {
   data?: string;
 }): Interazione {
   const voce = addInterazione({ ...s, fatto: true });
+  // il primo step scritto muove l'opportunità da Nuovo a In contatto
+  if (s.opportunitaId) avanzaFase(s.opportunitaId, "in_contatto");
   if (s.risentireIl) {
     pianificaStep({
       personaId: s.personaId,
@@ -117,8 +121,14 @@ export function pianificaStep(s: {
     durataMin: s.durataMin ?? 30,
     fatto: false,
   });
+  if (s.opportunitaId) avanzaFase(s.opportunitaId, "in_contatto");
   ricalcolaRisentire(s.personaId);
   return voce;
+}
+
+/** La fase decisa dal venditore (Qualificato, In negoziazione… o indietro). */
+export function cambiaFase(id: string, fase: FaseOpportunita) {
+  updateOpportunita(id, { fase });
 }
 
 /** Uno step in programma è stato fatto (con l'esito, se c'è). */

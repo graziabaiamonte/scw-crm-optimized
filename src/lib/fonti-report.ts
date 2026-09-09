@@ -13,7 +13,7 @@
 import { useContatti, type Contatto } from "@/lib/contatti-store";
 import { usePersone, type PersonaContatto, TIPO_RICORRENZA_LABELS } from "@/lib/persone-store";
 import { useTutteInterazioni, TIPO_INTERAZIONE_LABELS, ultimoStepFatto, type Interazione } from "@/lib/interazioni-store";
-import { useOpportunita, STATO_OPPORTUNITA_LABELS, type Opportunita } from "@/lib/opportunita-store";
+import { useOpportunita, STATO_OPPORTUNITA_LABELS, faseLeggibile, type Opportunita } from "@/lib/opportunita-store";
 import {
   useArchivioPreventivi,
   statoPreventivo,
@@ -329,6 +329,7 @@ export const FONTI: FonteReport[] = [
       { id: "azienda", nome: "Azienda", tipo: "testo" },
       { id: "area", nome: "Area operativa", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "fase", nome: "Fase", tipo: "testo" },
       { id: "motivo", nome: "Motivo perdita", tipo: "testo" },
       { id: "chi", nome: "Aperta da", tipo: "testo" },
       { id: "step", nome: "Step fatti", tipo: "numero" },
@@ -346,6 +347,7 @@ export const FONTI: FonteReport[] = [
           azienda: o.aziendaNome ?? "",
           area: o.areaNome,
           stato: STATO_OPPORTUNITA_LABELS[o.stato],
+          fase: faseLeggibile(o),
           motivo: o.motivoPerdita ?? "",
           chi: o.creatoDaNome ?? "",
           step: d.interazioni.filter((i) => i.opportunitaId === o.id && i.fatto).length,

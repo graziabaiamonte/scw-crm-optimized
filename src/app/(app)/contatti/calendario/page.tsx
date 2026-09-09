@@ -48,6 +48,9 @@ import {
 import {
   useOpportunita,
   opportunitaDi,
+  faseDi,
+  FASE_LABELS,
+  FASE_BADGE,
   type Opportunita,
 } from "@/lib/opportunita-store";
 import { useAreeOperative } from "@/lib/aree-operative-store";
@@ -473,6 +476,14 @@ function Pagina() {
                     >
                       <span className="shrink-0 rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                         {o.areaNome}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                          FASE_BADGE[faseDi(o)],
+                        )}
+                      >
+                        {FASE_LABELS[faseDi(o)]}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-xs text-slate-700">
                         {o.personaNome ?? o.aziendaNome}

@@ -11,15 +11,26 @@ import { Check, Plus, Trophy, XCircle, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   type Opportunita,
+  type FaseOpportunita,
   STATO_OPPORTUNITA_LABELS,
   STATO_OPPORTUNITA_BADGE,
+  FASI_OPPORTUNITA,
+  FASI_A_MANO,
+  FASE_LABELS,
+  FASE_BADGE,
+  faseDi,
 } from "@/lib/opportunita-store";
 import {
   type Interazione,
   TIPO_INTERAZIONE_LABELS,
 } from "@/lib/interazioni-store";
-import { chiudiOpportunita } from "@/lib/vendite";
+import { chiudiOpportunita, cambiaFase } from "@/lib/vendite";
 import { MOTIVI_PERSO } from "@/lib/contatti-store";
+import {
+  useArchivioPreventivi,
+  statoPreventivo,
+  STATO_PREV_LABELS,
+} from "@/lib/archivio-preventivi-store";
 import { ICONA_INTERAZIONE } from "@/components/diario-contatto";
 
 const fmtGiorno = (iso: string) =>
@@ -44,10 +55,21 @@ export function TimelineOpportunita({
 }) {
   const [chiudo, setChiudo] = useState<"" | "persa">("");
   const [motivo, setMotivo] = useState<string>(MOTIVI_PERSO[0]);
+  const preventivi = useArchivioPreventivi();
   const ordinati = [...step].sort((a, b) => a.data.localeCompare(b.data));
   const fatti = ordinati.filter((s) => s.fatto).length;
   const adesso = new Date().toISOString();
   const aperta = opp.stato === "aperta";
+  const fase = faseDi(opp);
+  // nella fase «Preventivo» il sottotitolo legge lo stato dell'ULTIMO
+  // preventivo dell'azienda (quello legato, se c'è): niente doppioni
+  const preventivo =
+    opp.aziendaId
+      ? (preventivi.find((p) => p.id === opp.preventivoId) ??
+        preventivi
+          .filter((p) => p.contattoId === opp.aziendaId)
+          .sort((a, b) => b.data.localeCompare(a.data))[0])
+      : undefined;
 
   return (
     <div
@@ -62,17 +84,44 @@ export function TimelineOpportunita({
         <span className="rounded-full bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
           {opp.areaNome}
         </span>
-        <span
-          className={cn(
-            "rounded-full px-1.5 py-0.5 text-[11px] font-medium",
-            STATO_OPPORTUNITA_BADGE[opp.stato],
-          )}
-        >
-          {STATO_OPPORTUNITA_LABELS[opp.stato]}
-          {opp.stato === "persa" && opp.motivoPerdita
-            ? ` · ${opp.motivoPerdita}`
-            : ""}
-        </span>
+        {aperta ? (
+          // LA FASE: pastiglia-tendina. Le voci a mano sono Qualificato e
+          // In negoziazione; le altre le mette il CRM, ma si può correggere.
+          <select
+            value={fase}
+            onChange={(e) => cambiaFase(opp.id, e.target.value as FaseOpportunita)}
+            aria-label="Fase dell'opportunità"
+            title="A che punto è: Qualificato e In negoziazione li metti tu, il resto si muove da solo"
+            className={cn(
+              "rounded-full border-0 py-0.5 pl-1.5 pr-5 text-[11px] font-medium",
+              FASE_BADGE[fase],
+            )}
+          >
+            {FASI_OPPORTUNITA.map((f) => (
+              <option key={f} value={f}>
+                {FASE_LABELS[f]}
+                {FASI_A_MANO.includes(f) ? "" : " (da sé)"}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-0.5 text-[11px] font-medium",
+              STATO_OPPORTUNITA_BADGE[opp.stato],
+            )}
+          >
+            {STATO_OPPORTUNITA_LABELS[opp.stato]}
+            {opp.stato === "persa" && opp.motivoPerdita
+              ? ` · ${opp.motivoPerdita}`
+              : ""}
+          </span>
+        )}
+        {aperta && fase === "preventivo" && preventivo && (
+          <span className="text-[11px] text-slate-500">
+            preventivo: {STATO_PREV_LABELS[statoPreventivo(preventivo)].toLowerCase()}
+          </span>
+        )}
         <span className="min-w-0 truncate text-xs text-slate-600">
           {[opp.personaNome, opp.aziendaNome].filter(Boolean).join(" · ")}
         </span>

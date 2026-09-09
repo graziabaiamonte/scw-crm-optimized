@@ -21,7 +21,7 @@ import {
   ultimoStepFatto,
   TIPO_INTERAZIONE_LABELS,
 } from "@/lib/interazioni-store";
-import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
+import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
 import { useNumeri } from "@/lib/progressivi-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { useChiSei, useTeam } from "@/lib/team-store";
@@ -177,7 +177,7 @@ export default function AziendePage() {
               : "nessuno step"}
             {aperte.length > 0 && (
               <span className="ml-1 rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
-                {aperte.map((o) => o.areaNome).join(", ")}
+                {aperte.map((o) => `${o.areaNome} · ${faseLeggibile(o)}`).join(", ")}
               </span>
             )}
           </span>

@@ -22,7 +22,7 @@ import {
   Euro,
   Sparkles,
 } from "lucide-react";
-import { useOpportunita, opportunitaDi, STATO_OPPORTUNITA_LABELS } from "@/lib/opportunita-store";
+import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
 import { useTutteInterazioni, ultimoStepFatto, TIPO_INTERAZIONE_LABELS } from "@/lib/interazioni-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -345,7 +345,7 @@ export function PannelloRelazioni() {
                 return (
                   <Voce
                     key={o.id}
-                    titolo={`${o.areaNome} · ${STATO_OPPORTUNITA_LABELS[o.stato]}`}
+                    titolo={`${o.areaNome} · ${faseLeggibile(o)}`}
                     sotto={
                       chi +
                       (ultimo

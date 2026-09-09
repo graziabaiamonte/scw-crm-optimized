@@ -16,7 +16,11 @@ import {
   getContatto,
   relazioneDi,
 } from "@/lib/contatti-store";
-import { opportunitaTutte, updateOpportunita } from "@/lib/opportunita-store";
+import {
+  opportunitaTutte,
+  updateOpportunita,
+  avanzaFase,
+} from "@/lib/opportunita-store";
 import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
 import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
@@ -134,6 +138,10 @@ export function archiviaPreventivo(
     data: new Date().toISOString(),
   };
   write([item, ...read()]);
+  // un preventivo per l'azienda porta l'opportunità (se è chiaro quale)
+  // alla fase «Preventivo»: da lì il sottotitolo legge lo stato di questo
+  const opp = opportunitaDelPreventivo(item);
+  if (opp) avanzaFase(opp.id, "preventivo");
   return item;
 }
 

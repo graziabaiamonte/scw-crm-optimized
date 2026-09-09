@@ -26,6 +26,46 @@ export const STATO_OPPORTUNITA_BADGE: Record<StatoOpportunita, string> = {
   persa: "bg-red-100 text-red-700",
 };
 
+/**
+ * LA FASE (decisa con l'utente il 09/09/2026, cinque più le chiusure):
+ * risponde a «dove siamo con questo?». Due sole si mettono a mano
+ * (Qualificato, In negoziazione); le altre si muovono da sole: il primo
+ * step scritto porta a In contatto, un preventivo per l'azienda porta a
+ * Preventivo, Accettato SÌ/NO chiudono vinta/persa. Le fasi scartate
+ * apposta: «Incontro fissato» è uno step in programma, «Da ricontattare»
+ * è il «risentire il», «in preparazione/presentato» lo dice il preventivo.
+ */
+export type FaseOpportunita =
+  | "nuovo"
+  | "in_contatto"
+  | "qualificato"
+  | "preventivo"
+  | "negoziazione";
+
+export const FASI_OPPORTUNITA: FaseOpportunita[] = [
+  "nuovo",
+  "in_contatto",
+  "qualificato",
+  "preventivo",
+  "negoziazione",
+];
+export const FASE_LABELS: Record<FaseOpportunita, string> = {
+  nuovo: "Nuovo",
+  in_contatto: "In contatto",
+  qualificato: "Qualificato",
+  preventivo: "Preventivo",
+  negoziazione: "In negoziazione",
+};
+export const FASE_BADGE: Record<FaseOpportunita, string> = {
+  nuovo: "bg-slate-100 text-slate-600",
+  in_contatto: "bg-sky-100 text-sky-700",
+  qualificato: "bg-violet-100 text-violet-700",
+  preventivo: "bg-amber-100 text-amber-800",
+  negoziazione: "bg-orange-100 text-orange-800",
+};
+/** le fasi che mette il venditore a mano; le altre si muovono da sole */
+export const FASI_A_MANO: FaseOpportunita[] = ["qualificato", "negoziazione"];
+
 export type Opportunita = {
   id: string;
   /** la persona (tabella `contatti`) — quasi sempre c'è */
@@ -38,6 +78,8 @@ export type Opportunita = {
   areaId?: string;
   areaNome: string;
   stato: StatoOpportunita;
+  /** a che punto è, finché è aperta (manca = Nuovo) */
+  fase?: FaseOpportunita;
   motivoPerdita?: string;
   note?: string;
   /** il preventivo che l'ha chiusa, se c'è */
@@ -95,6 +137,29 @@ export function updateOpportunita(id: string, patch: Partial<Opportunita>) {
 
 export function removeOpportunita(id: string) {
   write(read().filter((o) => o.id !== id));
+}
+
+/** La fase di un'opportunità aperta (manca = Nuovo). */
+export function faseDi(o: Opportunita): FaseOpportunita {
+  return o.fase ?? "nuovo";
+}
+
+/** Com'è messa, in una parola: la fase se è aperta, altrimenti Vinta/Persa. */
+export function faseLeggibile(o: Opportunita): string {
+  return o.stato === "aperta"
+    ? FASE_LABELS[faseDi(o)]
+    : STATO_OPPORTUNITA_LABELS[o.stato];
+}
+
+/**
+ * Le fasi AUTOMATICHE vanno solo in avanti: se il venditore ha già messo
+ * «Qualificato», il primo step scritto non lo riporta a «In contatto».
+ */
+export function avanzaFase(id: string, fase: FaseOpportunita) {
+  const o = read().find((x) => x.id === id);
+  if (!o || o.stato !== "aperta") return;
+  if (FASI_OPPORTUNITA.indexOf(fase) > FASI_OPPORTUNITA.indexOf(faseDi(o)))
+    updateOpportunita(id, { fase });
 }
 
 /** Le opportunità di una persona o di un'azienda: quando si cancella lei. */

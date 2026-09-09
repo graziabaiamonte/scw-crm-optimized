@@ -15,7 +15,7 @@ import {
   ultimoStepFatto,
   TIPO_INTERAZIONE_LABELS,
 } from "@/lib/interazioni-store";
-import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
+import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -255,7 +255,7 @@ function PaginaContatti() {
               : "nessuno step"}
             {aperte.length > 0 && (
               <span className="ml-1 rounded-full bg-blue-100 px-1.5 text-[10px] font-medium text-blue-700">
-                {aperte.map((o) => o.areaNome).join(", ")}
+                {aperte.map((o) => `${o.areaNome} · ${faseLeggibile(o)}`).join(", ")}
               </span>
             )}
           </span>
