@@ -629,6 +629,8 @@ const TABELLE: Tabella[] = [
       ["destinazione", "destinazione"],
       ["numeroVecchio", "numero_vecchio"],
       ["stato", "stato", "da_finire"],
+      // 09/09/2026: perché non è stato accettato (blocco 28)
+      ["motivoPerdita", "motivo_perdita"],
       ["scontoPct", "sconto_pct", 0],
       ["scontoId", "sconto_id"],
       ["scadenza", "scadenza"],

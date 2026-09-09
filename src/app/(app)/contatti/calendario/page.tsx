@@ -14,7 +14,7 @@
 // Uno step è una voce del diario (`interazioni-store`): la stessa cosa
 // che si vede sotto la scheda del contatto. Le operazioni passano da
 // `vendite.ts`, che tiene allineato il «risentire il» della persona.
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -57,6 +57,7 @@ import {
   riapriStep,
   modificaStep,
   eliminaStep,
+  spostaStep,
   apriOpportunita,
 } from "@/lib/vendite";
 import { TimelineOpportunita } from "@/components/timeline-opportunita";
@@ -150,6 +151,65 @@ function Pagina() {
     opp?: Opportunita;
   }>(null);
   const [apertoId, setApertoId] = useState<string | null>(null);
+
+  // ── IL TRASCINAMENTO da un giorno all'altro (come in produzione) ─────
+  // Si prende la card col puntatore e la si porta in un'altra colonna:
+  // l'ora resta quella, cambia il giorno. Senza movimento è un clic e si
+  // apre il dettaglio. Il «cattura puntatore» tiene il trascinamento
+  // anche se il dito esce dalla card.
+  const grigliaRef = useRef<HTMLDivElement>(null);
+  const [trascina, setTrascina] = useState<{
+    id: string;
+    xIniziale: number;
+    yIniziale: number;
+    colonnaPx: number;
+    deltaGiorni: number;
+    mosso: boolean;
+  } | null>(null);
+  const larghezzaColonna = () => {
+    const rect = grigliaRef.current?.getBoundingClientRect();
+    return rect ? rect.width / 7 : 0;
+  };
+  const iniziaTrascino = (ev: React.PointerEvent, s: Interazione) => {
+    if (ev.pointerType === "mouse" && ev.button !== 0) return;
+    try {
+      (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    } catch {
+      // niente: il trascinamento funziona comunque
+    }
+    setTrascina({
+      id: s.id,
+      xIniziale: ev.clientX,
+      yIniziale: ev.clientY,
+      colonnaPx: larghezzaColonna(),
+      deltaGiorni: 0,
+      mosso: false,
+    });
+  };
+  const muoviTrascino = (ev: React.PointerEvent, s: Interazione) => {
+    if (!trascina || trascina.id !== s.id) return;
+    const dx = ev.clientX - trascina.xIniziale;
+    const dy = ev.clientY - trascina.yIniziale;
+    setTrascina({
+      ...trascina,
+      deltaGiorni:
+        trascina.colonnaPx > 0 ? Math.round(dx / trascina.colonnaPx) : 0,
+      mosso: trascina.mosso || Math.abs(dx) > 4 || Math.abs(dy) > 4,
+    });
+  };
+  const concludiTrascino = (s: Interazione) => {
+    if (!trascina || trascina.id !== s.id) return;
+    const t = trascina;
+    setTrascina(null);
+    if (!t.mosso) {
+      setApertoId(s.id);
+      return;
+    }
+    if (t.deltaGiorni === 0) return;
+    const nuova = new Date(s.data);
+    nuova.setDate(nuova.getDate() + t.deltaGiorni);
+    spostaStep(s.id, nuova.toISOString());
+  };
 
   const zone = zoneVisibili(role);
   const aziendeVisibili = aziende
@@ -490,7 +550,7 @@ function Pagina() {
         </div>
 
         {vista === "settimana" ? (
-          <div className="grid grid-cols-7 divide-x divide-slate-100">
+          <div ref={grigliaRef} className="grid grid-cols-7 divide-x divide-slate-100">
             {giorni.map((d, i) => {
               const chiave = ymd(d);
               const eOggi = chiave === oggi;
@@ -526,18 +586,38 @@ function Pagina() {
                     </button>
                   </div>
                   <ul className="space-y-1 p-1">
-                    {delGiorno.map((s) => (
-                      <li key={s.id}>
-                        <CardStep
-                          s={s}
-                          persona={nomePersona(s.personaId)}
-                          azienda={nomeAzienda(s.aziendaId)}
-                          area={areaDi(s.opportunitaId)}
-                          ritardo={!s.fatto && s.data < adesso}
-                          onClick={() => setApertoId(s.id)}
-                        />
-                      </li>
-                    ))}
+                    {delGiorno.map((s) => {
+                      const inMano = trascina?.id === s.id;
+                      return (
+                        <li
+                          key={s.id}
+                          className={cn("relative", inMano && "z-20")}
+                          style={
+                            inMano && trascina
+                              ? {
+                                  transform: `translateX(${trascina.deltaGiorni * trascina.colonnaPx}px)`,
+                                  opacity: trascina.mosso ? 0.85 : 1,
+                                  boxShadow: trascina.mosso
+                                    ? "0 8px 20px rgba(15,23,42,0.25)"
+                                    : undefined,
+                                }
+                              : undefined
+                          }
+                        >
+                          <CardStep
+                            s={s}
+                            persona={nomePersona(s.personaId)}
+                            azienda={nomeAzienda(s.aziendaId)}
+                            area={areaDi(s.opportunitaId)}
+                            ritardo={!s.fatto && s.data < adesso}
+                            onPointerDown={(ev) => iniziaTrascino(ev, s)}
+                            onPointerMove={(ev) => muoviTrascino(ev, s)}
+                            onPointerUp={() => concludiTrascino(s)}
+                            onPointerCancel={() => setTrascina(null)}
+                          />
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               );
@@ -630,29 +710,40 @@ function Pagina() {
 
 // La card di uno step nella colonna del giorno: fitta, col colore che
 // dice se è fatto (verde), in programma (blu) o in ritardo (rosso).
+// Si trascina col puntatore da un giorno all'altro; senza movimento è un
+// clic (gestito da chi la usa, alla fine del trascinamento).
 function CardStep({
   s,
   persona,
   azienda,
   area,
   ritardo,
-  onClick,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
 }: {
   s: Interazione;
   persona: string;
   azienda: string;
   area?: string;
   ritardo: boolean;
-  onClick: () => void;
+  onPointerDown: (ev: React.PointerEvent) => void;
+  onPointerMove: (ev: React.PointerEvent) => void;
+  onPointerUp: () => void;
+  onPointerCancel: () => void;
 }) {
   const Icona = ICONA_INTERAZIONE[s.tipo];
   return (
     <button
       type="button"
-      onClick={onClick}
-      title={`${TIPO_INTERAZIONE_LABELS[s.tipo]} · ${fmtOra(s.data)}${s.testo ? ` · ${s.testo}` : ""}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+      title={`${TIPO_INTERAZIONE_LABELS[s.tipo]} · ${fmtOra(s.data)}${s.testo ? ` · ${s.testo}` : ""} · trascina per cambiare giorno`}
       className={cn(
-        "block w-full rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:brightness-95",
+        "block w-full cursor-grab touch-none select-none rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:brightness-95 active:cursor-grabbing",
         s.fatto
           ? "border-emerald-500 bg-emerald-50"
           : ritardo

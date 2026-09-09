@@ -24,6 +24,7 @@ import {
   removeInviato,
   eliminaPreventivoConProgetti,
   cambiaStatoPreventivo,
+  segnaMotivoPerdita,
   ostacoloAdAccettare,
   statoPreventivo,
   STATI_PREVENTIVO,
@@ -43,6 +44,7 @@ import {
   type Ricorrenza,
 } from "@/lib/preventivo-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
+import { MOTIVI_PERSO } from "@/lib/contatti-store";
 
 const euro = (n: number) =>
   n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
@@ -296,6 +298,39 @@ function PaginaPreventivi() {
           ))}
         </select>
       ),
+    },
+    // IL MOTIVO DELLA PERDITA (09/09/2026): compare solo se «Accettato NO».
+    // Una tendina sola, dalle stesse voci dei lead persi; scrive anche
+    // sull'azienda e chiude l'opportunità dei contatti a freddo.
+    {
+      key: "motivo",
+      label: "Perché no",
+      larghezza: "w-36",
+      filtro: (r) => r.motivoPerdita ?? "",
+      render: (r) =>
+        statoPreventivo(r) === "non_accettato" ? (
+          <select
+            value={r.motivoPerdita ?? ""}
+            onChange={(e) => segnaMotivoPerdita(r.id, e.target.value)}
+            aria-label={`Perché il preventivo di ${r.cliente} non è stato accettato`}
+            title="Perché non è stato accettato"
+            className={cn(
+              "w-full rounded-full border-0 px-2 py-1 text-xs font-medium",
+              r.motivoPerdita
+                ? "bg-slate-100 text-slate-700"
+                : "bg-red-50 text-red-700 ring-1 ring-red-200",
+            )}
+          >
+            <option value="">— perché? —</option>
+            {MOTIVI_PERSO.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-slate-300">—</span>
+        ),
     },
     {
       key: "voci",

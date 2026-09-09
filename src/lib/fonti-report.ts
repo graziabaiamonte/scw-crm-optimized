@@ -367,6 +367,7 @@ export const FONTI: FonteReport[] = [
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "motivo", nome: "Perché no", tipo: "testo" },
       { id: "data", nome: "Creato il", tipo: "data" },
       { id: "mese", nome: "Mese", tipo: "mese" },
       { id: "voci", nome: "Voci", tipo: "numero" },
@@ -379,6 +380,7 @@ export const FONTI: FonteReport[] = [
         id: p.id,
         cliente: p.cliente,
         stato: STATO_PREV_LABELS[statoPreventivo(p)],
+        motivo: p.motivoPerdita ?? "",
         data: p.data,
         mese: mese(p.data),
         voci: p.righe.length,

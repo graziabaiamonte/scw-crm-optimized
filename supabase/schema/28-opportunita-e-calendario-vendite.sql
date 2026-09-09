@@ -48,6 +48,12 @@ create index if not exists interazioni_opportunita on public.interazioni (opport
 -- il calendario chiede sempre «gli step in programma in questo periodo»
 create index if not exists interazioni_programma on public.interazioni (fatto, data);
 
+-- ── IL MOTIVO DELLA PERDITA SUL PREVENTIVO ─────────────────────────────
+-- Quando un preventivo e' «Accettato NO», dall'elenco si sceglie il
+-- perche' (prezzo, tempi, concorrente…): finisce qui, sull'azienda e
+-- sull'opportunita' collegata. E' il dato delle statistiche sui persi.
+alter table public.preventivi add column if not exists motivo_perdita text;
+
 -- ── regole di accesso: come gli altri dati operativi ───────────────────
 alter table public.opportunita enable row level security;
 drop policy if exists "opportunita_lettura" on public.opportunita;
@@ -73,4 +79,8 @@ select 'opportunita' as cosa, count(*) as righe from public.opportunita
 union all
 select 'colonne nuove su interazioni', count(*) from information_schema.columns
  where table_schema = 'public' and table_name = 'interazioni'
-   and column_name in ('opportunita_id','fatto','durata_min');
+   and column_name in ('opportunita_id','fatto','durata_min')
+union all
+select 'motivo_perdita su preventivi', count(*) from information_schema.columns
+ where table_schema = 'public' and table_name = 'preventivi'
+   and column_name = 'motivo_perdita';

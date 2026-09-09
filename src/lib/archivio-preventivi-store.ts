@@ -10,7 +10,13 @@ import {
   rimuoviProgettiDiPreventivo,
 } from "@/lib/lavori-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
-import { spostaInZona, updateContatto, getContatto } from "@/lib/contatti-store";
+import {
+  spostaInZona,
+  updateContatto,
+  getContatto,
+  relazioneDi,
+} from "@/lib/contatti-store";
+import { opportunitaTutte, updateOpportunita } from "@/lib/opportunita-store";
 import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
 import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
@@ -57,6 +63,12 @@ export type PreventivoInviato = {
   righe: RigaPreventivo[];
   scontoPct: number; // sconto FINALE su tutto (le righe hanno il loro)
   scontoId?: string; // quale sconto dell'anagrafica era stato scelto
+  /**
+   * PERCHÉ NON È STATO ACCETTATO (09/09/2026): una voce sola dalla tendina
+   * (prezzo, tempi, concorrente…), si sceglie dall'elenco Preventivi quando
+   * lo stato è «Accettato NO». È il dato delle statistiche sui persi.
+   */
+  motivoPerdita?: string;
   scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
   /** IL NUMERO DI PRIMA (02/09/2026, richiesta dell'utente): caricando i
    *  preventivi vecchi, quelli avevano già una loro numerazione, e il
@@ -189,6 +201,16 @@ export function cambiaStatoPreventivo(
   if (p.contattoId) {
     spostaInZona(p.contattoId, "cliente");
     updateContatto(p.contattoId, { stage: "vinto" });
+    // …e l'OPPORTUNITÀ dei contatti a freddo si chiude vinta, se è chiaro
+    // quale: quella già legata a questo preventivo, oppure l'unica aperta
+    // dell'azienda (con più aperte non si tira a indovinare)
+    const opp = opportunitaDelPreventivo(p);
+    if (opp)
+      updateOpportunita(opp.id, {
+        stato: "vinta",
+        preventivoId: p.id,
+        chiusaIl: new Date().toISOString(),
+      });
   }
 
   const chi = chiSeiAdesso();
@@ -216,6 +238,47 @@ export function cambiaStatoPreventivo(
     creatoDaNome: chi?.nome,
   });
   return creati.length;
+}
+
+/**
+ * L'opportunità a cui questo preventivo appartiene: quella che lo nomina,
+ * oppure l'unica aperta dell'azienda. Con più aperte torna nulla.
+ */
+function opportunitaDelPreventivo(p: PreventivoInviato) {
+  if (!p.contattoId) return undefined;
+  const tutte = opportunitaTutte();
+  const legata = tutte.find((o) => o.preventivoId === p.id);
+  if (legata) return legata;
+  const aperte = tutte.filter(
+    (o) => o.aziendaId === p.contattoId && o.stato === "aperta",
+  );
+  return aperte.length === 1 ? aperte[0] : undefined;
+}
+
+/**
+ * IL MOTIVO DELLA PERDITA (09/09/2026), dalla tendina nell'elenco
+ * Preventivi. Oltre al preventivo: l'azienda, se è ancora un contatto,
+ * passa a «perso» con lo stesso motivo; e l'opportunità dei contatti a
+ * freddo (se è chiaro quale) si chiude persa. Una parola sola, tre posti.
+ */
+export function segnaMotivoPerdita(id: string, motivo: string) {
+  const p = read().find((x) => x.id === id);
+  if (!p) return;
+  updateInviato(id, { motivoPerdita: motivo || undefined });
+  if (!motivo) return;
+  if (p.contattoId) {
+    const a = getContatto(p.contattoId);
+    if (a && relazioneDi(a) === "contatto")
+      updateContatto(a.id, { stage: "perso", motivoPerdita: motivo });
+  }
+  const opp = opportunitaDelPreventivo(p);
+  if (opp && opp.stato !== "vinta")
+    updateOpportunita(opp.id, {
+      stato: "persa",
+      motivoPerdita: motivo,
+      preventivoId: p.id,
+      chiusaIl: opp.chiusaIl ?? new Date().toISOString(),
+    });
 }
 
 /** Modifica di un preventivo già in archivio (si riapre e si aggiorna). */
