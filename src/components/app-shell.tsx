@@ -23,7 +23,7 @@ import {
   useGruppi,
   sezioniDiPersona,
   livelloDiPersona,
-  gruppiDiPersona,
+  gruppoPrincipaleDiPersona,
 } from "@/lib/gruppi-store";
 import {
   navFor,
@@ -256,7 +256,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {chiSeiOra.nome}
                 </span>
                 <span className="block text-[10px] text-slate-400">
-                  {gruppiDiPersona(gruppi, chiSeiOra.id)[0]?.nome ??
+                  {/* chi sta in più gruppi: si mostra quello che conta
+                      (10/09/2026: a Simone diceva «Amministrazione») */}
+                  {gruppoPrincipaleDiPersona(gruppi, chiSeiOra.id)?.nome ??
                     ROLE_LABELS[role]}
                   {tuttoAperto ? " · accesso totale" : ""}
                 </span>
