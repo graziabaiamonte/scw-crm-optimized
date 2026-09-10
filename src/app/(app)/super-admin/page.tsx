@@ -67,7 +67,7 @@ import {
   impostaMembri,
   gruppiPrincipali,
   membriTotali,
-  gruppiDiPersona,
+  gruppoPrincipaleDiPersona,
   livelloDiGruppo,
   sezioniDiGruppo,
   type Gruppo,
@@ -1326,7 +1326,11 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
     nome: p.nome,
     email: p.email ?? "",
     password: p.password ?? "",
-    gruppoId: gruppiDiPersona(gruppi, p.id)[0]?.id ?? "",
+    // chi sta in più gruppi parte da quello con l'accesso più ampio
+    // (10/09/2026: prima «il primo che capitava», e a Simone, in
+    // Amministrazione e in Proprietà, salvare una specializzazione ha
+    // riscritto il ruolo a responsabile e tolto Super Admin)
+    gruppoId: gruppoPrincipaleDiPersona(gruppi, p.id)?.id ?? "",
     capabilities: p.capabilities ?? [],
     accessoTotale: !!p.accessoTotale,
     colore: p.colore ?? "",
@@ -1377,17 +1381,22 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
   };
 
   const salva = () => {
-    // il gruppo: dentro quello scelto, fuori dagli altri principali
-    gruppiPrincipali(gruppi).forEach((g) => {
-      const dentro = g.membri.includes(p.id);
-      if (g.id === bozza.gruppoId && !dentro)
-        impostaMembri(g.id, [...g.membri, p.id]);
-      if (g.id !== bozza.gruppoId && dentro)
-        impostaMembri(
-          g.id,
-          g.membri.filter((m) => m !== p.id),
-        );
-    });
+    // il gruppo: dentro quello scelto, fuori dagli altri principali —
+    // ma SOLO se l'hai cambiato davvero (10/09/2026): chi sta in due
+    // gruppi e salva un'altra cosa (una specializzazione, il colore) non
+    // deve ritrovarsi buttato fuori dal secondo gruppo
+    const gruppoCambiato = bozza.gruppoId !== daPersona().gruppoId;
+    if (gruppoCambiato)
+      gruppiPrincipali(gruppi).forEach((g) => {
+        const dentro = g.membri.includes(p.id);
+        if (g.id === bozza.gruppoId && !dentro)
+          impostaMembri(g.id, [...g.membri, p.id]);
+        if (g.id !== bozza.gruppoId && dentro)
+          impostaMembri(
+            g.id,
+            g.membri.filter((m) => m !== p.id),
+          );
+      });
     updatePersona(p.id, {
       nome: bozza.nome.trim() || p.nome,
       email: bozza.email.trim() || undefined,

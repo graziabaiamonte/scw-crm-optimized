@@ -140,6 +140,24 @@ export function livelloDiPersona(
     .reduce((a, b) => (PESO[b] > PESO[a] ? b : a));
 }
 
+/**
+ * IL GRUPPO CHE CONTA di una persona in più gruppi (10/09/2026): quello con
+ * l'accesso più ampio. Successo a Simone, in Amministrazione E in Proprietà:
+ * la scheda persona prendeva «il primo che capitava» (Amministrazione), e
+ * salvando una specializzazione gli ha riscritto il ruolo a responsabile,
+ * togliendogli Super Admin.
+ */
+export function gruppoPrincipaleDiPersona(
+  gruppi: Gruppo[],
+  personaId: string,
+): Gruppo | undefined {
+  const suoi = gruppiDiPersona(gruppi, personaId);
+  if (suoi.length === 0) return undefined;
+  return suoi.reduce((a, b) =>
+    PESO[livelloDiGruppo(b)] > PESO[livelloDiGruppo(a)] ? b : a,
+  );
+}
+
 const KEY = "crm-gruppi";
 const EMPTY: Gruppo[] = [];
 let cache: Gruppo[] | null = null;

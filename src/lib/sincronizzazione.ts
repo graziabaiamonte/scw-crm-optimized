@@ -1774,8 +1774,22 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * La protezione originale resta (i figli non si perdono), ma non si
      * porta più dietro lo stato vecchio.
      */
+    /**
+     * 🏛️ SUL GOVERNO COMANDA SEMPRE IL DATABASE (10/09/2026).
+     *
+     * Utenti, gruppi, catalogo, impostazioni: chi può scriverli lo fa dal
+     * vivo, in Super Admin, e la spinta parte subito. Una copia locale
+     * diversa dal database qui non è «lavoro non ancora salito»: è una
+     * copia VECCHIA (o di chi non può scrivere), e farla vincere vuol dire
+     * rispingere su un ruolo o un gruppo di ieri. Successo a Simone: la
+     * riga «responsabile» rimasta nel suo browser è tornata sul database
+     * e gli ha tolto Super Admin. Per queste tabelle niente eccezioni:
+     * sullo stesso id vince il database, sempre.
+     */
+    const governo = !!(t.soloAdmin || t.soloRuoli);
     const fondi = (loc: Record_ | undefined, db: Record_): Record_ => {
       if (!loc) return db;
+      if (governo) return db;
       // scritta qui e mai salita: comanda questa, non quella del database
       if (inSospeso.has(String(db.id))) return loc;
       const out: Record_ = { ...db };
