@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   usePreventivo,
+  pctScontoFinale,
   totaliPerRicorrenza,
   totaliPreventivo,
   imponibileRiga,
@@ -38,9 +39,8 @@ export default function StampaPreventivoPage() {
   const prev = inviato
     ? { righe: inviato.righe, cliente: inviato.cliente }
     : bozza;
-  const pct = inviato
-    ? (inviato.scontoPct ?? 0)
-    : (sconti.find((s) => s.id === bozza.scontoId)?.percentuale ?? 0);
+  const pct = inviato ? (inviato.scontoPct ?? 0) : pctScontoFinale(bozza, sconti);
+  const pctTxt = String(pct).replace(".", ",");
   const dataDoc = inviato ? new Date(inviato.data) : new Date();
   const tot = totaliPerRicorrenza(prev.righe);
 
@@ -188,7 +188,7 @@ export default function StampaPreventivoPage() {
             <tr style={{ background: "#f1f5f9" }}>
               <th style={cellH}>Modalità</th>
               <th style={{ ...cellH, textAlign: "right" }}>
-                Imponibile{pct > 0 ? ` (sconto -${pct}%)` : ""}
+                Imponibile{pct > 0 ? ` (sconto -${pctTxt}%)` : ""}
               </th>
               <th style={{ ...cellH, textAlign: "right" }}>IVA</th>
               <th style={{ ...cellH, textAlign: "right" }}>Totale</th>

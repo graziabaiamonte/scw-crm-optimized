@@ -45,6 +45,9 @@ import {
   ivaDi,
   ALIQUOTE_IVA,
   setScontoRiga,
+  setScontoPersonalizzato,
+  SCONTO_PERSONALIZZATO,
+  pctScontoFinale,
   RICORRENZE,
   RIC_LABELS,
   imponibileRiga,
@@ -70,6 +73,11 @@ import {
 
 const euro = (n: number) =>
   n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
+// un numero scritto all'italiana (1,91) → 1.91; vuoto o non numero → null
+const numIt = (v: string) => {
+  const n = Number(v.replace(",", "."));
+  return v.trim() === "" || Number.isNaN(n) ? null : n;
+};
 
 
 export function PreventivoBuilder() {
@@ -78,8 +86,11 @@ export function PreventivoBuilder() {
   const prev = usePreventivo();
   const sconti = useSconti();
 
-  const sconto = sconti.find((s) => s.id === prev.scontoId);
-  const pct = sconto?.percentuale ?? 0;
+  // dall'anagrafica Sconti, oppure scritto a mano («Personalizzato»)
+  const pct = pctScontoFinale(prev, sconti);
+  const personalizzato = prev.scontoId === SCONTO_PERSONALIZZATO;
+  // la percentuale come la scrive un italiano: 1,91 e non 1.91
+  const pctTxt = String(pct).replace(".", ",");
   const totali = totaliPreventivo(prev.righe, pct);
   const presenti = RICORRENZE.filter((x) =>
     prev.righe.some((r) => r.ricorrenza === x),
@@ -216,7 +227,7 @@ export function PreventivoBuilder() {
               : undefined,
             sezioni,
             colImponibile:
-              pct > 0 ? `Imponibile (sconto -${pct}%)` : "Imponibile",
+              pct > 0 ? `Imponibile (sconto -${pctTxt}%)` : "Imponibile",
             riepilogo,
             totaleTxt: euro(totaliPreventivo(prev.righe, pct).totale),
           },
@@ -252,7 +263,8 @@ export function PreventivoBuilder() {
     contattoId: prev.clienteId,
     righe: prev.righe,
     scontoPct: pct,
-    scontoId: prev.scontoId || undefined,
+    // scritto a mano: in archivio resta solo la percentuale
+    scontoId: personalizzato ? undefined : prev.scontoId || undefined,
     scadenza: prev.scadenza,
     durataMesi: prev.durataMesi,
     assegnatiA: assegnati,
@@ -561,24 +573,55 @@ export function PreventivoBuilder() {
             Chiusura del preventivo
           </span>
           {/* Sconto FINALE su tutto (in più rispetto a quelli di riga) */}
-          {vedePrezzi && sconti.length > 0 && (
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-slate-500">
-                Sconto finale (su tutto il preventivo)
-              </span>
-              <select
-                value={prev.scontoId}
-                onChange={(e) => setSconto(e.target.value)}
-                className="input max-w-xs"
-              >
-                <option value="">Nessuno</option>
-                {sconti.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nome} (-{s.percentuale}%)
+          {vedePrezzi && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-500">
+                  Sconto finale (su tutto il preventivo)
+                </span>
+                <select
+                  value={prev.scontoId}
+                  onChange={(e) => setSconto(e.target.value)}
+                  className="input max-w-xs"
+                >
+                  <option value="">Nessuno</option>
+                  {sconti.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.nome} (-{s.percentuale}%)
+                    </option>
+                  ))}
+                  {/* PERCENTUALE LIBERA (10/09/2026, richiesta utente): una
+                      cifra che in tendina non c'è, es. 1,91% */}
+                  <option value={SCONTO_PERSONALIZZATO}>
+                    Personalizzato… (scrivi la percentuale)
                   </option>
-                ))}
-              </select>
-            </label>
+                </select>
+              </label>
+              {personalizzato && (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-500">
+                    Percentuale (anche con la virgola)
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      defaultValue={
+                        prev.scontoPct != null ? String(prev.scontoPct).replace(".", ",") : ""
+                      }
+                      placeholder="es. 1,91"
+                      aria-label="Sconto finale personalizzato in percentuale"
+                      onChange={(e) => {
+                        const n = numIt(e.target.value);
+                        setScontoPersonalizzato(n == null ? undefined : n);
+                      }}
+                      className="input w-28 text-right"
+                    />
+                    <span className="text-sm text-slate-500">%</span>
+                  </span>
+                </label>
+              )}
+            </div>
           )}
 
           {/* Riepilogo per modalità di pagamento + totale da pagare */}
@@ -592,7 +635,7 @@ export function PreventivoBuilder() {
                         Modalità
                       </th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Imponibile{pct > 0 ? ` (-${pct}%)` : ""}
+                        Imponibile{pct > 0 ? ` (-${pctTxt}%)` : ""}
                       </th>
                       <th className="px-3 py-2 text-right font-medium">IVA</th>
                       <th className="px-3 py-2 text-right font-medium">

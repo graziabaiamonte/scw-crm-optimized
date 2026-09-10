@@ -116,6 +116,9 @@ export type Preventivo = {
    *  del contratto compilato (vedi contratto-compila.ts). */
   durataMesi?: number;
   scontoId: string; // sconto FINALE su tutto ("" = nessuno)
+  // SCONTO FINALE SCRITTO A MANO (10/09/2026, richiesta utente: «1,91%»,
+  // che in tendina non c'è): vale quando scontoId = SCONTO_PERSONALIZZATO
+  scontoPct?: number;
   inviatoA?: Destinazione;
   inviatoAt?: string;
   /** se presente si sta MODIFICANDO un preventivo già in archivio */
@@ -206,9 +209,36 @@ export function setCliente(cliente: string) {
 export function collegaContatto(clienteId: string, cliente: string) {
   write({ ...read(), clienteId, cliente });
 }
+/** La voce «Personalizzato» della tendina dello sconto finale. */
+export const SCONTO_PERSONALIZZATO = "personalizzato";
+
+/** La percentuale dello sconto finale, da dove viene (anagrafica o a mano). */
+export function pctScontoFinale(
+  p: Pick<Preventivo, "scontoId" | "scontoPct">,
+  sconti: { id: string; percentuale: number }[],
+): number {
+  if (p.scontoId === SCONTO_PERSONALIZZATO) return p.scontoPct ?? 0;
+  return sconti.find((s) => s.id === p.scontoId)?.percentuale ?? 0;
+}
+
 /** Sconto FINALE, applicato su tutto il preventivo. */
 export function setSconto(scontoId: string) {
-  write({ ...read(), scontoId });
+  const d = read();
+  write({
+    ...d,
+    scontoId,
+    // scegliendo una voce dell'anagrafica la percentuale a mano si azzera
+    scontoPct: scontoId === SCONTO_PERSONALIZZATO ? d.scontoPct : undefined,
+  });
+}
+
+/** Sconto finale scritto a mano: percentuale libera, anche con la virgola. */
+export function setScontoPersonalizzato(pct: number | undefined) {
+  write({
+    ...read(),
+    scontoId: SCONTO_PERSONALIZZATO,
+    scontoPct: pct == null ? undefined : Math.min(100, Math.max(0, pct)),
+  });
 }
 
 /** Sconto DI RIGA: si salva l'id scelto e la sua percentuale del momento. */
@@ -277,6 +307,7 @@ export function caricaPreventivo(p: {
   scadenza?: string;
   durataMesi?: number;
   scontoId?: string;
+  scontoPct?: number;
   destinazione?: Destinazione;
   data?: string;
   inviatoAt?: string;
@@ -287,7 +318,10 @@ export function caricaPreventivo(p: {
     clienteId: p.contattoId,
     scadenza: p.scadenza,
     durataMesi: p.durataMesi,
-    scontoId: p.scontoId ?? "",
+    // un preventivo archiviato senza voce dell'anagrafica ma con una
+    // percentuale era stato scontato a mano: si riapre così
+    scontoId: p.scontoId ?? (p.scontoPct ? SCONTO_PERSONALIZZATO : ""),
+    scontoPct: p.scontoId ? undefined : p.scontoPct || undefined,
     inviatoA: p.destinazione,
     // la data di invio VERA se c'è; per i record vecchi resta quella storica
     inviatoAt: p.inviatoAt ?? p.data,
@@ -307,6 +341,7 @@ export function duplicaPreventivo(p: {
   righe: RigaPreventivo[];
   durataMesi?: number;
   scontoId?: string;
+  scontoPct?: number;
 }) {
   write({
     righe: conChiave(p.righe),
@@ -314,7 +349,10 @@ export function duplicaPreventivo(p: {
     clienteId: undefined,
     scadenza: undefined,
     durataMesi: p.durataMesi,
-    scontoId: p.scontoId ?? "",
+    // un preventivo archiviato senza voce dell'anagrafica ma con una
+    // percentuale era stato scontato a mano: si riapre così
+    scontoId: p.scontoId ?? (p.scontoPct ? SCONTO_PERSONALIZZATO : ""),
+    scontoPct: p.scontoId ? undefined : p.scontoPct || undefined,
   });
 }
 
