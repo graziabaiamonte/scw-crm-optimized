@@ -647,7 +647,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "preventivo_righe",
-        pk: "preventivo_id,codice",
+        pk: "preventivo_id,ordine",
         cancellaPer: "preventivo_id",
         estrai: (p) =>
           ((p.righe as Record_[]) ?? []).map((r, i) => ({
@@ -1011,7 +1011,7 @@ const TABELLE: Tabella[] = [
     figli: [
       {
         tabella: "contratto_righe",
-        pk: "contratto_id,codice",
+        pk: "contratto_id,ordine",
         cancellaPer: "contratto_id",
         estrai: (c) =>
           ((c.righe as Record_[]) ?? []).map((r, i) => ({

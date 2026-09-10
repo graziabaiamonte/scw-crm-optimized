@@ -173,7 +173,7 @@ export function ScegliServizio({
                     </span>
                     {dentro && (
                       <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-                        già nel preventivo
+                        già nel preventivo · si può aggiungere su un'altra riga
                       </span>
                     )}
                   </div>

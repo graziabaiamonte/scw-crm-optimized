@@ -518,7 +518,7 @@ export function PreventivoBuilder() {
         <ul className="space-y-2">
           {prev.righe.map((r) => (
             <RigaVoce
-              key={r.codice}
+              key={r.id ?? r.codice}
               r={r}
               vedePrezzi={vedePrezzi}
               sconti={sconti}
@@ -846,7 +846,7 @@ function RigaVoce({
           </span>
           <input
             value={r.nome}
-            onChange={(e) => aggiornaRiga(r.codice, { nome: e.target.value })}
+            onChange={(e) => aggiornaRiga(r.id ?? r.codice, { nome: e.target.value })}
             placeholder="Nome della voce"
             className="input"
           />
@@ -858,7 +858,7 @@ function RigaVoce({
           <select
             value={r.ricorrenza}
             onChange={(e) =>
-              setRicorrenzaRiga(r.codice, e.target.value as Ricorrenza)
+              setRicorrenzaRiga(r.id ?? r.codice, e.target.value as Ricorrenza)
             }
             className="input"
           >
@@ -875,7 +875,7 @@ function RigaVoce({
           </span>
           <input
             value={r.quantita}
-            onChange={(e) => setQuantita(r.codice, Math.max(1, num(e.target.value) ?? 1))}
+            onChange={(e) => setQuantita(r.id ?? r.codice, Math.max(1, num(e.target.value) ?? 1))}
             inputMode="numeric"
             className="input text-right"
             title="Ogni pezzo diventerà un progetto a sé per gli operativi"
@@ -884,7 +884,7 @@ function RigaVoce({
         <div className="flex items-end justify-end sm:col-span-1">
           <button
             type="button"
-            onClick={() => removeRiga(r.codice)}
+            onClick={() => removeRiga(r.id ?? r.codice)}
             aria-label={`Rimuovi ${r.nome || r.codice}`}
             title="Rimuovi la voce"
             className="mb-1 grid h-9 w-9 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
@@ -902,7 +902,7 @@ function RigaVoce({
           <textarea
             value={r.descrizione ?? ""}
             onChange={(e) =>
-              aggiornaRiga(r.codice, {
+              aggiornaRiga(r.id ?? r.codice, {
                 descrizione: e.target.value || undefined,
               })
             }
@@ -921,7 +921,7 @@ function RigaVoce({
               <input
                 value={r.prezzoNetto ?? ""}
                 onChange={(e) =>
-                  aggiornaRiga(r.codice, { prezzoNetto: num(e.target.value) })
+                  aggiornaRiga(r.id ?? r.codice, { prezzoNetto: num(e.target.value) })
                 }
                 inputMode="decimal"
                 placeholder="0"
@@ -936,7 +936,7 @@ function RigaVoce({
                 value={r.scontoPct ?? ""}
                 onChange={(e) => {
                   const n = num(e.target.value);
-                  aggiornaRiga(r.codice, {
+                  aggiornaRiga(r.id ?? r.codice, {
                     scontoPct: n == null ? undefined : Math.min(100, Math.max(0, n)),
                     scontoId: undefined, // scritto a mano: non è più quello dell'anagrafica
                   });
@@ -950,7 +950,7 @@ function RigaVoce({
                   value={r.scontoId ?? ""}
                   onChange={(e) => {
                     const s = sconti.find((x) => x.id === e.target.value);
-                    setScontoRiga(r.codice, s?.id ?? "", s?.percentuale ?? 0);
+                    setScontoRiga(r.id ?? r.codice, s?.id ?? "", s?.percentuale ?? 0);
                   }}
                   aria-label={`Sconto da anagrafica su ${r.nome || r.codice}`}
                   title="Sconti dell'anagrafica"
@@ -972,7 +972,7 @@ function RigaVoce({
               <select
                 value={ivaDi(r)}
                 onChange={(e) =>
-                  aggiornaRiga(r.codice, { iva: Number(e.target.value) })
+                  aggiornaRiga(r.id ?? r.codice, { iva: Number(e.target.value) })
                 }
                 className="input px-1"
               >

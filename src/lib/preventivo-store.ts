@@ -28,6 +28,11 @@ export const RIC_LABELS: Record<Ricorrenza, string> = {
 };
 
 export type RigaPreventivo = {
+  // LA CHIAVE DELLA RIGA (10/09/2026): prima era il codice prodotto, quindi
+  // lo stesso prodotto non poteva stare su due righe — «Aggiungi» sommava la
+  // quantità. Ora ogni riga ha una chiave sua: lo stesso servizio può
+  // comparire più volte con descrizione e prezzo diversi (richiesta utente).
+  id?: string;
   codice: string;
   nome: string;
   ricorrenza: Ricorrenza;
@@ -130,6 +135,7 @@ function read(): Preventivo {
       ...EMPTY,
       ...(JSON.parse(leggiLocale(KEY) || "{}") as Partial<Preventivo>),
     };
+    cache = { ...cache, righe: conChiave(cache.righe) };
   } catch {
     cache = { ...EMPTY };
   }
@@ -143,40 +149,38 @@ function write(next: Preventivo) {
   listeners.forEach((l) => l());
 }
 
+// SEMPRE UNA RIGA NUOVA (10/09/2026): lo stesso prodotto può comparire più
+// volte, con la sua variante di descrizione e il suo prezzo. Prima, se il
+// codice c'era già, si limitava ad aumentare la quantità.
 export function addRiga(r: Omit<RigaPreventivo, "quantita">) {
   const d = read();
-  const esiste = d.righe.find((x) => x.codice === r.codice);
-  const righe = esiste
-    ? d.righe.map((x) =>
-        x.codice === r.codice ? { ...x, quantita: x.quantita + 1 } : x,
-      )
-    : [...d.righe, { ...r, quantita: 1 }];
+  const righe = [...d.righe, { ...r, id: crypto.randomUUID(), quantita: 1 }];
   write({ ...d, righe, inviatoA: undefined, inviatoAt: undefined });
 }
 
-export function setQuantita(codice: string, q: number) {
+export function setQuantita(rigaId: string, q: number) {
   const d = read();
   if (q <= 0) {
-    write({ ...d, righe: d.righe.filter((x) => x.codice !== codice) });
+    write({ ...d, righe: d.righe.filter((x) => x.id !== rigaId) });
     return;
   }
   write({
     ...d,
-    righe: d.righe.map((x) => (x.codice === codice ? { ...x, quantita: q } : x)),
+    righe: d.righe.map((x) => (x.id === rigaId ? { ...x, quantita: q } : x)),
   });
 }
 
-export function removeRiga(codice: string) {
+export function removeRiga(rigaId: string) {
   const d = read();
-  write({ ...d, righe: d.righe.filter((x) => x.codice !== codice) });
+  write({ ...d, righe: d.righe.filter((x) => x.id !== rigaId) });
 }
 
 /** Modifica un campo qualsiasi della riga (nome, descrizione, prezzo, IVA…). */
-export function aggiornaRiga(codice: string, patch: Partial<RigaPreventivo>) {
+export function aggiornaRiga(rigaId: string, patch: Partial<RigaPreventivo>) {
   const d = read();
   write({
     ...d,
-    righe: d.righe.map((x) => (x.codice === codice ? { ...x, ...patch } : x)),
+    righe: d.righe.map((x) => (x.id === rigaId ? { ...x, ...patch } : x)),
   });
 }
 
@@ -186,11 +190,11 @@ export function aggiornaRiga(codice: string, patch: Partial<RigaPreventivo>) {
 // si torna al preventivo con la voce già collegata (?aggiungi=<codice>).
 // Le righe LIB- dei preventivi vecchi restano leggibili come sempre.
 
-export function setRicorrenzaRiga(codice: string, ricorrenza: Ricorrenza) {
+export function setRicorrenzaRiga(rigaId: string, ricorrenza: Ricorrenza) {
   const d = read();
   write({
     ...d,
-    righe: d.righe.map((x) => (x.codice === codice ? { ...x, ricorrenza } : x)),
+    righe: d.righe.map((x) => (x.id === rigaId ? { ...x, ricorrenza } : x)),
   });
 }
 
@@ -208,12 +212,12 @@ export function setSconto(scontoId: string) {
 }
 
 /** Sconto DI RIGA: si salva l'id scelto e la sua percentuale del momento. */
-export function setScontoRiga(codice: string, scontoId: string, pct: number) {
+export function setScontoRiga(rigaId: string, scontoId: string, pct: number) {
   const d = read();
   write({
     ...d,
     righe: d.righe.map((x) =>
-      x.codice === codice
+      x.id === rigaId
         ? {
             ...x,
             scontoId: scontoId || undefined,
@@ -259,6 +263,12 @@ export function resetPreventivo() {
  * Riapre un preventivo dell'archivio per modificarlo: i suoi dati diventano
  * la bozza in composizione e restano agganciati al record originale.
  */
+// Le righe di ieri (e quelle rilette dal database) non hanno la chiave:
+// gliela si dà qui, una volta, prima di lavorarci.
+function conChiave(righe: RigaPreventivo[] | undefined): RigaPreventivo[] {
+  return (righe ?? []).map((r) => (r.id ? r : { ...r, id: crypto.randomUUID() }));
+}
+
 export function caricaPreventivo(p: {
   id: string;
   righe: RigaPreventivo[];
@@ -272,7 +282,7 @@ export function caricaPreventivo(p: {
   inviatoAt?: string;
 }) {
   write({
-    righe: p.righe.map((r) => ({ ...r })),
+    righe: conChiave(p.righe),
     cliente: p.cliente,
     clienteId: p.contattoId,
     scadenza: p.scadenza,
@@ -299,7 +309,7 @@ export function duplicaPreventivo(p: {
   scontoId?: string;
 }) {
   write({
-    righe: p.righe.map((r) => ({ ...r })),
+    righe: conChiave(p.righe),
     cliente: "",
     clienteId: undefined,
     scadenza: undefined,

@@ -141,8 +141,8 @@ export default function StampaPreventivoPage() {
                 </tr>
               </thead>
               <tbody>
-                {righe.map((r) => (
-                  <tr key={r.codice}>
+                {righe.map((r, i) => (
+                  <tr key={r.id ?? `${r.codice}-${i}`}>
                     <td style={cell}>
                       {r.nome}
                       {/* la descrizione la legge il cliente sotto la voce */}

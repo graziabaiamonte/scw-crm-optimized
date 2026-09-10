@@ -711,6 +711,20 @@ export function generaTaskDaPreventivo(params: {
 }): Lavoro[] {
   const referenti = params.team.filter((p) => p.ruolo === "responsabile");
   const creati: Lavoro[] = [];
+  // LO STESSO SERVIZIO SU PIÙ RIGHE (10/09/2026): i pezzi si numerano di
+  // seguito attraverso tutte le righe con quel codice (riga A da 2 → pezzi
+  // 1 e 2, riga B da 1 → pezzo 3, «di 3»), perché il giro mensile di un
+  // progetto si riconosce da preventivo + codice + numero del pezzo, e due
+  // righe non devono generare due «1 di 1» uguali.
+  const pezziPerCodice = new Map<string, number>();
+  params.righe.forEach((riga) =>
+    pezziPerCodice.set(
+      riga.codice,
+      (pezziPerCodice.get(riga.codice) ?? 0) +
+        Math.max(1, Math.round(riga.quantita || 1)),
+    ),
+  );
+  const numeratiPerCodice = new Map<string, number>();
   params.righe.forEach((riga) => {
     const servizio = getServizioByCodice(riga.codice);
     const area = areaDiServizio(riga.nome);
@@ -786,7 +800,11 @@ export function generaTaskDaPreventivo(params: {
 
     // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
     // se ricorrente, per ogni mese venduto.
-    for (let n = 1; n <= pezzi; n++) {
+    // da dove riparte la numerazione per questo codice (vedi sopra)
+    const primoPezzo = numeratiPerCodice.get(riga.codice) ?? 0;
+    numeratiPerCodice.set(riga.codice, primoPezzo + pezzi);
+    const pezziTotali = pezziPerCodice.get(riga.codice) ?? pezzi;
+    for (let n = primoPezzo + 1; n <= primoPezzo + pezzi; n++) {
       for (let g = 1; g <= mesi; g++) {
         const sezioniGiro = sezioniServizio();
         const item = addLavoro({
@@ -805,9 +823,9 @@ export function generaTaskDaPreventivo(params: {
           stato: "da_fare",
           preventivoId: params.preventivoId,
           servizioCodice: riga.codice,
-          quantita: pezzi,
+          quantita: pezziTotali,
           numeroPezzo: n,
-          pezziTotali: pezzi,
+          pezziTotali,
           // il mese si scrive quando l'operativo sceglie la data (serve ai
           // report, che raggruppano per mese di lavoro)
           mese: undefined,
