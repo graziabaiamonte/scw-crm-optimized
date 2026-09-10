@@ -391,6 +391,48 @@ function SchedaServizio({
         </button>
       </div>
 
+      {/* NOME E CATEGORIA SI MODIFICANO ANCHE DOPO (10/09/2026, segnalazione
+          dell'utente): c'erano solo nella maschera di creazione, e tornando
+          nella scheda non si potevano più toccare. Il codice resta fisso:
+          è la chiave con cui preventivi e progetti riconoscono il prodotto. */}
+      <div className="rounded-lg border border-slate-200 bg-white p-3">
+        <span className="text-sm font-semibold text-slate-800">Anagrafica</span>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Nome *
+            </span>
+            <input
+              value={s.nome}
+              onChange={(e) => aggiorna({ nome: e.target.value })}
+              className="input"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Categoria
+            </span>
+            <input
+              value={s.categoria ?? ""}
+              list="categorie-servizi"
+              onChange={(e) =>
+                aggiorna({ categoria: e.target.value.trim() || undefined })
+              }
+              placeholder="Es. Marketing, Grafica, Sviluppo…"
+              className="input"
+            />
+            {/* le categorie già in uso, come suggerimento */}
+            <datalist id="categorie-servizi">
+              {[...new Set(tuttiIServizi.map((x) => x.categoria).filter(Boolean))]
+                .sort()
+                .map((c) => (
+                  <option key={c} value={c} />
+                ))}
+            </datalist>
+          </label>
+        </div>
+      </div>
+
       {/* Descrizione commerciale: è il testo che il cliente legge sotto la voce
           del preventivo (arriva dal catalogo Excel, ora si modifica da qui). */}
       <label className="block rounded-lg border border-slate-200 bg-white p-3">
