@@ -6,8 +6,10 @@
 //   · ALL'AVVIO (solo se sei entrato col login e sei attivo): scarica le
 //     tabelle dal database e le FONDE coi dati locali — unione, non
 //     sovrascrittura: sullo stesso id vince il database, ma quello che
-//     esiste solo qui non si perde e viene SPINTO su. Se la fusione ha
-//     cambiato qualcosa, la pagina si ricarica una volta per rileggere.
+//     esiste solo qui non si perde e viene SPINTO su — salvo che abbia una
+//     RICEVUTA (era già arrivato su): allora è stato cancellato altrove e
+//     si toglie anche qui. Le tabelle si scaricano a PAGINE di mille. Se
+//     la fusione ha cambiato qualcosa, la pagina si ricarica una volta.
 //   · DA LÌ IN POI: ogni salvataggio locale (orecchio in storage-sicuro)
 //     viene spinto al database in automatico, riga per riga: si scrivono
 //     solo le righe cambiate, si cancellano quelle tolte.
@@ -1627,6 +1629,36 @@ async function spingi(t: Tabella, elenco: Record_[]) {
 }
 
 /**
+ * 📚 SCARICA TUTTE LE RIGHE, A PAGINE (10/09/2026).
+ *
+ * Il database ne manda al massimo MILLE per chiamata, e lo fa in silenzio:
+ * nessun errore, l'elenco arriva semplicemente tagliato. `servizio_step`
+ * le ha già superate (1007), quindi gli ultimi step del catalogo non
+ * arrivavano più nei browser. Qui si chiede una pagina dopo l'altra,
+ * sempre nello stesso ordine, finché una torna corta.
+ */
+async function scaricaTutto(
+  supabase: ReturnType<typeof createClient>,
+  tabella: string,
+  ordinaPer: string,
+): Promise<{ data: Record_[] | null; error: PostgrestError | null }> {
+  const PAGINA = 1000;
+  const tutte: Record_[] = [];
+  for (let da = 0; ; da += PAGINA) {
+    const { data, error } = await supabase
+      .from(tabella)
+      .select("*")
+      .order(ordinaPer)
+      .range(da, da + PAGINA - 1);
+    if (error) return { data: null, error };
+    const pagina = (data ?? []) as Record_[];
+    tutte.push(...pagina);
+    if (pagina.length < PAGINA) break;
+  }
+  return { data: tutte, error: null };
+}
+
+/**
  * ACCENDE la sincronizzazione: fusione iniziale + orecchio sui salvataggi.
  * Da chiamare SOLO con una sessione attiva. Torna true se la fusione ha
  * cambiato i dati locali (⇒ conviene ricaricare la pagina).
@@ -1642,7 +1674,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   const conferme = leggiConferme();
 
   for (const t of TABELLE) {
-    const { data, error } = await supabase.from(t.tabella).select("*");
+    const { data, error } = await scaricaTutto(
+      supabase,
+      t.tabella,
+      (t.pkColonna ?? "id").split(",")[0],
+    );
     if (error) {
       setStato({ fase: "errore", dettaglio: `${t.tabella}: ${error.message}` });
       accesa = false;
@@ -1652,7 +1688,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     // si rimontano nella forma che il browser si aspetta
     const figliLocali: Record<string, Record_[]> = {};
     for (const f of t.figli ?? []) {
-      const { data: df, error: ef } = await supabase.from(f.tabella).select("*");
+      const { data: df, error: ef } = await scaricaTutto(
+        supabase,
+        f.tabella,
+        (f.pk ?? "id").split(",")[0],
+      );
       if (ef) {
         setStato({ fase: "errore", dettaglio: `${f.tabella}: ${ef.message}` });
         accesa = false;
@@ -1757,7 +1797,35 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         );
       return out;
     };
-    const soloLocali = locali.filter((r) => !idDb.has(String(r.id)));
+    /**
+     * 🪦 CANCELLATA ALTROVE, NON «NUOVA QUI» (10/09/2026).
+     *
+     * Una riga che sta nel browser ma non nel database può essere due
+     * cose: scritta qui e mai salita, oppure CANCELLATA da un collega (o
+     * da un'altra scheda, o dall'altro computer dello stesso utente).
+     * Prima le si trattava tutte come nuove e si rispingevano su: un
+     * compito tolto tornava, e tornava a tutti. Successo a Simone il
+     * 10/09: «mi rimette compiti che avevo eliminato o fatto».
+     *
+     * La ricevuta risponde: se per quella riga c'è una ricevuta, era già
+     * arrivata al database — e se ora manca, qualcuno l'ha tolta apposta.
+     * Si lascia andare anche qui. Solo le righe SENZA ricevuta sono
+     * davvero nuove e salgono.
+     */
+    const cancellateAltrove: string[] = [];
+    const soloLocali = locali.filter((r) => {
+      const id = String(r.id);
+      if (idDb.has(id)) return false;
+      if (confermate?.has(id)) {
+        cancellateAltrove.push(id);
+        return false;
+      }
+      return true;
+    });
+    if (cancellateAltrove.length > 0)
+      console.info(
+        `[sincronizzazione] ${t.tabella}: ${cancellateAltrove.length} righe cancellate altrove — tolte anche qui, non si rispingono`,
+      );
     const fusi = [
       ...dalDb.map((db) => fondi(localePerId.get(String(db.id)), db)),
       ...soloLocali,

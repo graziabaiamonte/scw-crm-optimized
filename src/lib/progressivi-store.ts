@@ -7,7 +7,7 @@
 // I record già esistenti vengono numerati in ordine di creazione (il più
 // vecchio è l'1). Col database diventerà una sequenza SQL per tabella.
 import { useEffect, useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type Registro =
   | "aziende"
@@ -32,6 +32,11 @@ const KEY = "crm-progressivi";
 const VUOTO: Record<string, number> = {};
 let cache: Mappa | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Mappa {
   if (cache) return cache;

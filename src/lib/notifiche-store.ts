@@ -4,7 +4,7 @@
 // Ogni voce ha i destinatari e lo stato letto PER PERSONA; entrare nella
 // voce la segna come letta anche senza gestirla.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type TipoNotifica =
   | "task"
@@ -50,6 +50,11 @@ const KEY = "crm-notifiche";
 const EMPTY: Notifica[] = [];
 let cache: Notifica[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Notifica[] {
   if (cache) return cache;

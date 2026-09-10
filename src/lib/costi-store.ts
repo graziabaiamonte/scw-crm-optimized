@@ -7,7 +7,7 @@
 // contro i ricavi dei contratti). Li vede e li scrive solo la Proprietà/
 // Amministrazione — sono soldi, valgono le stesse regole dei prezzi.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 
 export type TipoCosto = "fornitore" | "varie" | "campagna";
@@ -37,6 +37,11 @@ const KEY = "crm-costi";
 const EMPTY: Costo[] = [];
 let cache: Costo[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Costo[] {
   if (cache) return cache;

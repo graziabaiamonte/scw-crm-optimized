@@ -5,7 +5,7 @@
 // tabella, lista o solo il totale). Le definizioni stanno qui; i numeri
 // escono dai dati vivi quando la dashboard si apre.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type FormaWidget = "grafico" | "tabella" | "lista" | "totale";
 export const FORME_WIDGET: FormaWidget[] = [
@@ -35,6 +35,11 @@ const KEY = "crm-widget";
 const EMPTY: Widget[] = [];
 let cache: Widget[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Widget[] {
   if (cache) return cache;

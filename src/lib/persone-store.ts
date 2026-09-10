@@ -5,7 +5,7 @@
 // L'azienda è il record del contatti-store attuale (id = Contatto.id).
 // Diventerà la tabella `contacts` (con account_id) con Supabase.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 import { rimuoviInterazioniDi } from "@/lib/interazioni-store";
 import { rimuoviOpportunitaDi } from "@/lib/opportunita-store";
@@ -114,6 +114,11 @@ const KEY = "crm-persone";
 const EMPTY: PersonaContatto[] = [];
 let cache: PersonaContatto[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): PersonaContatto[] {
   if (cache) return cache;

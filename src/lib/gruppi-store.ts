@@ -4,7 +4,7 @@
 // è visibile solo ai suoi membri (l'admin vede sempre tutto).
 // Diventerà la tabella `groups` + `group_members` con Supabase.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import {
   sezioniPredefinite,
   type Role,
@@ -144,6 +144,11 @@ const KEY = "crm-gruppi";
 const EMPTY: Gruppo[] = [];
 let cache: Gruppo[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Gruppo[] {
   if (cache) return cache;

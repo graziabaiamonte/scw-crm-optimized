@@ -4,7 +4,7 @@
 // usata poi nel preventivo: su una singola riga (prodotto/servizio) e/o come
 // sconto finale su tutto. Lo sconto è una percentuale: non svela il prezzo.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type Sconto = {
   id: string;
@@ -18,6 +18,11 @@ const KEY = "crm-sconti";
 const EMPTY: Sconto[] = [];
 let cache: Sconto[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Sconto[] {
   if (cache) return cache;

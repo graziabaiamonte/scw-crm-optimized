@@ -3,7 +3,7 @@
 // Store LOCALE della rete vendita (nomi dei venditori). Nessun database:
 // serve ad attribuire i lead e mostrare le performance per venditore.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type Venditore = { id: string; nome: string; createdAt: string };
 
@@ -11,6 +11,11 @@ const KEY = "crm-venditori";
 const EMPTY: Venditore[] = [];
 let cache: Venditore[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Venditore[] {
   if (cache) return cache;

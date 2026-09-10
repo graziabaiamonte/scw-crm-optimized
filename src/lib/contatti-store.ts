@@ -3,7 +3,7 @@
 // Store LOCALE dei contatti — salva nel browser (localStorage), nessun database.
 // Quando collegheremo Supabase, questo verrà sostituito dalle query reali.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 
 export type TipoContatto = "lead" | "chiamare" | "incontrare" | "da_fare";
@@ -329,6 +329,11 @@ const KEY = "crm-contatti";
 const EMPTY: Contatto[] = []; // riferimento stabile per il render lato server
 let cache: Contatto[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Contatto[] {
   if (cache) return cache;

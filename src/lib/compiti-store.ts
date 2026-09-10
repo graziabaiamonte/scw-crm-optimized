@@ -4,7 +4,7 @@
 // orario) — vivono nella banda "Giornata" del calendario. Li crea l'operativo
 // prendendo in carico una TASK nata dal preventivo (o a mano dal calendario).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { addNotifica } from "@/lib/notifiche-store";
 import type { Argomento } from "@/lib/argomenti";
 import {
@@ -73,6 +73,11 @@ const KEY = "crm-compiti";
 const EMPTY: Compito[] = [];
 let cache: Compito[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Compito[] {
   if (cache) return cache;

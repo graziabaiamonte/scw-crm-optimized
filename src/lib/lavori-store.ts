@@ -6,7 +6,7 @@
 // preventivo accettato diventa UNA TASK contenitore — è poi l'operativo che,
 // prendendola in carico, la spezza in compiti sul proprio calendario.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import type { Capability } from "@/lib/roles";
 import { addNotifica } from "@/lib/notifiche-store";
 import {
@@ -607,6 +607,11 @@ const KEY = "crm-lavori";
 const EMPTY: Lavoro[] = [];
 let cache: Lavoro[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 /**
  * AUTO-RIPARAZIONE: un progetto nato da un servizio non può stare senza

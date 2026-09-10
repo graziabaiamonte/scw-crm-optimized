@@ -3,7 +3,7 @@
 // Store LOCALE dei contratti (nasce quando un cliente accetta un preventivo).
 // Nessun database: salva nel browser. Diventerà la tabella `contracts`.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import type { RigaPreventivo } from "@/lib/preventivo-store";
 
 // Stato "impostato a mano" del contratto. Lo stato mostrato all'utente è però
@@ -63,6 +63,11 @@ const KEY = "crm-contratti";
 const EMPTY: Contratto[] = [];
 let cache: Contratto[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Contratto[] {
   if (cache) return cache;

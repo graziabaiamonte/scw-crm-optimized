@@ -16,7 +16,7 @@
 // - la colonna dove si scriveva "ok" sparisce: l'approvazione è lo stato;
 // - solo le righe vere, non tutti i giorni del mese anche vuoti.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 // ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
 // Sono elenchi di partenza: si possono ampliare scrivendo un valore nuovo.
@@ -194,6 +194,11 @@ const KEY = "crm-piani";
 const EMPTY: Piano[] = [];
 let cache: Piano[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Piano[] {
   if (cache) return cache;

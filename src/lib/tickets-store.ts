@@ -3,7 +3,7 @@
 // Store LOCALE dei TICKET di assistenza clienti (apertura manuale;
 // il collegamento alle email arriverà in fase 2).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { addNotifica } from "@/lib/notifiche-store";
 import { personeDa, type Gruppo } from "@/lib/gruppi-store";
 
@@ -77,6 +77,11 @@ const KEY = "crm-tickets";
 const EMPTY: Ticket[] = [];
 let cache: Ticket[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Ticket[] {
   if (cache) return cache;

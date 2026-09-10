@@ -6,7 +6,7 @@
 // i destinatari fotografati e i numeri dopo l'invio.
 // Nel database sono `newsletter_campagne` + `newsletter_destinatari`.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 
 // ── IL CONSENSO (vive su contatti e aziende, qui stanno le etichette) ──
@@ -76,6 +76,11 @@ const KEY = "crm-newsletter";
 const EMPTY: CampagnaNewsletter[] = [];
 let cache: CampagnaNewsletter[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): CampagnaNewsletter[] {
   if (cache) return cache;

@@ -11,7 +11,7 @@
 //        ore = (prezzo − 40%) ÷ 35   (35 €/h = costo del personale)
 //    con possibilità di override manuale (solo Admin).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import catalogo from "@/data/catalogo.json";
 import { firma } from "@/lib/team-store";
 import type { Capability } from "@/lib/roles";
@@ -232,6 +232,11 @@ const KEY = "crm-servizi";
 const EMPTY: Servizio[] = [];
 let cache: Servizio[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 // ── LE FIGURE CHE SERVONO, famiglia per famiglia ────────────────────────
 // Deciso col capo il 18/08/2026: basta indovinare dal nome al volo — le

@@ -10,7 +10,7 @@
 // Nel database è la tabella `aree_operative` (+ colonna aree_operative
 // sui contatti).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 export type AreaOperativa = {
   id: string;
@@ -22,6 +22,11 @@ const KEY = "crm-aree-operative";
 const EMPTY: AreaOperativa[] = [];
 let cache: AreaOperativa[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): AreaOperativa[] {
   if (cache) return cache;

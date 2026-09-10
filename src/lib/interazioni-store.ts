@@ -15,7 +15,7 @@
 // nel calendario vendite alla sua data. Con `opportunitaId` lo step entra
 // nella timeline di quell'opportunità (contatto × area operativa).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 
 export type TipoInterazione =
@@ -68,6 +68,11 @@ const KEY = "crm-interazioni";
 const EMPTY: Interazione[] = [];
 let cache: Interazione[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Interazione[] {
   if (cache) return cache;

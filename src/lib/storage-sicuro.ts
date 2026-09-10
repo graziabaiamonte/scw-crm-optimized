@@ -111,3 +111,39 @@ export function verificaStorage(): boolean {
     return false;
   }
 }
+
+// ── LE ALTRE SCHEDE DELLO STESSO BROWSER (10/09/2026) ───────────────────
+// Ogni scheda tiene in memoria una copia del suo archivio e, a ogni
+// salvataggio, riscrive l'elenco INTERO. Con due schede aperte quella
+// rimasta indietro rimetteva a posto quello che l'altra aveva appena
+// tolto o spuntato: compiti cancellati che tornavano, «fatto» che
+// spariva — e la sincronizzazione poi portava su la copia vecchia.
+// Il browser avvisa le altre schede di ogni scrittura (evento «storage»,
+// che arriva SOLO alle schede che non hanno scritto): qui lo si ascolta e
+// si avvisa lo store giusto, che butta la sua copia e rilegge.
+type AscoltatoreAltreSchede = (valore: string | null) => void;
+const altreSchede = new Map<string, Set<AscoltatoreAltreSchede>>();
+
+/** Avvisa quando UN'ALTRA scheda scrive questa chiave. */
+export function onScrittaAltrove(
+  chiave: string,
+  l: AscoltatoreAltreSchede,
+): () => void {
+  let set = altreSchede.get(chiave);
+  if (!set) {
+    set = new Set();
+    altreSchede.set(chiave, set);
+  }
+  set.add(l);
+  return () => {
+    set!.delete(l);
+  };
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    // chiave nulla = svuotamento totale: non capita nel CRM
+    if (!e.key) return;
+    altreSchede.get(e.key)?.forEach((l) => l(e.newValue));
+  });
+}

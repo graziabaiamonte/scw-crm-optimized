@@ -7,7 +7,7 @@
 // Raggruppati per TIPOLOGIA libera ("Statistiche economiche", "Avanzamento
 // progetti"…): la lista a cascata del menù Report.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { rimuoviWidgetDiReport, rimuoviWidgetDiPersona } from "@/lib/widget-store";
 import type { FiltroReport } from "@/lib/fonti-report";
 
@@ -53,6 +53,11 @@ const KEY = "crm-report";
 const EMPTY: Report[] = [];
 let cache: Report[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 // I campi rinominati il 20/08/2026 (via il doppione minuti/ore): i report
 // salvati prima si aggiornano da soli, una volta, alla lettura.

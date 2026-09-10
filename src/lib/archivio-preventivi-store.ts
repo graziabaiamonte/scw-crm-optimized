@@ -2,7 +2,7 @@
 
 // Archivio LOCALE dei preventivi inviati. Nessun database.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma, chiSeiAdesso, elencoTeam } from "@/lib/team-store";
 import {
   generaTaskDaPreventivo,
@@ -107,6 +107,11 @@ const KEY = "crm-archivio-preventivi";
 const EMPTY: PreventivoInviato[] = [];
 let cache: PreventivoInviato[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): PreventivoInviato[] {
   if (cache) return cache;

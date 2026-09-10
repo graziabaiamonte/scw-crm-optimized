@@ -4,7 +4,7 @@
 // Nessun database: quando ci sarà Supabase Auth, le persone diventeranno
 // utenti veri con accessi propri e "chi sei" sparirà (lo dirà il login).
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { rimuoviReportDiPersona } from "@/lib/report-store";
 import type { Capability, Role } from "@/lib/roles";
 
@@ -70,6 +70,11 @@ const EMPTY: Persona[] = [];
 let cache: Persona[] | null = null;
 let chiSeiCache: string | null | undefined; // undefined = non ancora letto
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 // Team REALE Scalaweb (deciso 11/08/2026): al primo avvio il team si popola
 // con le persone vere — poi resta modificabile dalla pagina Team.

@@ -4,7 +4,7 @@
 // Il destinatario la vede nella campanella e nel calendario finché non la
 // segna come letta. Diventerà una tabella `notes` + notifiche vere col DB.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale, rimuoviLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { addNotifica } from "@/lib/notifiche-store";
 
 export type Nota = {
@@ -24,6 +24,11 @@ const KEY = "crm-note";
 const EMPTY: Nota[] = [];
 let cache: Nota[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Nota[] {
   if (cache) return cache;

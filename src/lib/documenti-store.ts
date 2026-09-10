@@ -5,7 +5,7 @@
 // così resta una copia sola e sempre aggiornata.
 // Col database diventerà la tabella `documents`.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import type { TipoContesto } from "@/lib/contesto-store";
 
 export type Documento = {
@@ -24,6 +24,11 @@ const KEY = "crm-documenti";
 const EMPTY: Documento[] = [];
 let cache: Documento[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Documento[] {
   if (cache) return cache;

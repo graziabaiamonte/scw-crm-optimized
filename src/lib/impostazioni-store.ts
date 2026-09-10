@@ -4,7 +4,7 @@
 // Per ora una sola: l'indirizzo dello SharePoint aziendale, usato dalla
 // maschera di ricerca dei documenti.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import {
   SOGLIE_CAMPAGNE_DEFAULT,
   type SoglieCampagne,
@@ -99,6 +99,11 @@ const KEY = "crm-impostazioni";
 const VUOTE: Impostazioni = {};
 let cache: Impostazioni | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Impostazioni {
   if (cache) return cache;

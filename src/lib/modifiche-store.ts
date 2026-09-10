@@ -20,7 +20,7 @@
 // scrivendo «x», e allora tanto vale non averlo. Resta comunque scritto
 // cos'è cambiato e per mano di chi.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 /** Su cosa si è messo mano. */
 export type TipoModificato = "step" | "consegna" | "compito" | "evento";
@@ -66,6 +66,11 @@ const KEY = "crm-modifiche";
 const EMPTY: Modifica[] = [];
 let cache: Modifica[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 function read(): Modifica[] {
   if (cache) return cache;

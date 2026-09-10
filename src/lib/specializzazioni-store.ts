@@ -6,7 +6,7 @@
 // Al primo avvio si popola con quelle di fabbrica (grafica, marketing…);
 // da lì il capo può aggiungerne, rinominarle o toglierle.
 import { useSyncExternalStore } from "react";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
+import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { CAPABILITIES, CAPABILITY_LABELS, type Capability } from "@/lib/roles";
 
 export type Specializzazione = {
@@ -19,6 +19,11 @@ const KEY = "crm-specializzazioni";
 const EMPTY: Specializzazione[] = [];
 let cache: Specializzazione[] | null = null;
 const listeners = new Set<() => void>();
+// un'altra scheda ha scritto: si butta la copia in memoria e si rilegge
+onScrittaAltrove(KEY, () => {
+  cache = null;
+  listeners.forEach((l) => l());
+});
 
 // Quelle di partenza: gli id restano quelli storici, così i servizi e gli
 // utenti già configurati non perdono niente.
