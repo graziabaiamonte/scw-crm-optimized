@@ -81,6 +81,11 @@ function PaginaPreventivi() {
   // L'esito dell'archivio SharePoint quando dall'elenco si mette
   // «Accettato SÌ» (cartella del cliente creata / riusata).
   const [esitoArchivio, setEsitoArchivio] = useState("");
+  // IL RIFIUTO SI VEDE NELLA RIGA (10/09/2026): «Accettato SÌ» senza la
+  // scadenza esecuzione lavori viene respinto, ma l'avviso finiva in un
+  // riquadro grigio in cima alla pagina, fuori vista — a Simone la tendina
+  // «tornava indietro» e basta. Ora il perché sta sotto la tendina.
+  const [rifiutoRiga, setRifiutoRiga] = useState<{ id: string; testo: string } | null>(null);
   // ── ELIMINAZIONE DI UN PREVENTIVO ACCETTATO (27/08/2026) ───────────────
   // Riservata all'amministrazione, con AVVISO in pagina che spiega le
   // conseguenze (mai window.confirm): cadono anche i progetti nati dal
@@ -263,6 +268,7 @@ function PaginaPreventivi() {
       larghezza: "w-40",
       filtro: (r) => STATO_PREV_LABELS[statoPreventivo(r)],
       render: (r) => (
+        <div>
         <select
           value={statoPreventivo(r)}
           // "Accettato SÌ" fa partire i progetti per gli operativi: è lo
@@ -276,8 +282,14 @@ function PaginaPreventivi() {
               nuovo === "accettato" ? ostacoloAdAccettare(r) : "";
             if (ostacolo) {
               setEsitoArchivio(`⚠️ ${ostacolo} Aprilo e scrivila.`);
+              setRifiutoRiga({
+                id: r.id,
+                testo:
+                  "Non si può accettare: manca la «Scadenza esecuzione lavori». Apri il preventivo e scrivila.",
+              });
               return;
             }
+            setRifiutoRiga(null);
             cambiaStatoPreventivo(r.id, nuovo);
             if (nuovo === "accettato") {
               setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");
@@ -297,6 +309,12 @@ function PaginaPreventivi() {
             </option>
           ))}
         </select>
+        {rifiutoRiga?.id === r.id && (
+          <p className="mt-1 whitespace-normal text-[11px] font-medium leading-tight text-red-700">
+            {rifiutoRiga.testo}
+          </p>
+        )}
+        </div>
       ),
     },
     // IL MOTIVO DELLA PERDITA (09/09/2026): compare solo se «Accettato NO».
