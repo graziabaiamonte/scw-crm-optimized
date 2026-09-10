@@ -404,9 +404,22 @@ function PaginaPreventivi() {
     {
       key: "scadenza",
       label: "Lavori entro",
-      render: (r) => (
-        <span className="text-xs text-slate-500">{fmt(r.scadenza)}</span>
-      ),
+      // SI CAPISCE DALLA LISTA (10/09/2026): senza questa data il preventivo
+      // non si può accettare, quindi la mancanza si vede prima di provarci
+      render: (r) =>
+        r.scadenza ? (
+          <span className="text-xs text-slate-500">{fmt(r.scadenza)}</span>
+        ) : statoPreventivo(r) === "accettato" ||
+          statoPreventivo(r) === "non_accettato" ? (
+          <span className="text-xs text-slate-400">—</span>
+        ) : (
+          <span
+            title="Senza la scadenza esecuzione lavori non si può mettere «Accettato SÌ»: aprilo e scrivila"
+            className="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200"
+          >
+            manca
+          </span>
+        ),
     },
     {
       key: "assegnati",
