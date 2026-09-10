@@ -48,6 +48,11 @@ export type Servizio = {
   checklistChiusura?: string[]; // (vecchio) punti per l'ok definitivo
   tempoOverride?: number; // ore impostate a mano (vince sulla formula)
   custom?: boolean; // creato a mano (non dal catalogo)
+  // RITIRATO DAL CATALOGO (10/09/2026): non si vede più nell'elenco né nella
+  // ricerca del preventivo, ma resta in vita per i preventivi e i progetti
+  // che lo usano. Si può rimettere in catalogo.
+  ritirato?: boolean;
+  ritiratoIl?: string;
   assegnatiA?: string[]; // persone/gruppi del CRM da tenere informati
   /**
    * CHI LAVORA questo servizio. Quando il preventivo viene accettato, il
@@ -361,6 +366,26 @@ export function updateServizio(id: string, patch: Partial<Servizio>) {
 
 export function removeServizio(id: string) {
   write(read().filter((s) => s.id !== id));
+}
+
+/** Lo toglie dalla vista, non dal mondo: i collegamenti continuano a funzionare. */
+export function ritiraServizio(id: string) {
+  write(
+    read().map((s) =>
+      s.id === id
+        ? { ...s, ritirato: true, ritiratoIl: new Date().toISOString() }
+        : s,
+    ),
+  );
+}
+
+/** Torna visibile nell'elenco e nella ricerca del preventivo. */
+export function rimettiInCatalogo(id: string) {
+  write(
+    read().map((s) =>
+      s.id === id ? { ...s, ritirato: false, ritiratoIl: undefined } : s,
+    ),
+  );
 }
 
 // Lookup per codice (per preventivo → compiti, Blocco 5).

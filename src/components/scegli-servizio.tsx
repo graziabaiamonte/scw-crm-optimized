@@ -45,6 +45,8 @@ export function ScegliServizio({
   const trovati = useMemo(() => {
     const testo = q.trim().toLowerCase();
     return servizi.filter((s) => {
+      // i prodotti ritirati dal catalogo non si propongono più (10/09/2026)
+      if (s.ritirato) return false;
       if (categoria && s.categoria !== categoria) return false;
       if (ricorrenza && ricorrenzaDi(s) !== ricorrenza) return false;
       if (!testo) return true;

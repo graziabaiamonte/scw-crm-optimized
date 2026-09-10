@@ -286,6 +286,8 @@ const TABELLE: Tabella[] = [
       ["prezzoAcquisto", "prezzo_acquisto"],
       ["tempoOverride", "tempo_override"],
       ["custom", "custom", false],
+      ["ritirato", "ritirato", false],
+      ["ritiratoIl", "ritirato_il"],
       ["gruppoId", "gruppo_id"],
       ["ricorrenteMensile", "ricorrente_mensile", false],
       ["campagna", "campagna", false],

@@ -13,6 +13,8 @@ import {
   updateServizio,
   addServizio,
   removeServizio,
+  ritiraServizio,
+  rimettiInCatalogo,
   oreStimate,
   tipoContrattoDi,
   TIPO_CONTRATTO_LABELS,
@@ -45,6 +47,8 @@ import {
   fineDelMese,
 } from "@/lib/lavori-store";
 import { useNumeri, numeroDi } from "@/lib/progressivi-store";
+import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useLavori } from "@/lib/lavori-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi, gruppiPrincipali } from "@/lib/gruppi-store";
@@ -113,6 +117,29 @@ function PaginaProdotti() {
       router.push(`${ritorno}&aggiungi=${encodeURIComponent(salvato.codice)}`);
   };
   const numeri = useNumeri("servizi", servizi);
+  // ── ELIMINARE O RITIRARE (10/09/2026, richiesta dell'utente) ──────────
+  // Prima la «x» cancellava subito, senza guardare se il prodotto era in
+  // uso. Ora si conta dove compare (preventivi in archivio e progetti) e si
+  // apre un riquadro: se non è usato si elimina con conferma; se è usato si
+  // può RITIRARE dal catalogo (sparisce dall'elenco e dalla ricerca del
+  // preventivo, ma resta in vita per tutti i collegamenti) oppure andare
+  // prima a toglierlo dai preventivi. I ritirati si rivedono con
+  // l'interruttore qui sotto e si possono rimettere in catalogo.
+  const preventiviArchivio = useArchivioPreventivi();
+  const lavori = useLavori();
+  const [mostraRitirati, setMostraRitirati] = useState(false);
+  const [daEliminare, setDaEliminare] = useState<Servizio | null>(null);
+  const [esitoElimina, setEsitoElimina] = useState("");
+  const usoDi = (s: Servizio) => ({
+    preventivi: preventiviArchivio.filter((p) =>
+      p.righe.some((r) => r.codice === s.codice),
+    ),
+    progetti: lavori.filter((l) => l.servizioCodice === s.codice),
+  });
+  const righeElenco = mostraRitirati
+    ? servizi
+    : servizi.filter((s) => !s.ritirato);
+  const quantiRitirati = servizi.filter((s) => s.ritirato).length;
   // Le RELAZIONI di destra seguono il servizio aperto (per ora: documenti).
   useContestoAttivo(
     aperto ? { tipo: "servizio", id: aperto.id, titolo: aperto.nome } : null,
@@ -136,7 +163,10 @@ function PaginaProdotti() {
         <button
           type="button"
           onClick={() => setAperto(r)}
-          className="text-left font-medium text-blue-700 hover:underline"
+          className={cn(
+            "text-left font-medium hover:underline",
+            r.ritirato ? "text-slate-400 line-through" : "text-blue-700",
+          )}
         >
           {r.nome}
         </button>
@@ -270,12 +300,162 @@ function PaginaProdotti() {
           />
         </>
       ) : (
-        <ListaTabella
-          righe={servizi}
-          colonne={colonne}
-          onApri={(r) => setAperto(r)}
-          onElimina={isAdmin ? (r) => removeServizio(r.id) : undefined}
-        />
+        <>
+          {/* i ritirati: nascosti di regola, si rivedono da qui */}
+          {isAdmin && quantiRitirati > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+              <input
+                type="checkbox"
+                checked={mostraRitirati}
+                onChange={(e) => setMostraRitirati(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-slate-300"
+              />
+              {quantiRitirati === 1
+                ? "Mostra anche il prodotto ritirato dal catalogo"
+                : `Mostra anche i ${quantiRitirati} prodotti ritirati dal catalogo`}
+            </label>
+          )}
+
+          {esitoElimina && (
+            <div className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <span>{esitoElimina}</span>
+              <button
+                type="button"
+                onClick={() => setEsitoElimina("")}
+                aria-label="Chiudi"
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {/* IL RIQUADRO PRIMA DI ELIMINARE: dice se e dove il prodotto è in
+              uso, e offre le due strade (mai window.confirm) */}
+          {daEliminare &&
+            (() => {
+              const uso = usoDi(daEliminare);
+              const inUso = uso.preventivi.length > 0 || uso.progetti.length > 0;
+              return (
+                <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                  {inUso ? (
+                    <>
+                      <p>
+                        <strong>{daEliminare.nome}</strong> è in uso: compare in{" "}
+                        <strong>{uso.preventivi.length}</strong>{" "}
+                        {uso.preventivi.length === 1 ? "preventivo" : "preventivi"}
+                        {" e "}
+                        <strong>{uso.progetti.length}</strong>{" "}
+                        {uso.progetti.length === 1 ? "progetto" : "progetti"}.
+                        Non si può eliminare finché è collegato.
+                      </p>
+                      {uso.preventivi.length > 0 && (
+                        <p className="text-xs text-amber-800">
+                          Preventivi:{" "}
+                          {uso.preventivi
+                            .slice(0, 8)
+                            .map((p) => p.cliente)
+                            .join(", ")}
+                          {uso.preventivi.length > 8 &&
+                            ` e altri ${uso.preventivi.length - 8}`}
+                        </p>
+                      )}
+                      <p className="text-xs text-amber-800">
+                        Due strade: <strong>ritiralo dal catalogo</strong>{" "}
+                        (sparisce dall&apos;elenco e dalla ricerca del preventivo, ma tutto
+                        quello che lo usa continua a funzionare), oppure chiudi e
+                        toglilo prima da quei preventivi e progetti.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {!daEliminare.ritirato && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              ritiraServizio(daEliminare.id);
+                              setEsitoElimina(
+                                `«${daEliminare.nome}» ritirato dal catalogo: non si vede più, ma i suoi collegamenti restano.`,
+                              );
+                              setDaEliminare(null);
+                            }}
+                            className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+                          >
+                            Ritira dal catalogo
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled
+                          title="In uso: prima va tolto dai preventivi e dai progetti"
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-300"
+                        >
+                          Elimina
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDaEliminare(null)}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Chiudi
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        <strong>{daEliminare.nome}</strong> non è usato da nessun
+                        preventivo né progetto: si può eliminare del tutto.
+                      </p>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            removeServizio(daEliminare.id);
+                            setEsitoElimina(`«${daEliminare.nome}» eliminato.`);
+                            setDaEliminare(null);
+                          }}
+                          className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+                        >
+                          Elimina
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDaEliminare(null)}
+                          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                        >
+                          Annulla
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+          <ListaTabella
+            righe={righeElenco}
+            colonne={colonne}
+            onApri={(r) => setAperto(r)}
+            onElimina={isAdmin ? (r) => setDaEliminare(r) : undefined}
+            azioni={
+              isAdmin
+                ? (r) =>
+                    r.ritirato ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          rimettiInCatalogo(r.id);
+                          setEsitoElimina(`«${r.nome}» è di nuovo in catalogo.`);
+                        }}
+                        title="Torna visibile nell'elenco e nella ricerca del preventivo"
+                        className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                      >
+                        Rimetti in catalogo
+                      </button>
+                    ) : null
+                : undefined
+            }
+          />
+        </>
       )}
     </div>
   );
