@@ -187,7 +187,22 @@ function Pagina() {
   const [giornoAperto, setGiornoAperto] = useState("");
   // senza filtro: le timeline di TUTTE le opportunità aperte, a gruppi di 10
   const [timelineTutte, setTimelineTutte] = useState(false);
+  // UNA SOLA TIMELINE, QUELLA CHE MI SERVE (11/09/2026, richiesta
+  // dell'utente): col calendario pulito sopra, si clicca un appuntamento e
+  // compare la sua striscia; cliccandone un altro, prende il posto della
+  // precedente. Qui si tiene l'opportunità dell'ultimo step toccato.
+  const [oppSingola, setOppSingola] = useState("");
   const [quanteTimeline, setQuanteTimeline] = useState(10);
+
+  /**
+   * Cliccando un appuntamento si apre il suo dettaglio e, di fianco, si
+   * ricorda a quale opportunità appartiene: se le timeline sono chiuse,
+   * quella dello step compare da sola in cima. Un altro click la cambia.
+   */
+  const apriStep = (s: Interazione) => {
+    setApertoId(s.id);
+    setOppSingola(s.opportunitaId ?? "");
+  };
 
   // ── IL TRASCINAMENTO da un giorno all'altro (come in produzione) ─────
   // Si prende la card col puntatore e la si porta in un'altra colonna:
@@ -239,7 +254,7 @@ function Pagina() {
     const t = trascina;
     setTrascina(null);
     if (!t.mosso) {
-      setApertoId(s.id);
+      apriStep(s);
       return;
     }
     if (t.deltaGiorni === 0) return;
@@ -349,6 +364,9 @@ function Pagina() {
   );
 
   const aperto = apertoId ? tutte.find((i) => i.id === apertoId) : undefined;
+  // l'opportunità dell'ultimo appuntamento aperto: la sua timeline si
+  // mostra da sola quando quelle di tutti sono chiuse
+  const singola = oppSingola ? opps.find((o) => o.id === oppSingola) : undefined;
 
   const etichettaPeriodo = suMese
     ? ancora.toLocaleDateString("it-IT", { month: "long", year: "numeric" })
@@ -504,7 +522,7 @@ function Pagina() {
                 onNuovoStep={(opp) => setNuovo({ opp })}
                 onApriStep={(s) => {
                   setAncora(new Date(s.data));
-                  setApertoId(s.id);
+                  apriStep(s);
                 }}
               />
             ))
@@ -570,6 +588,40 @@ function Pagina() {
               })}
             </ul>
           )}
+          {/* UNA SOLA, QUELLA DELLO STEP APPENA TOCCATO (11/09/2026).
+              Col calendario pulito sopra, si clicca un appuntamento e
+              compare la sua striscia; cliccandone un altro, prende il
+              posto della precedente. */}
+          {!timelineTutte && singola && (
+            <div className="mt-3 space-y-1">
+              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                <span>
+                  La storia di{" "}
+                  <strong className="font-medium text-slate-700">
+                    {singola.personaNome ?? singola.aziendaNome}
+                  </strong>{" "}
+                  su {singola.areaNome} — dall&apos;appuntamento che hai aperto
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOppSingola("")}
+                  className="ml-auto inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  <X className="h-3 w-3" /> chiudi
+                </button>
+              </div>
+              <TimelineOpportunita
+                opp={singola}
+                step={tutte.filter((i) => i.opportunitaId === singola.id)}
+                onNuovoStep={(opp) => setNuovo({ opp })}
+                onApriStep={(s) => {
+                  setAncora(new Date(s.data));
+                  apriStep(s);
+                }}
+              />
+            </div>
+          )}
+
           {/* LE TIMELINE DI TUTTI (11/09/2026): senza scegliere nessuno, in
               fila, per vedere a che punto è ognuno. Poche per volta, così
               la pagina resta leggera anche con cento opportunità aperte. */}
@@ -583,7 +635,7 @@ function Pagina() {
                   onNuovoStep={(opp) => setNuovo({ opp })}
                   onApriStep={(s) => {
                     setAncora(new Date(s.data));
-                    setApertoId(s.id);
+                    apriStep(s);
                   }}
                 />
               ))}
@@ -740,7 +792,7 @@ function Pagina() {
                           <li key={s.id}>
                             <button
                               type="button"
-                              onClick={() => setApertoId(s.id)}
+                              onClick={() => apriStep(s)}
                               title={`${fmtOra(s.data)} · ${chi}${s.testo ? ` · ${s.testo}` : ""}`}
                               className={cn(
                                 "block w-full truncate rounded px-1 py-0.5 text-left text-[10px] font-medium leading-4 hover:opacity-80",
@@ -860,7 +912,7 @@ function Pagina() {
                 <li key={s.id}>
                   <button
                     type="button"
-                    onClick={() => setApertoId(s.id)}
+                    onClick={() => apriStep(s)}
                     className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50"
                   >
                     <span className="w-24 shrink-0 text-[11px] tabular-nums text-slate-500">
