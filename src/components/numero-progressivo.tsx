@@ -17,6 +17,9 @@ export function colonnaNumero<T extends { id: string }>(
     label,
     larghezza: "w-24",
     filtro: (r) => formattaCodice(registro, numeri[r.id]),
+    // si ordina per NUMERO, non per come è scritto: così l'elenco va
+    // 1, 2, 3 … e non 1, 10, 100
+    ordina: (r) => numeri[r.id] ?? null,
     render: (r) => (
       <span
         className="font-mono text-xs text-slate-400"

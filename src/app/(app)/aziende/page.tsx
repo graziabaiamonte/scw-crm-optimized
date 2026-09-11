@@ -159,6 +159,11 @@ export default function AziendePage() {
     {
       key: "ultimoStep",
       label: "Ultimo step",
+      // ordinando, conta QUANDO: in cima le aziende sentite più di recente
+      ordina: (r) => {
+        const u = ultimoStepFatto(interazioni, { aziendaId: r.id });
+        return u ? new Date(u.data) : null;
+      },
       filtro: (r) => {
         const u = ultimoStepFatto(interazioni, { aziendaId: r.id });
         return u ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${u.testo ?? ""}` : "";

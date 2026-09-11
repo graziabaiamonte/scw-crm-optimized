@@ -211,6 +211,8 @@ function PaginaContatti() {
     {
       key: "risentire",
       label: "Da risentire",
+      // per DATA, non per come è scritta; chi non va risentito sta in fondo
+      ordina: (r) => (r.risentireIl ? new Date(r.risentireIl) : null),
       filtro: (r) => r.risentireIl ?? "",
       render: (r) => {
         const g = giorniAlRisentire(r);
@@ -237,6 +239,12 @@ function PaginaContatti() {
     {
       key: "ultimoStep",
       label: "Ultimo step",
+      // ordinando, conta QUANDO: in cima i contatti sentiti più di recente
+      // (o, al contrario, quelli fermi da più tempo)
+      ordina: (r) => {
+        const u = ultimoStepFatto(interazioni, { personaId: r.id });
+        return u ? new Date(u.data) : null;
+      },
       filtro: (r) => {
         const u = ultimoStepFatto(interazioni, { personaId: r.id });
         return u ? `${TIPO_INTERAZIONE_LABELS[u.tipo]} ${u.testo ?? ""}` : "";

@@ -353,6 +353,7 @@ function PaginaPreventivi() {
     {
       key: "voci",
       label: "Voci",
+      ordina: (r) => r.righe.length,
       render: (r) => (
         <span className="text-xs text-slate-500">{r.righe.length}</span>
       ),
@@ -362,6 +363,7 @@ function PaginaPreventivi() {
           {
             key: "totale",
             label: "Totale IVA incl.",
+            ordina: (r: PreventivoInviato) => totaleDi(r),
             render: (r: PreventivoInviato) => (
               <span className="font-medium text-slate-700">
                 {euro(totaleDi(r))}
@@ -373,6 +375,7 @@ function PaginaPreventivi() {
     {
       key: "data",
       label: "Del",
+      ordina: (r) => (r.data ? new Date(r.data) : null),
       render: (r) => (
         <span className="text-xs text-slate-500">{fmt(r.data)}</span>
       ),
@@ -383,6 +386,7 @@ function PaginaPreventivi() {
     {
       key: "validita",
       label: "Valida fino al",
+      ordina: (r) => validitaOfferta(r.data),
       render: (r) => {
         const fine = validitaOfferta(r.data);
         const scaduta =
@@ -404,6 +408,8 @@ function PaginaPreventivi() {
     {
       key: "scadenza",
       label: "Lavori entro",
+      // i preventivi senza scadenza (la pastiglia «manca») finiscono in fondo
+      ordina: (r) => (r.scadenza ? new Date(r.scadenza) : null),
       // SI CAPISCE DALLA LISTA (10/09/2026): senza questa data il preventivo
       // non si può accettare, quindi la mancanza si vede prima di provarci
       render: (r) =>

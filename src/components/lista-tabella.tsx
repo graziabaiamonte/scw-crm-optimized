@@ -3,7 +3,15 @@
 // Lista tabellare stile vtenext, riusabile da tutte le voci di menu:
 // filtro per colonna, azioni per riga (apri/modifica, elimina), paginazione.
 import { useMemo, useState } from "react";
-import { Pencil, X, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Pencil,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  ChevronsUpDown,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type Colonna<T> = {
@@ -12,7 +20,20 @@ export type Colonna<T> = {
   render: (r: T) => React.ReactNode;
   filtro?: (r: T) => string; // se presente, la colonna ha la casella di filtro
   larghezza?: string; // classe tailwind opzionale (es. "w-40")
+  /**
+   * ORDINAMENTO (11/09/2026, richiesta dell'utente: «dacci la possibilità
+   * nelle liste di dare anche un ordine»). Il valore con cui si mette in
+   * fila questa colonna: un numero per i soldi e i conteggi, una data per
+   * le scadenze, un testo per i nomi. Senza indicazione si ordina per il
+   * testo del `filtro`; una colonna senza né l'uno né l'altro non si
+   * ordina (le pastiglie, i pulsanti).
+   */
+  ordina?: (r: T) => string | number | Date | null | undefined;
+  /** vero = questa colonna non si ordina, nemmeno avendo il filtro */
+  nonOrdinabile?: boolean;
 };
+
+type Verso = "su" | "giu";
 
 export function ListaTabella<T extends { id: string }>({
   righe,
@@ -34,6 +55,11 @@ export function ListaTabella<T extends { id: string }>({
 }) {
   const [filtri, setFiltri] = useState<Record<string, string>>({});
   const [pagina, setPagina] = useState(1);
+  // nessun ordine scelto = l'ordine naturale dell'elenco (il più recente in
+  // cima, di solito): ci si torna al terzo click sull'intestazione
+  const [ordine, setOrdine] = useState<{ key: string; verso: Verso } | null>(
+    null,
+  );
 
   const filtrate = useMemo(() => {
     const attivi = colonne.filter(
@@ -50,11 +76,60 @@ export function ListaTabella<T extends { id: string }>({
     );
   }, [righe, colonne, filtri]);
 
-  const pagine = Math.max(1, Math.ceil(filtrate.length / perPagina));
+  // Il valore ordinabile di una colonna: quello dichiarato, altrimenti il
+  // testo del filtro. `null` vuol dire «vuoto» e va sempre in fondo.
+  const valoreDi = (c: Colonna<T>, r: T) => {
+    const v = c.ordina ? c.ordina(r) : c.filtro?.(r);
+    if (v == null || v === "") return null;
+    return v instanceof Date ? v.getTime() : v;
+  };
+
+  const ordinate = useMemo(() => {
+    if (!ordine) return filtrate;
+    const c = colonne.find((x) => x.key === ordine.key);
+    if (!c) return filtrate;
+    const segno = ordine.verso === "su" ? 1 : -1;
+    // si ordina una COPIA: l'elenco che arriva non è nostro.
+    return [...filtrate].sort((x, y) => {
+      const a = valoreDi(c, x);
+      const b = valoreDi(c, y);
+      // i vuoti stanno in fondo in tutti e due i versi: una casella non
+      // compilata non deve prendersi la cima quando si ordina al contrario
+      if (a === null && b === null) return 0;
+      if (a === null) return 1;
+      if (b === null) return -1;
+      if (typeof a === "number" && typeof b === "number")
+        return (a - b) * segno;
+      // «numeric» mette 10 dopo 9 anche dentro al testo (PREV-0009 →
+      // PREV-0010), e le maiuscole non contano
+      return (
+        String(a).localeCompare(String(b), "it", {
+          numeric: true,
+          sensitivity: "base",
+        }) * segno
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtrate, colonne, ordine]);
+
+  const pagine = Math.max(1, Math.ceil(ordinate.length / perPagina));
   const pag = Math.min(pagina, pagine);
-  const visibili = filtrate.slice((pag - 1) * perPagina, pag * perPagina);
-  const da = filtrate.length === 0 ? 0 : (pag - 1) * perPagina + 1;
-  const a = Math.min(pag * perPagina, filtrate.length);
+  const visibili = ordinate.slice((pag - 1) * perPagina, pag * perPagina);
+  const da = ordinate.length === 0 ? 0 : (pag - 1) * perPagina + 1;
+  const a = Math.min(pag * perPagina, ordinate.length);
+
+  // un click ordina dal più piccolo, un altro dal più grande, il terzo
+  // rimette l'elenco com'era
+  const cambiaOrdine = (key: string) => {
+    setOrdine((o) =>
+      o?.key !== key
+        ? { key, verso: "su" }
+        : o.verso === "su"
+          ? { key, verso: "giu" }
+          : null,
+    );
+    setPagina(1);
+  };
 
   const setFiltro = (key: string, v: string) => {
     setFiltri((f) => ({ ...f, [key]: v }));
@@ -66,7 +141,7 @@ export function ListaTabella<T extends { id: string }>({
       {/* Barra info + paginazione */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-xs text-slate-500">
         <span>
-          Visualizzando da {da} a {a} di {filtrate.length}
+          Visualizzando da {da} a {a} di {ordinate.length}
         </span>
         <span className="inline-flex items-center gap-1">
           <button
@@ -98,14 +173,56 @@ export function ListaTabella<T extends { id: string }>({
               {(onApri || azioni || onElimina) && (
                 <th className="w-16 px-2 py-2 font-medium">Azione</th>
               )}
-              {colonne.map((c) => (
-                <th
-                  key={c.key}
-                  className={cn("px-2 py-2 font-medium", c.larghezza)}
-                >
-                  {c.label}
-                </th>
-              ))}
+              {colonne.map((c) => {
+                // si ordina se la colonna sa dire un valore: quello
+                // dichiarato o, in mancanza, il testo del filtro
+                const ordinabile = !c.nonOrdinabile && !!(c.ordina || c.filtro);
+                const attiva = ordine?.key === c.key;
+                return (
+                  <th
+                    key={c.key}
+                    aria-sort={
+                      attiva
+                        ? ordine!.verso === "su"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className={cn("px-2 py-2 font-medium", c.larghezza)}
+                  >
+                    {ordinabile ? (
+                      <button
+                        type="button"
+                        onClick={() => cambiaOrdine(c.key)}
+                        title={
+                          attiva && ordine!.verso === "giu"
+                            ? "Rimetti l'elenco com'era"
+                            : `Ordina per ${c.label}`
+                        }
+                        className={cn(
+                          "group inline-flex w-full items-center gap-1 text-left font-medium hover:text-slate-800",
+                          attiva && "text-slate-800",
+                        )}
+                      >
+                        {c.label}
+                        {attiva ? (
+                          ordine!.verso === "su" ? (
+                            <ChevronUp className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <ChevronDown className="h-3 w-3 shrink-0" />
+                          )
+                        ) : (
+                          // la doppia freccetta si vede solo passandoci
+                          // sopra: l'intestazione resta pulita
+                          <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-40" />
+                        )}
+                      </button>
+                    ) : (
+                      c.label
+                    )}
+                  </th>
+                );
+              })}
             </tr>
             {/* Riga dei filtri per colonna */}
             <tr className="border-b border-slate-100">
