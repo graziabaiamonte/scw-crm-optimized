@@ -228,9 +228,9 @@ export const MODELLI_REPORT: ModelloReport[] = [
    * si appunta in Dashboard.
    */
   {
-    nome: "Opportunità per area",
+    nome: "Opportunità dei venditori",
     descrizione:
-      "I contatti a freddo in movimento. Cambia il raggruppamento per vedere altro: Stato (vinte e perse), Fase (a che punto siamo), Motivo perdita (perché si perde). Poi «Salva come nuovo» per tenerti la vista.",
+      "IL QUADRO DEI VENDITORI: i contatti a freddo in movimento, gli stessi che stanno nella sezione «Vendite». Si apre contato per area; cambiando il raggruppamento si vede altro — Stato (vinte e perse), Fase (a che punto siamo), Motivo perdita (perché si perde). La vista che serve si tiene con «Salva come nuovo».",
     tipologia: "Vendite",
     fonte: "opportunita",
     filtri: [],

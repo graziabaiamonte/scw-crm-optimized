@@ -323,7 +323,7 @@ export const FONTI: FonteReport[] = [
     nome: "Opportunità",
     unita: "opportunità",
     descrizione:
-      "I contatti a freddo in movimento su un'area operativa: aperte, vinte, perse (col motivo).",
+      "Il giro dei VENDITORI: i contatti a freddo in movimento su un'area operativa — aperte, vinte, perse (col motivo).",
     campi: [
       { id: "contatto", nome: "Contatto", tipo: "testo" },
       { id: "azienda", nome: "Azienda", tipo: "testo" },
