@@ -50,8 +50,11 @@ export function TimelineOpportunita({
   step: Interazione[];
   /** arrivando da un link (?opportunita=) la striscia si mette in evidenza */
   evidenziata?: boolean;
-  onNuovoStep: (opp: Opportunita) => void;
-  onApriStep: (s: Interazione) => void;
+  /** Dove non c'è un calendario a cui saltare (la scheda del contatto)
+   *  questi due non si passano: i pallini restano da leggere e il «+
+   *  prossimo step» non compare — lì si aggiunge dal diario (11/09/2026). */
+  onNuovoStep?: (opp: Opportunita) => void;
+  onApriStep?: (s: Interazione) => void;
 }) {
   const [chiudo, setChiudo] = useState<"" | "persa">("");
   const [motivo, setMotivo] = useState<string>(MOTIVI_PERSO[0]);
@@ -205,7 +208,7 @@ export function TimelineOpportunita({
               <li key={s.id} className="flex items-start">
                 <button
                   type="button"
-                  onClick={() => onApriStep(s)}
+                  onClick={() => onApriStep?.(s)}
                   title={`${TIPO_INTERAZIONE_LABELS[s.tipo]} · ${fmtGiorno(s.data)} ${fmtOra(s.data)}${s.testo ? ` · ${s.testo}` : ""}`}
                   className="group flex w-24 flex-col items-center text-center"
                 >
@@ -254,7 +257,7 @@ export function TimelineOpportunita({
               </li>
             );
           })}
-          {aperta && (
+          {aperta && onNuovoStep && (
             <li>
               <button
                 type="button"

@@ -4,7 +4,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Contact, Plus, X, KeyRound, BellRing, CalendarDays } from "lucide-react";
+import { Contact, Plus, X, KeyRound, BellRing } from "lucide-react";
 import {
   DiarioContatto,
   fmtGiorno,
@@ -303,13 +303,9 @@ function PaginaContatti() {
             con una scheda aperta il Crea si nasconde (si torna con la X). */}
         {!aperta && (
           <div className="flex items-center gap-2">
-            {/* il calendario A PARTE dei venditori (09/09/2026) */}
-            <Link
-              href="/contatti/calendario"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              <CalendarDays className="h-4 w-4" /> Calendario vendite
-            </Link>
+            {/* Il calendario dei venditori è uscito da qui (11/09/2026,
+                richiesta dell'utente): ha una voce di menù sua, «Vendite».
+                Nei Contatti resta il contatto e la sua storia. */}
             <button
               type="button"
               onClick={() => {

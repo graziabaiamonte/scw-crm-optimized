@@ -353,7 +353,7 @@ export default function DashboardPage() {
             </ul>
           )}
           <Link
-            href="/contatti/calendario"
+            href="/vendite"
             className="block border-t border-slate-100 px-3 py-1.5 text-center text-[11px] font-medium text-blue-700 hover:bg-slate-50"
           >
             Apri il calendario vendite →

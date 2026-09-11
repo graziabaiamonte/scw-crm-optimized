@@ -355,8 +355,8 @@ export function PannelloRelazioni() {
                     onApri={() =>
                       vai(
                         o.personaId
-                          ? `/contatti/calendario?contatto=${o.personaId}&opportunita=${o.id}`
-                          : `/contatti/calendario?azienda=${o.aziendaId ?? ""}&opportunita=${o.id}`,
+                          ? `/vendite?contatto=${o.personaId}&opportunita=${o.id}`
+                          : `/vendite?azienda=${o.aziendaId ?? ""}&opportunita=${o.id}`,
                       )
                     }
                   />

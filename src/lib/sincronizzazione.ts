@@ -230,7 +230,8 @@ const TABELLE: Tabella[] = [
             .filter((s) =>
               [
                 "oggi","calendario","contatti","aziende","prodotti",
-                "preventivi","report","assistenza","newsletter","super-admin",
+                "preventivi","report","assistenza","newsletter","vendite",
+                "super-admin",
               ].includes(s),
             )
             .map((s) => ({

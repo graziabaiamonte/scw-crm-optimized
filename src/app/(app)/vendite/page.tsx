@@ -1,15 +1,25 @@
 "use client";
 
-// IL CALENDARIO VENDITE (09/09/2026) — il calendario A PARTE dei
-// venditori, per i contatti a freddo. Non c'entra con quello di produzione
-// (step dei progetti, appunti personali): qui ci sono solo gli STEP coi
-// contatti — chiamate, email, WhatsApp, incontri — fatti e in programma.
+// VENDITE (09/09/2026) — il calendario A PARTE dei venditori, per i
+// contatti a freddo. Non c'entra con quello di produzione (step dei
+// progetti, appunti personali): qui ci sono solo gli STEP coi contatti —
+// chiamate, email, WhatsApp, incontri — fatti e in programma.
+//
+// ⚠️ SEZIONE SUA, NON DENTRO AI CONTATTI (11/09/2026, richiesta
+// dell'utente). Prima stava sotto /contatti/calendario, ma è un posto di
+// lavoro a sé: «un venditore deve vedere con un quadro completo la
+// situazione di tutti». Quindi voce di menù «Vendite», e nella scheda di
+// un contatto o di un'azienda resta la timeline di QUELLO soltanto.
+//
+// Tre modi di guardare lo stesso periodo: MESE (il colpo d'occhio),
+// SETTIMANA (le colonne coi giorni, dove si trascina) ed ELENCO. Avanti e
+// indietro nel tempo col passo della vista: un mese o sette giorni.
 //
 // In cima i filtri CONTATTO e AZIENDA (più la ricerca libera). Con un
-// filtro impostato, sopra il calendario compaiono le TIMELINE delle
-// opportunità di quel contatto/azienda, una per area operativa: gli step
-// fatti e quelli da fare, in fila. Senza filtro, un riepilogo delle
-// opportunità aperte da cui si entra con un click.
+// filtro impostato compaiono le TIMELINE delle opportunità di quel
+// contatto/azienda, una per area operativa: gli step fatti e quelli da
+// fare, in fila. Senza filtro si vedono le timeline di TUTTE le
+// opportunità aperte, che è poi il quadro d'insieme.
 //
 // Uno step è una voce del diario (`interazioni-store`): la stessa cosa
 // che si vede sotto la scheda del contatto. Le operazioni passano da
@@ -27,7 +37,7 @@ import {
   CalendarDays,
   List,
   Search,
-  ArrowLeft,
+  TrendingUp,
   RotateCcw,
   Sparkles,
 } from "lucide-react";
@@ -72,6 +82,16 @@ import {
 // ── date ─────────────────────────────────────────────────────────────
 const GIORNI = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 const DURATE = [15, 30, 45, 60, 90, 120];
+
+// I tre modi di guardare il periodo (11/09/2026).
+type Vista = "mese" | "settimana" | "elenco";
+const VISTE: { key: Vista; label: string }[] = [
+  { key: "mese", label: "Mese" },
+  { key: "settimana", label: "Settimana" },
+  { key: "elenco", label: "Elenco" },
+];
+/** Quanti step si leggono in una casella del mese prima del «+N altri». */
+const NEL_GIORNO = 3;
 
 function lunediDi(d: Date): Date {
   const x = new Date(d);
@@ -147,13 +167,27 @@ function Pagina() {
   const [cerca, setCerca] = useState("");
   // il venditore vede i suoi; direzione e capo partono da «tutti»
   const [soloMiei, setSoloMiei] = useState(!vedeTutto);
-  const [vista, setVista] = useState<"settimana" | "elenco">("settimana");
-  const [lunedi, setLunedi] = useState(() => lunediDi(new Date()));
+  // MESE, SETTIMANA, ELENCO (11/09/2026). Si parte dal mese: è il quadro
+  // d'insieme che serve al venditore. La settimana resta per lavorarci
+  // dentro (è lì che si trascinano gli step da un giorno all'altro).
+  const [vista, setVista] = useState<Vista>("mese");
+  // una sola data tiene il posto nel tempo per tutte e tre le viste
+  const [ancora, setAncora] = useState(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  });
+  const lunedi = lunediDi(ancora);
   const [nuovo, setNuovo] = useState<null | {
     quando?: string;
     opp?: Opportunita;
   }>(null);
   const [apertoId, setApertoId] = useState<string | null>(null);
+  // la casella del mese aperta per intero («+N altri»)
+  const [giornoAperto, setGiornoAperto] = useState("");
+  // senza filtro: le timeline di TUTTE le opportunità aperte, a gruppi di 10
+  const [timelineTutte, setTimelineTutte] = useState(false);
+  const [quanteTimeline, setQuanteTimeline] = useState(10);
 
   // ── IL TRASCINAMENTO da un giorno all'altro (come in produzione) ─────
   // Si prende la card col puntatore e la si porta in un'altra colonna:
@@ -264,7 +298,39 @@ function Pagina() {
     step
       .filter((s) => ymd(new Date(s.data)) === ymd(d))
       .sort((a, b) => a.data.localeCompare(b.data));
-  const inSettimana = giorni.flatMap(perGiorno);
+
+  // ── IL PERIODO CHE SI STA GUARDANDO (11/09/2026) ──────────────────────
+  // La settimana quando si lavora nelle colonne; il MESE con la vista mese
+  // e con l'elenco, che è il mese letto riga per riga. Da qui esce tutto:
+  // le caselle da disegnare, gli step da contare, l'etichetta in alto e il
+  // passo di avanti/indietro.
+  const suMese = vista !== "settimana";
+  // le 42 caselle del mese: sei righe piene, come nel calendario di
+  // produzione — la griglia non balla cambiando mese
+  const celleMese = Array.from({ length: 42 }, (_, i) =>
+    piuGiorni(lunediDi(new Date(ancora.getFullYear(), ancora.getMonth(), 1)), i),
+  );
+  const giorniPeriodo = suMese ? celleMese : giorni;
+  const nelPeriodo = suMese
+    ? step
+        .filter((s) => {
+          const d = new Date(s.data);
+          return (
+            d.getFullYear() === ancora.getFullYear() &&
+            d.getMonth() === ancora.getMonth()
+          );
+        })
+        .sort((a, b) => a.data.localeCompare(b.data))
+    : giorni.flatMap(perGiorno);
+
+  /** Avanti e indietro col passo della vista: un mese, oppure sette giorni. */
+  const naviga = (verso: 1 | -1) => {
+    const d = new Date(ancora);
+    if (suMese) d.setMonth(d.getMonth() + verso);
+    else d.setDate(d.getDate() + 7 * verso);
+    d.setHours(0, 0, 0, 0);
+    setAncora(d);
+  };
 
   // ── le opportunità del filtro (o il riepilogo di quelle aperte) ──────
   const filtroAttivo = !!personaId || !!aziendaId;
@@ -284,24 +350,20 @@ function Pagina() {
 
   const aperto = apertoId ? tutte.find((i) => i.id === apertoId) : undefined;
 
-  const etichettaSettimana = `${giorni[0].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} – ${giorni[6].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
+  const etichettaPeriodo = suMese
+    ? ancora.toLocaleDateString("it-IT", { month: "long", year: "numeric" })
+    : `${giorni[0].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })} – ${giorni[6].toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" })}`;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <Link
-            href="/contatti"
-            className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Contatti
-          </Link>
           <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
-            <CalendarDays className="h-6 w-6" /> Calendario vendite
+            <TrendingUp className="h-6 w-6" /> Vendite
           </h1>
           <p className="text-sm text-slate-500">
-            Gli step coi contatti a freddo: fatti e in programma. Niente
-            produzione, niente appunti personali.
+            Gli step coi contatti a freddo: fatti e in programma, mese per
+            mese. Niente produzione, niente appunti personali.
           </p>
         </div>
         <button
@@ -441,7 +503,7 @@ function Pagina() {
                 evidenziata={o.id === oppEvidenziata}
                 onNuovoStep={(opp) => setNuovo({ opp })}
                 onApriStep={(s) => {
-                  setLunedi(lunediDi(new Date(s.data)));
+                  setAncora(new Date(s.data));
                   setApertoId(s.id);
                 }}
               />
@@ -456,8 +518,17 @@ function Pagina() {
               {oppAperte.length}
             </span>
             <span className="text-xs font-normal text-slate-400">
-              scegli un contatto o un&apos;azienda per vedere le timeline
+              il quadro d&apos;insieme: dove siamo con ognuno
             </span>
+            {oppAperte.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setTimelineTutte(!timelineTutte)}
+                className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+              >
+                {timelineTutte ? "Nascondi le timeline" : "Vedi le timeline"}
+              </button>
+            )}
           </h2>
           {oppAperte.length > 0 && (
             <ul className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -499,6 +570,35 @@ function Pagina() {
               })}
             </ul>
           )}
+          {/* LE TIMELINE DI TUTTI (11/09/2026): senza scegliere nessuno, in
+              fila, per vedere a che punto è ognuno. Poche per volta, così
+              la pagina resta leggera anche con cento opportunità aperte. */}
+          {timelineTutte && oppAperte.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {oppAperte.slice(0, quanteTimeline).map((o) => (
+                <TimelineOpportunita
+                  key={o.id}
+                  opp={o}
+                  step={tutte.filter((i) => i.opportunitaId === o.id)}
+                  onNuovoStep={(opp) => setNuovo({ opp })}
+                  onApriStep={(s) => {
+                    setAncora(new Date(s.data));
+                    setApertoId(s.id);
+                  }}
+                />
+              ))}
+              {oppAperte.length > quanteTimeline && (
+                <button
+                  type="button"
+                  onClick={() => setQuanteTimeline(quanteTimeline + 10)}
+                  className="w-full rounded-lg border border-dashed border-slate-200 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50"
+                >
+                  Mostra altre {Math.min(10, oppAperte.length - quanteTimeline)}{" "}
+                  di {oppAperte.length}
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -508,59 +608,172 @@ function Pagina() {
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setLunedi(piuGiorni(lunedi, -7))}
-              aria-label="Settimana precedente"
+              onClick={() => naviga(-1)}
+              aria-label={suMese ? "Mese precedente" : "Settimana precedente"}
               className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
               type="button"
-              onClick={() => setLunedi(lunediDi(new Date()))}
+              onClick={() => {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                setAncora(d);
+              }}
               className="rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               Oggi
             </button>
             <button
               type="button"
-              onClick={() => setLunedi(piuGiorni(lunedi, 7))}
-              aria-label="Settimana successiva"
+              onClick={() => naviga(1)}
+              aria-label={suMese ? "Mese successivo" : "Settimana successiva"}
               className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-slate-100"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
-            <span className="ml-2 text-sm font-medium text-slate-800">
-              {etichettaSettimana}
+            <span className="ml-2 text-sm font-medium capitalize text-slate-800">
+              {etichettaPeriodo}
             </span>
             <span className="ml-2 text-[11px] text-slate-400">
-              {inSettimana.length} step
+              {nelPeriodo.length} step
             </span>
           </div>
           <div className="flex items-center gap-1">
-            {(["settimana", "elenco"] as const).map((v) => (
+            {VISTE.map((v) => (
               <button
-                key={v}
+                key={v.key}
                 type="button"
-                onClick={() => setVista(v)}
+                onClick={() => setVista(v.key)}
                 className={cn(
                   "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium",
-                  vista === v
+                  vista === v.key
                     ? "bg-slate-900 text-white"
                     : "text-slate-600 hover:bg-slate-100",
                 )}
               >
-                {v === "settimana" ? (
-                  <CalendarDays className="h-3.5 w-3.5" />
-                ) : (
+                {v.key === "elenco" ? (
                   <List className="h-3.5 w-3.5" />
+                ) : (
+                  <CalendarDays className="h-3.5 w-3.5" />
                 )}
-                {v === "settimana" ? "Settimana" : "Elenco"}
+                {v.label}
               </button>
             ))}
           </div>
         </div>
 
-        {vista === "settimana" ? (
+        {vista === "mese" ? (
+          /* ── IL MESE INTERO: il colpo d'occhio su tutti i contatti ──
+             Sei righe fisse da sette giorni, come in produzione. In ogni
+             casella i primi step; il resto si apre col «+N altri». */
+          <div>
+            <div className="grid grid-cols-7 border-b border-slate-100 bg-slate-50">
+              {GIORNI.map((g) => (
+                <div
+                  key={g}
+                  className="px-2 py-1 text-center text-[11px] font-medium text-slate-500"
+                >
+                  {g}
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {celleMese.map((d) => {
+                const chiave = ymd(d);
+                const eOggi = chiave === oggi;
+                const fuori = d.getMonth() !== ancora.getMonth();
+                const delGiorno = perGiorno(d);
+                const tutti = giornoAperto === chiave;
+                const mostrati = tutti
+                  ? delGiorno
+                  : delGiorno.slice(0, NEL_GIORNO);
+                return (
+                  <div
+                    key={chiave}
+                    className={cn(
+                      "min-h-[5.5rem] border-b border-r border-slate-100 p-1",
+                      fuori && "bg-slate-50/60",
+                    )}
+                  >
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAncora(d);
+                          setVista("settimana");
+                        }}
+                        title="Apri la settimana di questo giorno"
+                        className={cn(
+                          "grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-medium tabular-nums",
+                          eOggi
+                            ? "bg-slate-900 text-white"
+                            : fuori
+                              ? "text-slate-300 hover:bg-slate-100"
+                              : "text-slate-600 hover:bg-slate-100",
+                        )}
+                      >
+                        {d.getDate()}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const q = new Date(d);
+                          q.setHours(9, 0, 0, 0);
+                          setNuovo({ quando: q.toISOString() });
+                        }}
+                        aria-label="Nuovo step in questo giorno"
+                        className="grid h-5 w-5 place-items-center rounded text-slate-300 hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <ul className="mt-0.5 space-y-0.5">
+                      {mostrati.map((s) => {
+                        const ritardo = !s.fatto && s.data < adesso;
+                        const chi =
+                          nomePersona(s.personaId) ||
+                          nomeAzienda(s.aziendaId) ||
+                          TIPO_INTERAZIONE_LABELS[s.tipo];
+                        return (
+                          <li key={s.id}>
+                            <button
+                              type="button"
+                              onClick={() => setApertoId(s.id)}
+                              title={`${fmtOra(s.data)} · ${chi}${s.testo ? ` · ${s.testo}` : ""}`}
+                              className={cn(
+                                "block w-full truncate rounded px-1 py-0.5 text-left text-[10px] font-medium leading-4 hover:opacity-80",
+                                s.fatto
+                                  ? "bg-emerald-100 text-emerald-700 line-through opacity-60"
+                                  : ritardo
+                                    ? "bg-red-100 text-red-700"
+                                    : "bg-blue-100 text-blue-700",
+                              )}
+                            >
+                              {fmtOra(s.data)} {chi}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {delGiorno.length > NEL_GIORNO && (
+                      <button
+                        type="button"
+                        onClick={() => setGiornoAperto(tutti ? "" : chiave)}
+                        className="mt-0.5 text-[10px] font-medium text-slate-400 hover:text-slate-700"
+                      >
+                        {tutti
+                          ? "− chiudi"
+                          : `+${delGiorno.length - NEL_GIORNO} altri`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : vista === "settimana" ? (
           <div ref={grigliaRef} className="grid grid-cols-7 divide-x divide-slate-100">
             {giorni.map((d, i) => {
               const chiave = ymd(d);
@@ -634,13 +847,13 @@ function Pagina() {
               );
             })}
           </div>
-        ) : inSettimana.length === 0 ? (
+        ) : nelPeriodo.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-400">
-            Nessuno step in questa settimana.
+            Nessuno step in questo mese.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {inSettimana.map((s) => {
+            {nelPeriodo.map((s) => {
               const Icona = ICONA_INTERAZIONE[s.tipo];
               const ritardo = !s.fatto && s.data < adesso;
               return (
@@ -701,7 +914,8 @@ function Pagina() {
           onChiudi={() => setNuovo(null)}
           onSalvato={(s) => {
             setNuovo(null);
-            setLunedi(lunediDi(new Date(s.data)));
+            // ci si sposta sul periodo dello step appena messo in programma
+            setAncora(new Date(s.data));
           }}
         />
       )}

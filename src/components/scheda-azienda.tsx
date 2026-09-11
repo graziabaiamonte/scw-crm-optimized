@@ -26,6 +26,9 @@ import { useChiSei } from "@/lib/team-store";
 import { BadgeNumero } from "@/components/numero-progressivo";
 import { numeroDi } from "@/lib/progressivi-store";
 import { BottoneSalva } from "@/components/bottone-salva";
+import { TimelineOpportunita } from "@/components/timeline-opportunita";
+import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
+import { useTutteInterazioni } from "@/lib/interazioni-store";
 import {
   CONSENSI_NEWSLETTER,
   CONSENSO_LABELS,
@@ -255,9 +258,14 @@ export function SchedaAzienda({
   // SI SALVA COL PULSANTE, come nei Contatti: quello che si scrive resta in
   // una bozza qui e finisce nell'anagrafica solo premendo "Salva modifiche".
   const [bozza, setBozza] = useState<Partial<Contatto>>({});
+  // le opportunità di QUESTA azienda, con i loro step: la timeline qui
+  // sotto (11/09/2026)
+  const opportunita = useOpportunita();
+  const interazioni = useTutteInterazioni();
   const [salvatoOra, setSalvatoOra] = useState(false);
   // `c` è la scheda come la si vede: il salvato più le modifiche in corso.
   const c: Contatto = { ...salvato, ...bozza };
+  const timeline = opportunitaDi(opportunita, { aziendaId: salvato.id });
   const daSalvare = Object.keys(bozza).length > 0;
   const rel = relazioneDi(c);
   const gruppi = useGruppi();
@@ -599,7 +607,28 @@ export function SchedaAzienda({
 
       {/* Qui NON ci vanno le cose collegate (contatti, preventivi…): la
           scheda mostra solo l'azienda e i suoi dati. Le relazioni si guardano
-          dal pannello "Relazioni" di destra. */}
+          dal pannello "Relazioni" di destra.
+          L'ECCEZIONE sono le OPPORTUNITÀ (11/09/2026, richiesta dell'utente):
+          «nelle aziende farei vedere la timeline dei vari passaggi di quella
+          azienda». Non è una cosa collegata da elencare: è a che punto siamo
+          con lei. Il quadro di tutti sta nella sezione «Vendite». */}
+      {timeline.length > 0 && (
+        <div className="space-y-2 border-t border-slate-100 pt-3">
+          <h3 className="text-sm font-semibold text-slate-800">
+            Opportunità
+            <span className="ml-1.5 text-xs font-normal text-slate-400">
+              i passaggi con {c.azienda || c.nome}, una timeline per area
+            </span>
+          </h3>
+          {timeline.map((o) => (
+            <TimelineOpportunita
+              key={o.id}
+              opp={o}
+              step={interazioni.filter((i) => i.opportunitaId === o.id)}
+            />
+          ))}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
         <p className="text-[11px] text-slate-400">

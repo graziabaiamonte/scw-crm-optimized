@@ -15,7 +15,6 @@
 // con una pastiglia, e il «risentire il» mette in programma uno step nel
 // calendario vendite. Le voci in programma compaiono qui con «fatto».
 import { useState } from "react";
-import Link from "next/link";
 import {
   Phone,
   Mail,
@@ -25,7 +24,6 @@ import {
   Trash2,
   BellRing,
   Check,
-  CalendarDays,
   Plus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -53,6 +51,7 @@ import {
   giorniAlRisentire,
   type PersonaContatto,
 } from "@/lib/persone-store";
+import { TimelineOpportunita } from "@/components/timeline-opportunita";
 
 export const ICONA_INTERAZIONE: Record<
   TipoInterazione,
@@ -268,6 +267,8 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
   const prossimo = prossimoStep(voci, { personaId: persona.id });
   const areaDi = (opportunitaId?: string) =>
     opportunitaId ? opps.find((o) => o.id === opportunitaId)?.areaNome : undefined;
+  // le opportunità di QUESTA persona: una timeline per area (11/09/2026)
+  const timeline = opportunitaDi(opps, { personaId: persona.id });
 
   const aggiungi = () => {
     registraStep({
@@ -323,14 +324,28 @@ export function DiarioContatto({ persona }: { persona: PersonaContatto }) {
               </button>
             </span>
           )}
-          <Link
-            href={`/contatti/calendario?contatto=${persona.id}`}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          >
-            <CalendarDays className="h-3.5 w-3.5" /> Calendario vendite
-          </Link>
+          {/* Il calendario di tutti sta in «Vendite» (11/09/2026): qui
+              dentro si guarda QUESTO contatto, e la sua storia è la
+              timeline qui sotto. */}
         </span>
       </div>
+
+      {/* ── LA TIMELINE DI QUESTO CONTATTO (11/09/2026) ─────────────────
+          Richiesta dell'utente: nella scheda si vedono «i vari passaggi di
+          quel contatto», una timeline per area operativa — dove siamo, cosa
+          è stato fatto, cosa c'è in programma. Il quadro di tutti sta in
+          «Vendite». */}
+      {timeline.length > 0 && (
+        <div className="mb-3 space-y-2">
+          {timeline.map((o) => (
+            <TimelineOpportunita
+              key={o.id}
+              opp={o}
+              step={voci.filter((i) => i.opportunitaId === o.id)}
+            />
+          ))}
+        </div>
+      )}
 
       {/* LA RIGA NUOVA: tipo a pastiglie, testo libero, opportunità, promemoria. */}
       <form

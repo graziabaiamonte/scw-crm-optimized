@@ -11,6 +11,7 @@ import {
   BarChart3,
   LifeBuoy,
   Send,
+  TrendingUp,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
@@ -103,6 +104,11 @@ const REPORT: NavItem = { href: "/report", label: "Report", icon: BarChart3 };
 // gruppo (gruppo_sezioni).
 const NEWSLETTER: NavItem = { href: "/newsletter", label: "Newsletter", icon: Send };
 const ASSISTENZA: NavItem = { href: "/assistenza", label: "Comunicazioni", icon: LifeBuoy };
+// VENDITE (11/09/2026, richiesta dell'utente): il calendario dei venditori
+// non sta più dentro ai Contatti, ma per conto suo — mese, settimana ed
+// elenco, tutti i contatti spalmati nel tempo. Nella scheda di un contatto
+// o di un'azienda resta la timeline di QUELLO soltanto.
+const VENDITE: NavItem = { href: "/vendite", label: "Vendite", icon: TrendingUp };
 // Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
 const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
 
@@ -113,14 +119,14 @@ const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon:
 // livello deve poter entrare nel menù che li crea. I campi coi soldi
 // restano comunque nascosti a chi non deve vederli.
 const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
-  venditore: [OGGI, CONTATTI, AZIENDE, PREVENTIVI, REPORT, ASSISTENZA],
+  venditore: [OGGI, CONTATTI, AZIENDE, VENDITE, PREVENTIVI, REPORT, ASSISTENZA],
   responsabile: [
-    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, NEWSLETTER,
-    ASSISTENZA,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, REPORT,
+    NEWSLETTER, ASSISTENZA,
   ],
   admin: [
-    OGGI, CONTATTI, AZIENDE, PRODOTTI, PREVENTIVI, REPORT, NEWSLETTER,
-    ASSISTENZA, SUPER_ADMIN,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, REPORT,
+    NEWSLETTER, ASSISTENZA, SUPER_ADMIN,
   ],
 };
 
@@ -148,6 +154,7 @@ export type SezioneCrm =
   | "report"
   | "newsletter"
   | "assistenza"
+  | "vendite"
   | "super-admin";
 
 export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
@@ -160,6 +167,7 @@ export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
   { key: "report", nav: REPORT },
   { key: "newsletter", nav: NEWSLETTER },
   { key: "assistenza", nav: ASSISTENZA },
+  { key: "vendite", nav: VENDITE },
   { key: "super-admin", nav: SUPER_ADMIN },
 ];
 
