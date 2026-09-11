@@ -83,6 +83,7 @@ import {
   removeSerieEventi,
   prolungaSerieEventi,
   contaSerieEventi,
+  type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
@@ -186,6 +187,10 @@ type EventoCal = {
   creatoDaNome?: string; // chi ha creato l'elemento
   colore?: string; // colore dell'utente assegnatario (blocchi stile vtenext)
   proprietari?: string[]; // persone coinvolte (per il pannello "Calendario")
+  // APPUNTAMENTO PERSONALE originale: serve a correggerlo dalla scheda
+  // (11/09/2026) — prima si poteva solo trascinarlo, quindi non usciva
+  // dai giorni che si vedevano e spostarlo di una settimana era impossibile
+  evento?: Evento;
   compito?: Compito; // compito originale (checklist, ore, blocco sequenziale)
   // ── Step di progetto messi in calendario ──
   step?: { lavoro: Lavoro; step: StepProgetto; sezione: string };
@@ -513,6 +518,9 @@ export default function CalendarioPage() {
           });
           return null;
         },
+        // si corregge dalla scheda: giorno, ora, titolo e note
+        evento: e,
+        modificabile: puoEliminare(e.creatoDaId),
         rimuovi: puoEliminare(e.creatoDaId)
           ? () => removeEvento(e.id)
           : undefined,
@@ -2194,7 +2202,7 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
                 <ArrowRight className="h-3 w-3" /> Profilo
               </Link>
             )}
-            {e.lavoro && e.modificabile && (
+            {(e.lavoro || e.evento) && e.modificabile && (
               <button
                 type="button"
                 onClick={() => setModifica((v) => !v)}
@@ -2291,6 +2299,17 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
               onModifica={(cosa, da, a) =>
                 e.segnaModifica?.(cosa, da, a)
               }
+            />
+          )}
+
+          {/* L'APPUNTAMENTO SI CORREGGE (11/09/2026, segnalazione di
+              Kristal): prima si poteva solo trascinarlo, e trascinando non
+              si esce dai giorni che si vedono — spostarlo alla settimana
+              dopo era impossibile. Qui si scrive il giorno che si vuole. */}
+          {modifica && !e.lavoro && e.evento && (
+            <ModificaAppuntamentoForm
+              evento={e.evento}
+              onDone={() => setModifica(false)}
             />
           )}
 
@@ -2551,6 +2570,112 @@ function ModificaTaskForm({
 }
 
 // ── Form: nuovo appuntamento dal calendario ─────────────────────────────
+/**
+ * CORREGGERE UN APPUNTAMENTO GIÀ FISSATO (11/09/2026).
+ *
+ * Segnalazione di Kristal: un appuntamento personale si poteva SOLO
+ * trascinare, e trascinando non si esce dai giorni che si vedono — da un
+ * giorno all'altro sì, alla settimana dopo no. Mancava semplicemente il
+ * modo di riscrivere la data: c'era il modulo per crearlo, non per
+ * correggerlo. Qui si cambiano giorno, ora, titolo e note, e lo
+ * spostamento finisce nel diario delle modifiche come quelli trascinati.
+ */
+function ModificaAppuntamentoForm({
+  evento,
+  onDone,
+}: {
+  evento: Evento;
+  onDone: () => void;
+}) {
+  const chiSei = useChiSei();
+  const [titolo, setTitolo] = useState(evento.titolo);
+  const [quando, setQuando] = useState(perInputLocale(new Date(evento.quando)));
+  const [note, setNote] = useState(evento.note ?? "");
+  const [errore, setErrore] = useState("");
+
+  const salva = () => {
+    if (!titolo.trim()) {
+      setErrore("Scrivi cosa c'è da fare.");
+      return;
+    }
+    if (!quando) {
+      setErrore("Scegli il giorno e l'ora.");
+      return;
+    }
+    const prima = new Date(evento.quando);
+    const dopo = new Date(quando);
+    updateEvento(evento.id, {
+      titolo: titolo.trim(),
+      quando: dopo.toISOString(),
+      note: note.trim() || undefined,
+    });
+    // lo spostamento si legge nel diario, come quando si trascina
+    const giorno = (d: Date) =>
+      d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+    if (prima.getTime() !== dopo.getTime())
+      registraModifica({
+        tipo: "evento",
+        riferimentoId: evento.id,
+        titolo: titolo.trim(),
+        cliente: evento.contattoNome,
+        cosa: "data",
+        da: giorno(prima),
+        a: giorno(dopo),
+        chiId: chiSei?.id,
+        chiNome: chiSei?.nome,
+      });
+    onDone();
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+      <input
+        value={titolo}
+        onChange={(ev) => setTitolo(ev.target.value)}
+        className="input text-sm"
+        aria-label="Titolo dell'appuntamento"
+      />
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Giorno e ora
+        </span>
+        <input
+          type="datetime-local"
+          value={quando}
+          onChange={(ev) => setQuando(ev.target.value)}
+          className="input text-sm"
+          aria-label="Giorno e ora dell'appuntamento"
+        />
+      </label>
+      <textarea
+        rows={2}
+        value={note}
+        onChange={(ev) => setNote(ev.target.value)}
+        placeholder="Note (facoltative)"
+        className="input text-sm"
+        aria-label="Note dell'appuntamento"
+      />
+      {errore && <p className="text-xs font-medium text-red-600">{errore}</p>}
+      <div className="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onDone}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="button"
+          onClick={salva}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        >
+          Salva
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function NuovoAppuntamentoForm({
   dataIniziale,
   perPersona,
