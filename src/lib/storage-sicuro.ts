@@ -147,3 +147,13 @@ if (typeof window !== "undefined") {
     altreSchede.get(e.key)?.forEach((l) => l(e.newValue));
   });
 }
+
+/**
+ * Avvisa gli ascoltatori come se avesse scritto un'altra scheda: serve
+ * quando qualcuno cambia il localStorage SENZA passare dallo store (la
+ * sincronizzazione, quando ripara un collegamento rotto), perché la copia
+ * che lo store tiene in memoria va buttata anche qui dentro.
+ */
+export function avvisaScrittaQui(chiave: string, valore: string | null) {
+  altreSchede.get(chiave)?.forEach((l) => l(valore));
+}

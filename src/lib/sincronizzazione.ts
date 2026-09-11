@@ -28,7 +28,12 @@
 import { useSyncExternalStore } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { PostgrestError } from "@supabase/supabase-js";
-import { onSalvaLocale, leggiLocale, salvaLocale } from "@/lib/storage-sicuro";
+import {
+  onSalvaLocale,
+  leggiLocale,
+  salvaLocale,
+  avvisaScrittaQui,
+} from "@/lib/storage-sicuro";
 import { getProfiloVero } from "@/lib/accesso-store";
 import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
 
@@ -702,7 +707,12 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-lavori",
     tabella: "progetti",
-    collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
+    collegamenti: [
+      { campo: "servizioCodice", a: "servizi" },
+      { campo: "preventivoId", a: "preventivi" },
+      { campo: "clienteId", a: "aziende" },
+      { campo: "gruppoId", a: "gruppi" },
+    ],
     prima: (l) => ({ ...l, clienteNome: l.cliente }),
     colonne: [
       ...BASE,
@@ -1136,7 +1146,12 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-compiti",
     tabella: "compiti",
-    collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
+    collegamenti: [
+      { campo: "servizioCodice", a: "servizi" },
+      { campo: "preventivoId", a: "preventivi" },
+      { campo: "aziendaId", a: "aziende" },
+      { campo: "taskId", a: "progetti" },
+    ],
     prima: (c) => ({
       ...c,
       entroData: soloData(c.entroData),
@@ -1522,6 +1537,59 @@ async function conPazienza<T extends { error: PostgrestError | null }>(
   return esito;
 }
 
+/**
+ * 🔗 IL COLLEGAMENTO ROTTO SI TOGLIE DA SÉ (11/09/2026, seconda puntata).
+ *
+ * Stamattina si era dichiarato a mano il legame fra progetti e catalogo,
+ * e quello si ripara alla fusione. Ma i legami sono tanti — il preventivo
+ * di origine, l'azienda, il gruppo, chi l'ha creato — e basta che ne salti
+ * uno solo perché l'INTERA tabella non salga più: a Stefano si sono
+ * fermati 51 progetti mentre ne stava facendo uno nuovo.
+ *
+ * Qui si smette di rincorrere. Quando il database rifiuta una riga per un
+ * collegamento inesistente dice anche QUALE: «Key (preventivo_id)=(abc)
+ * is not present in table "preventivi"». Da lì si ricava il campo, lo si
+ * toglie dalle righe locali che lo portano — è esattamente ciò che il
+ * database fa da sé quando cancella («on delete set null») — e la spinta
+ * riparte. Si perde il rimando a qualcosa che non c'è più, non il lavoro.
+ *
+ * Torna true se ha riparato qualcosa (e quindi la spinta ripartirà da
+ * sola, perché il salvataggio locale la richiama).
+ */
+const riparazioni = new Map<string, number>();
+const MAX_RIPARAZIONI = 20;
+
+function riparaCollegamento(
+  t: Tabella,
+  errore: { code?: string; details?: string | null; message?: string },
+  elenco: Record_[],
+): boolean {
+  if (errore.code !== "23503") return false;
+  const fatte = riparazioni.get(t.chiave) ?? 0;
+  if (fatte >= MAX_RIPARAZIONI) return false;
+  const q = /Key \(([^)]+)\)=\(([^)]*)\)/.exec(errore.details ?? "");
+  if (!q) return false;
+  const [, colonna, valore] = q;
+  // dalla colonna del database al campo dello store
+  const campo = t.colonne.find(([, col]) => col === colonna)?.[0];
+  if (!campo) return false;
+  let toccate = 0;
+  const nuovo = elenco.map((r) => {
+    if (String(r[campo] ?? "") !== valore) return r;
+    toccate++;
+    return { ...r, [campo]: undefined };
+  });
+  if (toccate === 0) return false;
+  riparazioni.set(t.chiave, fatte + 1);
+  console.info(
+    `[sincronizzazione] ${t.tabella}: ${toccate} righe rimandavano a ${colonna}=${valore}, che non esiste più — collegamento tolto, riprovo`,
+  );
+  const testo = JSON.stringify(t.oggetto ? versoOggetto(nuovo) : nuovo);
+  salvaLocale(t.chiave, testo); // fa ripartire la spinta da sé
+  avvisaScrittaQui(t.chiave, testo); // e lo store butta la sua copia
+  return true;
+}
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -1593,7 +1661,12 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     const { error } = await conPazienza(() =>
       supabase.from(t.tabella).upsert(padri, { onConflict: t.pkColonna ?? "id" }),
     );
-    if (error) return fallito(`${t.tabella}: ${conDettaglio(error)}`);
+    if (error) {
+      // collegamento a qualcosa che non c'è più: si toglie e si riprova,
+      // senza fermare tutta la tabella (11/09/2026)
+      if (riparaCollegamento(t, error, elenco)) return;
+      return fallito(`${t.tabella}: ${conDettaglio(error)}`);
+    }
     operazioni += padri.length;
 
     const idCambiati = basi.map((l) => String(l.id)); // già ordinati
