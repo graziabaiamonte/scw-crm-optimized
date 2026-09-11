@@ -204,6 +204,57 @@ function Pagina() {
     setOppSingola(s.opportunitaId ?? "");
   };
 
+  /**
+   * ⬅️➡️ SI TRASCINA ANCHE NEL MESE (11/09/2026, richiesta dell'utente).
+   * Nella settimana si sposta solo dentro i sette giorni che si vedono;
+   * qui il mese intero è davanti, e uno step si porta dove serve anche di
+   * tre settimane. Dove si è mollato lo dice il DOM — ogni casella porta
+   * scritto il suo giorno — non un conto sui pixel. L'ora resta quella.
+   */
+  const [presoNelMese, setPresoNelMese] = useState<string | null>(null);
+  const [sopraGiorno, setSopraGiorno] = useState<string | null>(null);
+  const inizioTocco = useRef<{ x: number; y: number; mosso: boolean } | null>(
+    null,
+  );
+  const giornoSotto = (x: number, y: number): string | null => {
+    const el = document.elementFromPoint(x, y);
+    return (el?.closest("[data-giorno]") as HTMLElement | null)?.dataset.giorno ?? null;
+  };
+  const prendiNelMese = (ev: React.PointerEvent, s: Interazione) => {
+    if (ev.button !== 0) return;
+    inizioTocco.current = { x: ev.clientX, y: ev.clientY, mosso: false };
+    setPresoNelMese(s.id);
+    try {
+      (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    } catch {
+      // niente: il trascinamento funziona comunque
+    }
+  };
+  const muoviNelMese = (ev: React.PointerEvent, s: Interazione) => {
+    const p = inizioTocco.current;
+    if (!p || presoNelMese !== s.id) return;
+    if (!p.mosso && Math.abs(ev.clientX - p.x) + Math.abs(ev.clientY - p.y) > 5)
+      p.mosso = true;
+    if (p.mosso) setSopraGiorno(giornoSotto(ev.clientX, ev.clientY));
+  };
+  const mollaNelMese = (ev: React.PointerEvent, s: Interazione, suo: string) => {
+    const p = inizioTocco.current;
+    inizioTocco.current = null;
+    setPresoNelMese(null);
+    setSopraGiorno(null);
+    if (!p) return;
+    if (!p.mosso) {
+      apriStep(s);
+      return;
+    }
+    const arrivo = giornoSotto(ev.clientX, ev.clientY);
+    if (!arrivo || arrivo === suo) return;
+    const [a, m, g] = arrivo.split("-").map(Number);
+    const nuova = new Date(s.data);
+    nuova.setFullYear(a, m - 1, g);
+    spostaStep(s.id, nuova.toISOString());
+  };
+
   // ── IL TRASCINAMENTO da un giorno all'altro (come in produzione) ─────
   // Si prende la card col puntatore e la si porta in un'altra colonna:
   // l'ora resta quella, cambia il giorno. Senza movimento è un clic e si
@@ -744,9 +795,13 @@ function Pagina() {
                 return (
                   <div
                     key={chiave}
+                    data-giorno={chiave}
                     className={cn(
                       "min-h-[5.5rem] border-b border-r border-slate-100 p-1",
                       fuori && "bg-slate-50/60",
+                      sopraGiorno === chiave &&
+                        presoNelMese &&
+                        "bg-blue-50 ring-1 ring-inset ring-blue-300",
                     )}
                   >
                     <div className="flex items-center justify-between">
@@ -792,10 +847,21 @@ function Pagina() {
                           <li key={s.id}>
                             <button
                               type="button"
-                              onClick={() => apriStep(s)}
-                              title={`${fmtOra(s.data)} · ${chi}${s.testo ? ` · ${s.testo}` : ""}`}
+                              // si prende e si porta su un altro giorno del
+                              // mese; fermo dov'è, è un clic e apre il
+                              // dettaglio (11/09/2026)
+                              onPointerDown={(k) => prendiNelMese(k, s)}
+                              onPointerMove={(k) => muoviNelMese(k, s)}
+                              onPointerUp={(k) => mollaNelMese(k, s, chiave)}
+                              onPointerCancel={() => {
+                                inizioTocco.current = null;
+                                setPresoNelMese(null);
+                                setSopraGiorno(null);
+                              }}
+                              title={`${fmtOra(s.data)} · ${chi}${s.testo ? ` · ${s.testo}` : ""} — trascinalo su un altro giorno`}
                               className={cn(
-                                "block w-full truncate rounded px-1 py-0.5 text-left text-[10px] font-medium leading-4 hover:opacity-80",
+                                "block w-full cursor-grab truncate rounded px-1 py-0.5 text-left text-[10px] font-medium leading-4 hover:opacity-80 active:cursor-grabbing",
+                                presoNelMese === s.id && "opacity-60 ring-1 ring-slate-900",
                                 s.fatto
                                   ? "bg-emerald-100 text-emerald-700 line-through opacity-60"
                                   : ritardo

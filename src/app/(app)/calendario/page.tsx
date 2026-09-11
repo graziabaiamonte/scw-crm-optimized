@@ -1375,6 +1375,75 @@ function VistaMese({
   const celle = Array.from({ length: 42 }, (_, i) => addGiorni(inizio, i));
   const oggi = inizioGiorno(new Date());
 
+  /**
+   * ⬅️➡️ SI TRASCINA ANCHE NEL MESE (11/09/2026, richiesta dell'utente).
+   *
+   * Nelle viste a ore si sposta solo dentro i giorni che si vedono: per
+   * portare un appuntamento due settimane più in là bisognava aprirlo e
+   * riscrivere la data. Qui invece il mese intero è davanti agli occhi, e
+   * basta portare la riga sulla casella giusta.
+   *
+   * Dove si è mollato lo dice il DOM, non un conto sui pixel: ogni casella
+   * porta scritto il suo giorno e al rilascio si guarda cosa c'è sotto il
+   * dito. Così righe alte diverse, mesi da cinque o sei settimane e schermi
+   * stretti non spostano niente di traverso. L'ora resta quella: cambia
+   * solo il giorno.
+   */
+  // ⚠️ la chiave del giorno si calcola sull'ora DI CASA, non su quella di
+  // Greenwich: `chiaveGiorno` usa toISOString e in Italia, a mezzanotte,
+  // tornerebbe il giorno prima — è il difetto che l'08/09 aveva fatto
+  // perdere un giorno a ogni spostamento
+  const giornoDi = (d: Date) => perInputLocale(d).slice(0, 10);
+  const [trascinato, setTrascinato] = useState<string | null>(null);
+  const [sopra, setSopra] = useState<string | null>(null);
+  const [avviso, setAvviso] = useState("");
+  const partenza = useRef<{ x: number; y: number; mosso: boolean } | null>(null);
+
+  const giornoSotto = (x: number, y: number): string | null => {
+    const el = document.elementFromPoint(x, y);
+    const cella = el?.closest("[data-giorno]") as HTMLElement | null;
+    return cella?.dataset.giorno ?? null;
+  };
+
+  const prendi = (ev: React.PointerEvent, e: EventoCal) => {
+    if (ev.button !== 0 || !e.sposta) return;
+    partenza.current = { x: ev.clientX, y: ev.clientY, mosso: false };
+    setTrascinato(e.id);
+    setAvviso("");
+    try {
+      (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId);
+    } catch {
+      // niente: il trascinamento funziona comunque
+    }
+  };
+
+  const muovi = (ev: React.PointerEvent, e: EventoCal) => {
+    const p = partenza.current;
+    if (!p || trascinato !== e.id) return;
+    if (!p.mosso && Math.abs(ev.clientX - p.x) + Math.abs(ev.clientY - p.y) > 5)
+      p.mosso = true;
+    if (p.mosso) setSopra(giornoSotto(ev.clientX, ev.clientY));
+  };
+
+  const molla = (ev: React.PointerEvent, e: EventoCal, suo: string) => {
+    const p = partenza.current;
+    partenza.current = null;
+    setTrascinato(null);
+    setSopra(null);
+    if (!p) return;
+    // fermo dov'era: era un clic, si apre la scheda
+    if (!p.mosso) {
+      onApri(e);
+      return;
+    }
+    const arrivo = giornoSotto(ev.clientX, ev.clientY);
+    if (!arrivo || arrivo === suo) return;
+    const [a, m, g] = arrivo.split("-").map(Number);
+    const nuova = new Date(e.data);
+    nuova.setFullYear(a, m - 1, g);
+    setAvviso(e.sposta?.(nuova) ?? "");
+  };
+
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="grid grid-cols-7 border-b border-slate-100 text-center text-[11px] font-medium text-slate-400">
@@ -1384,21 +1453,39 @@ function VistaMese({
           </div>
         ))}
       </div>
+      {/* dove si è mollato fuori posto, o un rifiuto (es. oltre la consegna) */}
+      {avviso && (
+        <div className="flex items-center justify-between gap-2 border-b border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700">
+          {avviso}
+          <button
+            type="button"
+            onClick={() => setAvviso("")}
+            aria-label="Chiudi avviso"
+            className="rounded p-0.5 hover:bg-red-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-7">
         {celle.map((d) => {
           const ev = eventiDi(d);
           const fuoriMese = d.getMonth() !== ancora.getMonth();
           const isOggi = stessoGiorno(d, oggi);
+          const chiave = giornoDi(d);
           return (
             <div
               key={d.toISOString()}
               role="button"
               tabIndex={0}
+              data-giorno={chiave}
               onClick={() => onGiorno(d)}
               onKeyDown={(k) => k.key === "Enter" && onGiorno(d)}
               className={cn(
                 "min-h-16 cursor-pointer border-b border-r border-slate-100 p-1 text-left align-top hover:bg-slate-50",
                 fuoriMese && "bg-slate-50/60 text-slate-300",
+                // la casella sotto il dito mentre si trascina
+                sopra === chiave && trascinato && "bg-blue-50 ring-1 ring-inset ring-blue-300",
               )}
             >
               <span
@@ -1416,14 +1503,34 @@ function VistaMese({
                   <button
                     key={e.id}
                     type="button"
-                    onClick={(k) => {
+                    // si prende e si porta su un altro giorno; senza
+                    // spostarsi è un clic e apre la scheda (vedi `molla`)
+                    onPointerDown={(k) => {
                       k.stopPropagation();
-                      onApri(e);
+                      prendi(k, e);
                     }}
+                    onPointerMove={(k) => muovi(k, e)}
+                    onPointerUp={(k) => {
+                      k.stopPropagation();
+                      molla(k, e, chiave);
+                    }}
+                    onPointerCancel={() => {
+                      partenza.current = null;
+                      setTrascinato(null);
+                      setSopra(null);
+                    }}
+                    onClick={(k) => k.stopPropagation()}
+                    title={
+                      e.sposta
+                        ? "Trascinalo su un altro giorno, o cliccalo per aprirlo"
+                        : undefined
+                    }
                     className={cn(
                       "block w-full truncate rounded px-1 text-left text-[10px] leading-4 hover:opacity-80",
                       e.colore ? "text-white" : TIPO_META[e.tipo].badge,
                       e.fatto && "line-through opacity-50",
+                      e.sposta && "cursor-grab active:cursor-grabbing",
+                      trascinato === e.id && "opacity-60 ring-1 ring-slate-900",
                     )}
                     style={e.colore ? { backgroundColor: e.colore } : undefined}
                   >
