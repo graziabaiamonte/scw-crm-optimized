@@ -755,12 +755,18 @@ function SchedaServizio({
         </div>
       )}
 
-      {/* Chi va tenuto informato su questo servizio (l'avviso a chi entra
-          parte col salvataggio, non mentre si sceglie) */}
+      {/* CHI TENERE INFORMATO — non chi lavora (11/09/2026, richiesta
+          dell'utente). Si chiamava «Assegnato a» come il campo dei
+          progetti, che però vuol dire tutt'altro: là è la squadra che ci
+          lavora. Qui sono solo avvisi, e chi lavora si decide nel riquadro
+          «Chi lo lavora» qui sotto. L'avviso a chi entra parte col
+          salvataggio, non mentre si sceglie. */}
       <AssegnatoA
         value={s.assegnatiA ?? []}
         onChange={(ids) => aggiorna({ assegnatiA: ids })}
         autoIo={false}
+        label="Chi tenere informato"
+        hint="Solo avvisi: chi è qui riceve una notifica nella campana quando questa scheda cambia. Chi lavorerà i progetti si decide in «Chi lo lavora», qui sotto."
       />
 
       {/* Tempo di realizzo */}

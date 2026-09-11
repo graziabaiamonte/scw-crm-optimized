@@ -231,26 +231,49 @@ export function progettoConcluso(l: Lavoro): boolean {
 // lo legge più, quindi i progetti che ce l'hanno sono di nuovo visibili.
 
 /**
- * Chi può vedere e lavorare questo progetto:
- * - chi ci è stato messo in "Assegnato a";
- * - se il servizio ha un GRUPPO, tutti i suoi membri;
- * - se ha anche una SPECIALIZZAZIONE, solo chi ce l'ha.
- * Senza gruppo indicato resta la vecchia regola dell'area di competenza.
+ * Chi può vedere e lavorare questo progetto, nella Sveglia e in Dashboard.
+ *
+ * ⚠️ RIFATTA L'11/09/2026 (successo dal vivo): la Proprietà non vedeva un
+ * progetto perché non ci era «assegnata sopra», e il commento qui prometteva
+ * una regola sull'area di competenza che il codice non applicava — finiva
+ * con un secco `return false`. Risultato: un progetto senza gruppo lo vedeva
+ * SOLO chi aveva il nome scritto sopra, nemmeno chi ha la specializzazione
+ * che quel lavoro richiede. Ora vale la stessa regola del calendario:
+ *
+ *  · la Proprietà (e chi ha il passepartout) vede tutto;
+ *  · chi l'ha creato, e chi ci è stato messo in «Assegnato a», lo vede;
+ *  · se il prodotto indica un GRUPPO, lo vedono i suoi membri — e se
+ *    indica anche una SPECIALIZZAZIONE, solo chi ce l'ha;
+ *  · senza gruppo comanda la specializzazione richiesta dal prodotto;
+ *  · se il prodotto non dice niente, resta l'area di competenza.
+ *
+ * L'Amministrazione vede il lavoro operativo, non quello dei venditori.
  */
 export function puoVedereProgetto(
   l: Lavoro,
-  persona: { id: string; capabilities?: Capability[] } | null,
+  persona: {
+    id: string;
+    ruolo?: string;
+    accessoTotale?: boolean;
+    capabilities?: Capability[];
+  } | null,
   membriDelGruppo: (gruppoId: string) => string[],
 ): boolean {
   if (!persona) return false;
+  if (persona.ruolo === "admin" || persona.accessoTotale) return true;
+  if (l.creatoDaId && l.creatoDaId === persona.id) return true;
   if (l.assegnatiA?.includes(persona.id)) return true;
+  const mie = persona.capabilities ?? [];
+  const spec = l.specializzazioni ?? [];
   if (l.gruppoId) {
     if (!membriDelGruppo(l.gruppoId).includes(persona.id)) return false;
-    const spec = l.specializzazioni ?? [];
     if (spec.length === 0) return true;
-    return spec.some((s) => persona.capabilities?.includes(s));
+    return spec.some((s) => mie.includes(s));
   }
-  return false;
+  if (persona.ruolo === "responsabile") return l.capability !== "venditore";
+  if (persona.ruolo === "venditore") return l.capability === "venditore";
+  if (spec.length > 0) return spec.some((s) => mie.includes(s));
+  return mie.includes(l.capability as Capability);
 }
 
 /** Come si vede uno step: rosso da fare, arancione programmato, verde fatto. */

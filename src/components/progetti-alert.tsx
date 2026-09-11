@@ -200,7 +200,17 @@ export function ProgettiAlert() {
 
   const vedeTutto = role === "admin" || role === "responsabile";
   const progetti = lavori
-    .filter((l) => (l.sezioni?.length ?? 0) > 0)
+    /**
+     * ⚠️ ANCHE I PROGETTI SENZA STEP (11/09/2026, successo dal vivo).
+     *
+     * Prima si tenevano fuori quelli senza nemmeno una sezione, e
+     * sparivano per tutti — capo compreso: il progetto «Analisi 360°» di
+     * Mg Car Truck non lo vedeva nessuno e sembrava non fosse mai nato.
+     * Succede quando il prodotto venduto non si trova più (codice
+     * cancellato, o mai arrivato al database): il progetto nasce senza le
+     * sue sezioni. Tenerlo nascosto è la cosa peggiore: si vede, con
+     * scritto che gli manca il lavoro da fare.
+     */
     .filter((l) => !progettoConcluso(l))
     // I giri mensili dei mesi lontani esistono già, ma restano fuori dalla
     // lista finché non si apre la loro finestra di preparazione: altrimenti
@@ -664,9 +674,19 @@ function RigaProgetto({
             aria-label="Prima la check-list di avvio"
           />
         )}
-        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
-          {fatti}/{step.length}
-        </span>
+        {/* nato senza il suo lavoro: va detto, non nascosto (11/09/2026) */}
+        {step.length === 0 ? (
+          <span
+            title="Questo progetto è nato senza step: il prodotto da cui viene non è stato trovato. Apri la scheda del prodotto, sistema le sue sezioni e rifai il progetto."
+            className="shrink-0 whitespace-nowrap rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200"
+          >
+            senza step
+          </span>
+        ) : (
+          <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
+            {fatti}/{step.length}
+          </span>
+        )}
       </button>
 
       {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
