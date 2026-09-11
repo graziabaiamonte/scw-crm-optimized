@@ -26,6 +26,7 @@ import {
   LayoutDashboard,
   Sparkles,
   FileDown,
+  Copy,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -477,6 +478,42 @@ function SchedaReport({
     window.setTimeout(() => setSalvatoOra(false), 2500);
   };
 
+  /**
+   * 📋 SALVA COME NUOVO (11/09/2026, richiesta dell'utente).
+   *
+   * Un report è una domanda sola: fonte, filtri, raggruppamento. Girando i
+   * filtri si vedono statistiche diverse — le opportunità per area, quelle
+   * vinte e perse nel mese, i motivi per cui si perde — ma finora per
+   * TENERNE una bisognava rifare tutto da capo: aprendo un report e
+   * cambiandolo lo si sovrascrive, e con lui il widget che ci punta.
+   *
+   * Così invece si esplora su un report solo e, quando si trova la vista
+   * che serve, la si mette da parte con un nome suo. L'originale resta
+   * com'era, e la copia è pronta da appuntare in Dashboard.
+   */
+  const salvaComeNuovo = () => {
+    if (!chiSei) return;
+    const base = bozza.nome.trim() || "Report";
+    // se il nome non è stato cambiato, la copia si distingue da sola
+    const nome =
+      report && base === report.nome.trim() ? `${base} (copia)` : base;
+    const creato = addReport({
+      ...bozza,
+      nome,
+      tipologia: bozza.tipologia?.trim() || undefined,
+      proprietario: chiSei.id,
+      // la condivisione non si porta dietro: la copia nasce mia
+      condivisoCon: [],
+    });
+    setBozza({ ...creato });
+    setCreatoId(creato.id);
+    setDaSalvare(false);
+    setSalvatoOra(true);
+    window.setTimeout(() => setSalvatoOra(false), 2500);
+    // si continua a lavorare sulla copia appena nata
+    window.history.replaceState(null, "", `/report?apri=${creato.id}`);
+  };
+
   // aggancio rapido alla dashboard
   const [formaWidget, setFormaWidget] = useState<FormaWidget>("tabella");
   const [widgetFatto, setWidgetFatto] = useState(false);
@@ -896,6 +933,18 @@ function SchedaReport({
                 <span className="text-xs font-medium text-emerald-700">
                   Salvato.
                 </span>
+              )}
+              {/* la vista che hai appena trovato, messa da parte con un nome
+                  suo: l'originale resta com'era (11/09/2026) */}
+              {(report || creatoId) && chiSei && (
+                <button
+                  type="button"
+                  onClick={salvaComeNuovo}
+                  title="Tiene questa vista in un report a parte, senza toccare quello aperto"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  <Copy className="h-4 w-4" /> Salva come nuovo
+                </button>
               )}
               {puoModificare && (
                 <BottoneSalva onSalva={salva} disabled={!daSalvare || !bozza.nome.trim()}>

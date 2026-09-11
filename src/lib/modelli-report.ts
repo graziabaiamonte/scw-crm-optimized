@@ -215,4 +215,28 @@ export const MODELLI_REPORT: ModelloReport[] = [
     colonne: [],
     forme: ["grafico", "tabella"],
   },
+  /**
+   * UN MODELLO SOLO PER LE OPPORTUNITÀ (11/09/2026, scelta dell'utente).
+   *
+   * Non tre modelli — «per area», «vinte e perse del mese», «perché si
+   * perde» — ma uno da cui si arriva a tutti e tre girando i filtri e il
+   * raggruppamento, che è poi il modo in cui il motore è fatto. Parte dal
+   * conto per AREA perché è la domanda che si fa più spesso; cambiando il
+   * raggruppamento in «Stato» si vedono vinte e perse, e tenendo solo le
+   * perse e raggruppando per «Motivo perdita» si scopre perché si perde.
+   * La vista che serve si mette da parte con «Salva come nuovo» e da lì
+   * si appunta in Dashboard.
+   */
+  {
+    nome: "Opportunità per area",
+    descrizione:
+      "I contatti a freddo in movimento. Cambia il raggruppamento per vedere altro: Stato (vinte e perse), Fase (a che punto siamo), Motivo perdita (perché si perde). Poi «Salva come nuovo» per tenerti la vista.",
+    tipologia: "Vendite",
+    fonte: "opportunita",
+    filtri: [],
+    raggruppa: "area",
+    metrica: "conteggio",
+    colonne: ["contatto", "azienda", "area", "stato", "fase", "motivo"],
+    forme: ["grafico", "tabella"],
+  },
 ];
