@@ -23,6 +23,7 @@ import {
 } from "@/lib/opportunita-store";
 import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
+import { getServizioByCodice, sezioniDi } from "@/lib/servizi-store";
 import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
 
 // A che punto è il preventivo. "Da finire" lo mette il CRM al primo
@@ -161,6 +162,27 @@ export function archiviaPreventivo(
 export function ostacoloAdAccettare(p: PreventivoInviato): string {
   if (!p.scadenza)
     return "Manca la «Scadenza esecuzione lavori»: è la data che il CRM mette a calendario per tutto il preventivo, e senza i progetti nascono senza un termine.";
+  /**
+   * ⚠️ NIENTE PROGETTI VUOTI IN PRODUZIONE (11/09/2026, richiesta
+   * dell'utente dopo il caso «Analisi 360°» di Mg Car Truck).
+   *
+   * Un prodotto senza step genera un progetto senza niente da fare: nella
+   * Sveglia compare un lavoro che non dice cosa fare, e nessuno se ne
+   * accorge finché non è tardi. La regola «almeno uno step» c'era già
+   * sulla scheda del prodotto, ma non qui — e i prodotti vecchi, o quelli
+   * spariti dal catalogo, passavano lo stesso. Ora si controlla prima di
+   * dire «Accettato SÌ»: si sistema il prodotto, poi si accetta.
+   */
+  const monchi = (p.righe ?? [])
+    .map((r) => {
+      const s = getServizioByCodice(r.codice);
+      if (!s) return `${r.nome || r.codice} (non è più in catalogo)`;
+      const quanti = sezioniDi(s).reduce((n, sez) => n + sez.step.length, 0);
+      return quanti === 0 ? `${r.nome || r.codice} (nessuno step)` : "";
+    })
+    .filter(Boolean);
+  if (monchi.length > 0)
+    return `Senza il lavoro da fare il progetto nasce vuoto: ${monchi.join("; ")}. Apri il prodotto in Prodotti/Servizi, scrivi le sue sezioni con almeno uno step, e poi accetta.`;
   return "";
 }
 
