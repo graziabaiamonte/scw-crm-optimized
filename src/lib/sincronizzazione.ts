@@ -88,6 +88,21 @@ type Tabella = {
   /** come si chiama la chiave della tabella, se non è "id"
    *  (impostazioni→chiave, progressivi→registro) */
   pkColonna?: string;
+  /**
+   * 🔗 CAMPI CHE PUNTANO A UN'ALTRA TABELLA (11/09/2026).
+   *
+   * Il database, quando si cancella un prodotto, toglie da sé il
+   * collegamento dai progetti che lo usavano («on delete set null»). Il
+   * browser però non lo sa: tiene il codice vecchio e lo rispinge su, e il
+   * database lo rifiuta — «violates foreign key constraint». La riga resta
+   * bloccata per sempre e, siccome si spinge in blocco, si ferma TUTTA la
+   * tabella: nessun progetto sale più (successo a Stefano l'11/09/2026).
+   *
+   * Qui si dichiara il legame, e alla fusione il collegamento morto si
+   * toglie anche in locale: si perde il rimando a un prodotto che non
+   * esiste più, non il lavoro.
+   */
+  collegamenti?: { campo: string; a: string }[];
 };
 
 const BASE: Colonne = [["id", "id"]];
@@ -686,6 +701,7 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-lavori",
     tabella: "progetti",
+    collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
     prima: (l) => ({ ...l, clienteNome: l.cliente }),
     colonne: [
       ...BASE,
@@ -800,6 +816,7 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-piani",
     tabella: "piani",
+    collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
     colonne: [
       ...BASE,
       ["lavoroId", "progetto_id"],
@@ -1118,6 +1135,7 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-compiti",
     tabella: "compiti",
+    collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
     prima: (c) => ({
       ...c,
       entroData: soloData(c.entroData),
@@ -1556,8 +1574,21 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     const padri = basi.map((l) => versoTabella(t.colonne, l));
     // negli errori si tiene anche il DETTAGLIO (es. quale chiave era
     // duplicata): senza, la spia diceva solo il titolo e si indagava al buio
-    const conDettaglio = (e: { message: string; details?: string | null }) =>
-      e.details ? `${e.message} — ${e.details}` : e.message;
+    const conDettaglio = (e: {
+      message: string;
+      details?: string | null;
+      code?: string;
+    }) => {
+      // IN ITALIANO IL CASO CHE CAPITA DAVVERO (11/09/2026): il rimando a
+      // una riga che non esiste più. Il testo inglese di Postgres non dice
+      // niente a chi lavora, e per di più la cura c'è ed è una sola.
+      if (e.code === "23503") {
+        const q = /Key \(([^)]+)\)=\(([^)]*)\)/.exec(e.details ?? "");
+        const cosa = q ? ` (${q[1]} = ${q[2]})` : "";
+        return `una riga rimanda a qualcosa che non esiste più${cosa}: ricarica la pagina, il CRM toglie il collegamento da sé.`;
+      }
+      return e.details ? `${e.message} — ${e.details}` : e.message;
+    };
     const { error } = await conPazienza(() =>
       supabase.from(t.tabella).upsert(padri, { onConflict: t.pkColonna ?? "id" }),
     );
@@ -1674,6 +1705,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   // le ricevute dell'ultima volta: dicono cosa era gia' arrivato al
   // database prima che questo browser venisse chiuso
   const conferme = leggiConferme();
+  // gli id di ogni archivio già passato, per i COLLEGAMENTI (vedi sotto):
+  // si guarda l'elenco FUSO, così una riga che esiste solo qui — e che la
+  // spinta porterà su fra un attimo — non viene scambiata per morta.
+  // L'ordine di TABELLE fa il resto: il catalogo viene prima dei progetti.
+  const idPerTabella = new Map<string, Set<string>>();
 
   for (const t of TABELLE) {
     const { data, error } = await scaricaTutto(
@@ -1846,6 +1882,44 @@ export async function avviaSincronizzazione(): Promise<boolean> {
       ...dalDb.map((db) => fondi(localePerId.get(String(db.id)), db)),
       ...soloLocali,
     ];
+
+    /**
+     * 🔗 IL COLLEGAMENTO A UNA RIGA CHE NON C'È PIÙ (11/09/2026).
+     *
+     * Cancellato un prodotto, il database toglie da sé il rimando dai
+     * progetti che lo usavano. Il browser invece tiene il codice vecchio e
+     * lo rispinge su: il database lo rifiuta, la riga non sale mai e —
+     * siccome si spinge in blocco — si ferma l'intera tabella. A Stefano
+     * era bastato un progetto per bloccare tutti i suoi progetti.
+     *
+     * Qui il collegamento morto si toglie anche in locale: si perde il
+     * rimando a un prodotto che non esiste più, non il lavoro. Titolo,
+     * step, ore e cliente restano dove sono.
+     */
+    for (const legame of t.collegamenti ?? []) {
+      const vivi = idPerTabella.get(legame.a);
+      // archivio non ancora passato, o arrivato VUOTO: non si tocca niente.
+      // Un elenco vuoto non è una prova che quelle righe siano morte, ed è
+      // il modo classico per fare un danno grosso partendo da un dato che
+      // manca: qui vorrebbe dire scollegare ogni progetto dal suo prodotto.
+      if (!vivi || vivi.size === 0) continue;
+      const scollegati: string[] = [];
+      for (const r of fusi) {
+        const v = r[legame.campo];
+        if (v == null || v === "") continue;
+        if (vivi.has(String(v))) continue;
+        scollegati.push(String(v));
+        r[legame.campo] = undefined;
+      }
+      if (scollegati.length > 0)
+        console.info(
+          `[sincronizzazione] ${t.tabella}: ${scollegati.length} righe puntavano a ${legame.a} che non esistono più (${[...new Set(scollegati)].join(", ")}) — collegamento tolto`,
+        );
+    }
+    idPerTabella.set(
+      t.tabella,
+      new Set(fusi.map((r) => String(r.id ?? "")).filter(Boolean)),
+    );
 
     // la fotografia parte dal database: così i soloLocali risultano "nuovi"
     // e la prima spinta li porta su (e comprende ANCHE le cancellate per
