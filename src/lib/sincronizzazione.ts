@@ -33,6 +33,7 @@ import {
   leggiLocale,
   salvaLocale,
   avvisaScrittaQui,
+  storageBloccato,
 } from "@/lib/storage-sicuro";
 import { getProfiloVero } from "@/lib/accesso-store";
 import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
@@ -1386,6 +1387,32 @@ function programmaRitenta() {
 // Per gli annidati la firma comprende ANCHE i figli: cambia uno step,
 // cambia la firma del progetto.
 const fotografie = new Map<string, Map<string, string>>();
+/**
+ * 🛑 SI CANCELLA DAL DATABASE SOLO QUELLO CHE È STATO TOLTO QUI, APPOSTA
+ * (18/09/2026, dopo gli appuntamenti spariti a Kristal).
+ *
+ * Prima la spinta cancellava dal database OGNI riga che stava nella
+ * fotografia e non nell'elenco locale. Ma l'elenco locale può essere
+ * corto per mille motivi che non sono una cancellazione: la memoria del
+ * browser piena o bloccata (si legge «[]»), una copia vecchia, un negozio
+ * che riscrive la sua lista da una cache stantia. In tutti questi casi
+ * le righe sparivano dal database PER TUTTI, e alla prima ricarica gli
+ * altri browser le toglievano anche da sé («cancellata altrove»). Una
+ * catena che trasforma un inciampo di un computer in una perdita per
+ * l'azienda intera.
+ *
+ * Ora ogni browser ricorda l'ULTIMO elenco che ha visto di ogni tabella:
+ * una riga si considera «tolta apposta» solo se c'era nell'elenco di un
+ * momento fa e non c'è in quello di adesso — cioè se qualcuno, qui, ha
+ * premuto Elimina. Le righe che il database ha e l'elenco locale non ha
+ * MAI avuto non si toccano: torneranno giù alla prossima ricarica.
+ * E in più c'è un freno: se in un colpo solo sparisce mezza tabella (da
+ * venti righe in su) non si cancella niente e si accende la spia, perché
+ * quello non è un uso normale, è un guasto.
+ */
+const ultimoVisto = new Map<string, Set<string>>();
+const cancellazioniVolute = new Map<string, Set<string>>();
+const FRENO_MINIMO = 20;
 let accesa = false;
 // quando abbiamo spinto noi l'ultima volta: gli echi delle NOSTRE scritture
 // tornano indietro dal realtime e non devono suonare come "novità"
@@ -1614,7 +1641,36 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     adesso.set(id, firma);
     if (foto.get(id) !== firma) cambiati.push(locale);
   }
-  const daCancellare = [...foto.keys()].filter((id) => !adesso.has(id));
+  // ── COSA SI PUÒ CANCELLARE (vedi `ultimoVisto` in cima) ──────────────
+  const visti = ultimoVisto.get(t.chiave);
+  const volute = cancellazioniVolute.get(t.chiave) ?? new Set<string>();
+  // tolte adesso: c'erano un momento fa, non ci sono più
+  if (visti) for (const id of visti) if (!adesso.has(id)) volute.add(id);
+  // ricomparse: non erano cancellazioni
+  for (const id of [...volute]) if (adesso.has(id)) volute.delete(id);
+  cancellazioniVolute.set(t.chiave, volute);
+  ultimoVisto.set(t.chiave, new Set(adesso.keys()));
+  const morte = morteDi(t.chiave);
+  const sparite = [...foto.keys()].filter((id) => !adesso.has(id));
+  let daCancellare = sparite.filter((id) => volute.has(id) || morte.has(id));
+  const nonToccate = sparite.length - daCancellare.length;
+  if (nonToccate > 0)
+    console.warn(
+      `[sincronizzazione] ${t.tabella}: ${nonToccate} righe stanno nel database e non in questo browser, ma qui nessuno le ha cancellate — restano dove sono`,
+    );
+  // il freno: mezza tabella sparita in un colpo non è un uso normale; e un
+  // elenco VUOTO dove prima c'era qualcosa è quasi sempre una lettura
+  // fallita del browser (memoria piena o bloccata), non una pulizia
+  const base = visti?.size ?? foto.size;
+  const troppe =
+    daCancellare.length >= FRENO_MINIMO && daCancellare.length * 2 >= base;
+  const tuttoSparito = adesso.size === 0 && daCancellare.length > 0;
+  if (daCancellare.length > 0 && (troppe || tuttoSparito || storageBloccato())) {
+    const dettaglio = `${t.tabella}: ${daCancellare.length} righe su ${base} sparite in un colpo da questo browser — cancellazione FERMATA, niente è stato tolto dal database. Ricarica la pagina.`;
+    console.error("[sincronizzazione]", dettaglio);
+    setStato({ fase: "errore", dettaglio });
+    daCancellare = [];
+  }
 
   let operazioni = 0;
   const fallito = (dettaglio: string) => {
@@ -1714,6 +1770,8 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     );
     if (error) return fallito(`${t.tabella}: ${error.message}`);
     operazioni += daCancellare.length;
+    // cancellate davvero: non sono più in sospeso
+    for (const id of daCancellare) volute.delete(id);
   }
 
   // arrivati qui la spinta e' andata: la tabella esce dalla coda dei ritenta
@@ -1956,7 +2014,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * davvero nuove e salgono.
      */
     const cancellateAltrove: string[] = [];
-    const soloLocali = locali.filter((r) => {
+    let soloLocali = locali.filter((r) => {
       const id = String(r.id);
       if (idDb.has(id)) return false;
       if (confermate?.has(id)) {
@@ -1965,6 +2023,20 @@ export async function avviaSincronizzazione(): Promise<boolean> {
       }
       return true;
     });
+    // 🛑 LO STESSO FRENO ANCHE QUI (18/09/2026): se «cancellate altrove»
+    // risultano venti righe e più, e sono mezza tabella, non è una pulizia
+    // di un collega — è un elenco arrivato monco. Si tengono, e si
+    // rispingono: meglio una riga di troppo che un archivio sparito.
+    if (
+      cancellateAltrove.length >= FRENO_MINIMO &&
+      cancellateAltrove.length * 2 >= locali.length
+    ) {
+      console.error(
+        `[sincronizzazione] ${t.tabella}: ${cancellateAltrove.length} righe su ${locali.length} mancherebbero dal database — troppe per una cancellazione voluta: si tengono e si rimandano su`,
+      );
+      soloLocali = locali.filter((r) => !idDb.has(String(r.id)));
+      cancellateAltrove.length = 0;
+    }
     if (cancellateAltrove.length > 0)
       console.info(
         `[sincronizzazione] ${t.tabella}: ${cancellateAltrove.length} righe cancellate altrove — tolte anche qui, non si rispingono`,
