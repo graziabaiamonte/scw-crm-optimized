@@ -226,7 +226,7 @@ function PaginaProdotti() {
     },
     {
       key: "assegnati",
-      label: "Assegnato a",
+      label: "Notifica a",
       filtro: (r) => testoAssegnati(r.assegnatiA, team, gruppi),
       render: (r) => <AssegnatiTesto ids={r.assegnatiA} />,
     },
@@ -765,7 +765,7 @@ function SchedaServizio({
         value={s.assegnatiA ?? []}
         onChange={(ids) => aggiorna({ assegnatiA: ids })}
         autoIo={false}
-        label="Chi tenere informato"
+        label="Manda notifica a"
         hint="Solo avvisi: chi è qui riceve una notifica nella campana quando questa scheda cambia. Chi lavorerà i progetti si decide in «Chi lo lavora», qui sotto."
       />
 

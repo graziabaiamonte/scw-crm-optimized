@@ -191,7 +191,7 @@ export default function AziendePage() {
     },
     {
       key: "assegnati",
-      label: "Assegnato a",
+      label: "Notifica a",
       filtro: (r) => testoAssegnati(r.assegnatiA, team, gruppi),
       // Sola lettura: si cambia entrando nella scheda.
       render: (r) => <AssegnatiTesto ids={r.assegnatiA} />,

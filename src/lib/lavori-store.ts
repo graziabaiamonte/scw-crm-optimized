@@ -112,6 +112,8 @@ export type Lavoro = {
   cliente?: string; // nome leggibile (snapshot)
   clienteId?: string; // aggancio all'anagrafica (Contatto.id)
   capability: Destinatario; // destinatario per ruolo/specializzazione
+  /** Chi ce l'ha IN CARICO (avvisi e «a me» del calendario). NON decide chi
+   *  lo vede: per quello vale «Chi lo lavora» del prodotto (18/09/2026). */
   assegnatiA?: string[]; // persone specifiche (id da team-store) — anche più di una
   assegnatiNomi?: string[]; // snapshot leggibile dei nomi
   priorita?: Priorita;
@@ -231,23 +233,28 @@ export function progettoConcluso(l: Lavoro): boolean {
 // lo legge più, quindi i progetti che ce l'hanno sono di nuovo visibili.
 
 /**
- * Chi può vedere e lavorare questo progetto, nella Sveglia e in Dashboard.
+ * Chi può vedere e lavorare questo progetto: Sveglia, Dashboard, calendario.
  *
- * ⚠️ RIFATTA L'11/09/2026 (successo dal vivo): la Proprietà non vedeva un
- * progetto perché non ci era «assegnata sopra», e il commento qui prometteva
- * una regola sull'area di competenza che il codice non applicava — finiva
- * con un secco `return false`. Risultato: un progetto senza gruppo lo vedeva
- * SOLO chi aveva il nome scritto sopra, nemmeno chi ha la specializzazione
- * che quel lavoro richiede. Ora vale la stessa regola del calendario:
+ * ⚠️ UNA REGOLA SOLA: «CHI LO LAVORA» (18/09/2026, decisione dell'utente).
  *
- *  · la Proprietà (e chi ha il passepartout) vede tutto;
- *  · chi l'ha creato, e chi ci è stato messo in «Assegnato a», lo vede;
- *  · se il prodotto indica un GRUPPO, lo vedono i suoi membri — e se
- *    indica anche una SPECIALIZZAZIONE, solo chi ce l'ha;
- *  · senza gruppo comanda la specializzazione richiesta dal prodotto;
- *  · se il prodotto non dice niente, resta l'area di competenza.
+ * Il progetto lo vede chi rientra in «Chi lo lavora» sulla scheda del
+ * prodotto — il GRUPPO e, se indicata, la SPECIALIZZAZIONE — più la
+ * Proprietà e chi ha il passepartout. Basta.
  *
- * L'Amministrazione vede il lavoro operativo, non quello dei venditori.
+ * Non contano più:
+ *  · chi ha accettato il preventivo (un venditore o un preventivista non
+ *    deve ritrovarsi nella Sveglia i progetti da calendarizzare);
+ *  · l'«Assegnato a» del progetto — quello che il CRM compila da solo
+ *    all'accettazione — che serve agli avvisi e al «chi ce l'ha in carico»
+ *    del calendario, non a chi può vederlo (successo con Kristal e il
+ *    progetto di Mg Car Truck: finita lì per un'area dedotta dal nome,
+ *    vedeva un lavoro di Proprietà + Privacy);
+ *  · l'area dedotta dal nome del prodotto: se «Chi lo lavora» è vuoto,
+ *    il progetto lo vede solo la Proprietà. E dal 18/09 un preventivo con
+ *    un prodotto così non si accetta nemmeno (`ostacoloAdAccettare`).
+ *
+ * L'Amministrazione (responsabile) vede tutto il lavoro operativo: lo
+ * decidono i chiamanti col loro `vedeTutto`, non questa funzione.
  */
 export function puoVedereProgetto(
   l: Lavoro,
@@ -261,8 +268,6 @@ export function puoVedereProgetto(
 ): boolean {
   if (!persona) return false;
   if (persona.ruolo === "admin" || persona.accessoTotale) return true;
-  if (l.creatoDaId && l.creatoDaId === persona.id) return true;
-  if (l.assegnatiA?.includes(persona.id)) return true;
   const mie = persona.capabilities ?? [];
   const spec = l.specializzazioni ?? [];
   if (l.gruppoId) {
@@ -270,10 +275,9 @@ export function puoVedereProgetto(
     if (spec.length === 0) return true;
     return spec.some((s) => mie.includes(s));
   }
-  if (persona.ruolo === "responsabile") return l.capability !== "venditore";
-  if (persona.ruolo === "venditore") return l.capability === "venditore";
   if (spec.length > 0) return spec.some((s) => mie.includes(s));
-  return mie.includes(l.capability as Capability);
+  // «Chi lo lavora» vuoto: solo la Proprietà, che deve sistemare il prodotto
+  return false;
 }
 
 /** Come si vede uno step: rosso da fare, arancione programmato, verde fatto. */
@@ -729,6 +733,9 @@ export function generaTaskDaPreventivo(params: {
     ore?: number;
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
+  /** i membri di un gruppo (anche dei sotto-gruppi): serve a scegliere
+   *  chi prende in carico un prodotto legato a un gruppo */
+  membriDelGruppo?: (gruppoId: string) => string[];
   creatoDaId?: string;
   creatoDaNome?: string;
 }): Lavoro[] {
@@ -753,18 +760,26 @@ export function generaTaskDaPreventivo(params: {
     const area = areaDiServizio(riga.nome);
     // LE FIGURE CHE SERVONO: quelle scritte sulla scheda del servizio
     // («Chi lo lavora» — possono essere più d'una: il social vuole grafica
-    // E marketing). Se la scheda non dice niente, si ripiega sull'area
-    // dedotta dal nome, come prima.
-    const figure =
-      servizio?.specializzazioni && servizio.specializzazioni.length > 0
-        ? servizio.specializzazioni
-        : [area];
-    // Auto-assegnazione: UN operativo per ogni figura richiesta (il
-    // referente, notificato, può poi riassegnare dal calendario).
+    // E marketing).
+    // ⚠️ NIENTE PIÙ RIPIEGO SULL'AREA DEDOTTA DAL NOME (18/09/2026): era
+    // così che Kristal si era ritrovata in carico un lavoro di Proprietà +
+    // Privacy. Se la scheda non dice le figure, nessuno viene messo in
+    // carico da solo: il progetto lo vedono i membri del gruppo (o la
+    // Proprietà) e se lo prendono dalla Sveglia.
+    const figure = servizio?.specializzazioni ?? [];
+    // Auto-assegnazione: UN operativo per ogni figura richiesta, scelto
+    // fra chi il progetto lo potrà VEDERE — se il prodotto è di un gruppo,
+    // solo fra i suoi membri (il referente può poi riassegnare).
+    const ammessi = servizio?.gruppoId && params.membriDelGruppo
+      ? params.membriDelGruppo(servizio.gruppoId)
+      : null;
     const operatori: { id: string; nome: string }[] = [];
     for (const figura of figure) {
       const p = params.team.find(
-        (x) => x.ruolo === "operativo" && x.capabilities?.includes(figura),
+        (x) =>
+          x.ruolo === "operativo" &&
+          x.capabilities?.includes(figura) &&
+          (!ammessi || ammessi.includes(x.id)),
       );
       if (p && !operatori.some((o) => o.id === p.id)) operatori.push(p);
     }

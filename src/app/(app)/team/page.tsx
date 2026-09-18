@@ -98,7 +98,7 @@ export default function TeamPage() {
               className="input"
             />
           </label>
-          {/* La mail con cui accede: compare in "Assegnato a" */}
+          {/* La mail con cui accede: compare in «Manda notifica a» */}
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-slate-500">
               Email
@@ -221,7 +221,7 @@ function RigaPersona({ p, team }: { p: Persona; team: Persona[] }) {
               ? ` · ${p.capabilities.map((c) => CAPABILITY_LABELS[c]).join(", ")}`
               : ""}
           </div>
-          {/* Email d'accesso: compare nel campo "Assegnato a" dei form */}
+          {/* Email d'accesso: compare nel campo «Manda notifica a» dei form */}
           <input
             value={p.email ?? ""}
             onChange={(e) =>

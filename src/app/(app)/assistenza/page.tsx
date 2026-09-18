@@ -148,7 +148,7 @@ function PaginaAssistenza() {
     },
     {
       key: "assegnato",
-      label: "Assegnato a",
+      label: "Notifica a",
       filtro: (r) => testoAssegnati(assegnatiDi(r), team, gruppi),
       render: (r) => (
         <span className="text-xs">

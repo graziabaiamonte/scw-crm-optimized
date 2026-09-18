@@ -1914,7 +1914,7 @@ function VistaGruppi() {
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-slate-500">
           Il gruppo dice <strong>cosa si vede nel CRM</strong> e si può
-          scegliere nel campo <strong>Assegnato a</strong>:
+          scegliere nel campo <strong>Manda notifica a</strong>:
           l&apos;informazione arriva a tutti i suoi membri.
         </p>
         <button

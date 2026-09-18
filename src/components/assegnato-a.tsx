@@ -31,7 +31,7 @@ import {
 export { idGruppo, isGruppo, personeDa };
 
 /**
- * Come si legge "Assegnato a" negli ELENCHI: solo testo, non modificabile
+ * Come si legge «Manda notifica a» negli ELENCHI: solo testo, non modificabile
  * (le modifiche si fanno entrando nella scheda).
  */
 export function AssegnatiTesto({ ids }: { ids?: string[] }) {
@@ -80,8 +80,11 @@ export function useAssegnatoIniziale(): string[] {
 export function AssegnatoA({
   value,
   onChange,
-  label = "Assegnato a",
-  hint = "Chi è qui riceve la notifica negli Alert. Cerca per nome o email.",
+  // «Manda notifica a» (18/09/2026, richiesta dell'utente): il nome dice
+  // quello che fa — solo avvisi nella campana. Chi vede un progetto lo
+  // decide «Chi lo lavora» sul prodotto; chi fa un compito è «Chi lo fa».
+  label = "Manda notifica a",
+  hint = "Chi è qui riceve la notifica nella campana. Cerca per nome o email.",
   autoIo = true,
 }: {
   value: string[];
@@ -292,7 +295,7 @@ export function AssegnatoA({
 }
 
 /**
- * CAMBIO DI ASSEGNAZIONE: avvisa SOLO chi è appena entrato in "Assegnato a"
+ * CAMBIO DI ASSEGNAZIONE: avvisa SOLO chi è appena entrato in «Manda notifica a»
  * (con "ti ha assegnato…", non "ha modificato…"). Chi c'era già non viene
  * disturbato di nuovo, e chi entra dentro un gruppo che c'era già nemmeno:
  * il confronto si fa sulle PERSONE, non sulle etichette.

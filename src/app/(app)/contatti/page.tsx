@@ -272,7 +272,7 @@ function PaginaContatti() {
     },
     {
       key: "assegnati",
-      label: "Assegnato a",
+      label: "Notifica a",
       filtro: (r) => testoAssegnati(r.assegnatiA, team, gruppi),
       render: (r) => <AssegnatiTesto ids={r.assegnatiA} />,
     },

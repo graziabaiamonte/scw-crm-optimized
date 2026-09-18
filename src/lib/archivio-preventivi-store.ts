@@ -21,7 +21,7 @@ import {
   updateOpportunita,
   avanzaFase,
 } from "@/lib/opportunita-store";
-import { personeDa, elencoGruppi } from "@/lib/gruppi-store";
+import { personeDa, elencoGruppi, membriTotali } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
 import { getServizioByCodice, sezioniDi } from "@/lib/servizi-store";
 import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
@@ -183,6 +183,23 @@ export function ostacoloAdAccettare(p: PreventivoInviato): string {
     .filter(Boolean);
   if (monchi.length > 0)
     return `Senza il lavoro da fare il progetto nasce vuoto: ${monchi.join("; ")}. Apri il prodotto in Prodotti/Servizi, scrivi le sue sezioni con almeno uno step, e poi accetta.`;
+  /**
+   * ⚠️ NIENTE PROGETTI CHE NON VEDE NESSUNO (18/09/2026, decisione
+   * dell'utente). Il progetto lo vede SOLO chi rientra in «Chi lo lavora»
+   * del prodotto: gruppo e/o specializzazione. Se sulla scheda è vuoto, il
+   * progetto nascerebbe visibile alla sola Proprietà e non lo lavorerebbe
+   * nessuno. Quindi: si lega il prodotto a qualcuno, poi si accetta.
+   */
+  const senzaNessuno = (p.righe ?? [])
+    .map((r) => {
+      const s = getServizioByCodice(r.codice);
+      if (!s) return "";
+      const legato = !!s.gruppoId || (s.specializzazioni?.length ?? 0) > 0;
+      return legato ? "" : r.nome || r.codice;
+    })
+    .filter(Boolean);
+  if (senzaNessuno.length > 0)
+    return `Nessuno vedrebbe il progetto: «Chi lo lavora» è vuoto su ${senzaNessuno.join("; ")}. Apri il prodotto in Prodotti/Servizi, scegli il gruppo o la specializzazione in «Chi lo lavora», e poi accetta.`;
   return "";
 }
 
@@ -269,6 +286,8 @@ export function cambiaStatoPreventivo(
       ruolo: x.ruolo as string,
       capabilities: x.capabilities as string[] | undefined,
     })),
+    // chi prende in carico un prodotto di un gruppo si sceglie fra i suoi
+    membriDelGruppo: (id) => membriTotali(elencoGruppi(), id),
     creatoDaId: chi?.id,
     creatoDaNome: chi?.nome,
   });

@@ -62,6 +62,7 @@ import {
   titoloProgetto,
   aMezzOre,
   statoDi,
+  puoVedereProgetto,
   PRIORITA,
   PRIORITA_LABELS,
   STATO_LAVORO_LABELS,
@@ -95,7 +96,7 @@ import { AssegnatoA, personeDa } from "@/components/assegnato-a";
 import { ScegliArgomento } from "@/components/scegli-argomento";
 import { ARGOMENTO_LABELS, type Argomento } from "@/lib/argomenti";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
-import { useGruppi, inGruppo } from "@/lib/gruppi-store";
+import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
   useCompiti,
   addCompito,
@@ -266,7 +267,7 @@ const VISTE: { key: Vista; label: string }[] = [
 ];
 
 export default function CalendarioPage() {
-  const { role, capabilities } = useRole();
+  const { role } = useRole();
   // chi può spostare le CONSEGNE: interruttore in Super Admin
   // i preventivi accettati portano la consegna del contratto a calendario
   const preventivi = useArchivioPreventivi();
@@ -462,20 +463,14 @@ export default function CalendarioPage() {
     return !!creatoDaId && chiSei?.id === creatoDaId;
   };
 
-  // Ogni ruolo VEDE le task di sua competenza: capo tutte; referente le
-  // operative; venditore le sue; operativo le sue aree. Le task assegnate a
-  // ME personalmente o create da me si vedono sempre. Se la task è assegnata
-  // a un GRUPPO, la vedono SOLO i membri del gruppo (oltre a capo e creatore).
-  const vedeTask = (l: Lavoro): boolean => {
-    if (role === "admin") return true;
-    if (chiSei && l.creatoDaId === chiSei.id) return true;
-    if (l.gruppoId)
-      return inGruppo(gruppiLavoro, l.gruppoId, chiSei?.id ?? null);
-    if (chiSei && l.assegnatiA?.includes(chiSei.id)) return true;
-    if (role === "responsabile") return l.capability !== "venditore";
-    if (role === "venditore") return l.capability === "venditore";
-    return (capabilities as string[]).includes(l.capability);
-  };
+  // Chi vede un progetto (consegna e step) qui è LO STESSO della Sveglia
+  // (18/09/2026): «Chi lo lavora» del prodotto — gruppo e specializzazione
+  // — più Proprietà e Amministrazione. Prima il calendario aveva una copia
+  // sua della regola, con creatore e «Assegnato a» che davano visibilità.
+  const vedeTask = (l: Lavoro): boolean =>
+    role === "admin" ||
+    role === "responsabile" ||
+    puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppiLavoro, id));
 
   // ── Aggrega tutte le fonti in eventi calendario ──────────────────────
   const tutti = useMemo<EventoCal[]>(() => {
@@ -863,9 +858,9 @@ export default function CalendarioPage() {
     });
 
     return out;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- helper di permesso: dipendono da role/chiSei/capabilities/gruppi/team
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- helper di permesso: dipendono da role/chiSei/gruppi/team
   }, [
-    contatti, eventi, lavori, note, compiti, role, chiSei, capabilities,
+    contatti, eventi, lavori, note, compiti, role, chiSei,
     gruppiLavoro, team, vendite,
     // la consegna del preventivo e il suo numero entrano nel calendario
     preventivi, numeriPreventivi, spostaConsegne,
@@ -3012,6 +3007,7 @@ function NuovoAppuntamentoForm({
       <AssegnatoA
         value={persone}
         onChange={setPersone}
+        label="Chi partecipa"
         hint="Chi è qui riceve l'invito con la notifica e se lo vede in calendario. Vale anche un gruppo di lavoro."
       />
       <SceltaRicorrenza
@@ -3180,7 +3176,8 @@ function NuovoCompitoForm({
       <AssegnatoA
         value={assegnati}
         onChange={setAssegnati}
-        hint="Ognuno riceve il suo compito con la notifica; con un gruppo lo ricevono tutti i membri."
+        label="Chi lo fa"
+        hint="Ognuno riceve il suo compito con la notifica e se lo vede in calendario; con un gruppo lo ricevono tutti i membri."
       />
       <SceltaRicorrenza
         cadenza={cadenza}
