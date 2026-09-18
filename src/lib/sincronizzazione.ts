@@ -2014,15 +2014,38 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * davvero nuove e salgono.
      */
     const cancellateAltrove: string[] = [];
+    const recuperate: string[] = [];
+    // 🩹 RECUPERO (18/09/2026): una riga NATA NEGLI ULTIMI GIORNI che sta
+    // qui con la ricevuta e nel database non c'è più, con ogni probabilità
+    // è una vittima del buco appena chiuso (vedi `avvisaScrittaQui` nella
+    // fusione), non una cancellazione voluta. Si tiene e si rimanda su:
+    // così il primo browser che la ha ancora la restituisce a tutti. Se
+    // per caso era stata tolta apposta, torna, e la si toglie di nuovo —
+    // meglio così che il contrario.
+    const GIORNI_RECUPERO = 3;
+    const sogliaRecupero = Date.now() - GIORNI_RECUPERO * 24 * 60 * 60 * 1000;
+    const nataDaPoco = (r: Record_) => {
+      const c = r.createdAt ?? r.creatoAt ?? r.creato_at;
+      const t = typeof c === "string" ? Date.parse(c) : NaN;
+      return Number.isFinite(t) && t >= sogliaRecupero;
+    };
     let soloLocali = locali.filter((r) => {
       const id = String(r.id);
       if (idDb.has(id)) return false;
       if (confermate?.has(id)) {
+        if (nataDaPoco(r)) {
+          recuperate.push(id);
+          return true;
+        }
         cancellateAltrove.push(id);
         return false;
       }
       return true;
     });
+    if (recuperate.length > 0)
+      console.warn(
+        `[sincronizzazione] ${t.tabella}: ${recuperate.length} righe recenti mancano dal database ma stanno qui — si tengono e si rimandano su`,
+      );
     // 🛑 LO STESSO FRENO ANCHE QUI (18/09/2026): se «cancellate altrove»
     // risultano venti righe e più, e sono mezza tabella, non è una pulizia
     // di un collega — è un elenco arrivato monco. Si tengono, e si
@@ -2101,10 +2124,29 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         [...e].sort((a, b) => String(a.id).localeCompare(String(b.id))),
       );
     if (stabile(fusi) !== stabile(locali)) {
-      salvaLocale(
-        t.chiave,
-        JSON.stringify(t.oggetto ? versoOggetto(fusi) : fusi),
-      );
+      const testo = JSON.stringify(t.oggetto ? versoOggetto(fusi) : fusi);
+      salvaLocale(t.chiave, testo);
+      /**
+       * 🩹 IL BUCO VERO (18/09/2026, gli appuntamenti spariti a Kristal).
+       *
+       * Questa scrittura cambia il browser SOTTO ai negozi (gli store),
+       * che tengono una copia in memoria letta al primo disegno della
+       * pagina — PRIMA che la fusione finisse. La pagina si ricarica da
+       * sola solo la PRIMA volta per scheda (`crm-sync-ricaricato`): dalla
+       * seconda in poi i negozi restavano con la copia vecchia, senza le
+       * righe che la fusione aveva appena portato giù dai colleghi. Al
+       * primo salvataggio qualunque — un appuntamento nuovo, un «fatto» —
+       * il negozio riscriveva la SUA lista, e quelle righe sparivano dal
+       * browser. La spinta, confrontando con la fotografia del database
+       * che le aveva, le CANCELLAVA dal database per tutti; e alla ricarica
+       * dei colleghi sparivano anche da loro («cancellate altrove»).
+       *
+       * Qui si avvisano i negozi che il loro archivio è stato riscritto,
+       * come fa già `riparaCollegamento`: buttano la copia in memoria e
+       * rileggono. Da questo momento nessuna lista vecchia può più essere
+       * risalvata sopra a una nuova.
+       */
+      avvisaScrittaQui(t.chiave, testo);
       cambiatoLocale = true;
     }
     // quello che esiste solo qui (o che localmente è più completo) va su
