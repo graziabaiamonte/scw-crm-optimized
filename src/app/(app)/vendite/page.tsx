@@ -40,7 +40,17 @@ import {
   TrendingUp,
   RotateCcw,
   Sparkles,
+  Wrench,
+  Flag,
+  ArrowRight,
 } from "lucide-react";
+import {
+  useImpegniProduzione,
+  useSpuntaRicordata,
+  TIPO_IMPEGNO_LABELS,
+  type ImpegnoProduzione,
+  type TipoImpegnoProduzione,
+} from "@/lib/calendari-incrociati";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -92,6 +102,18 @@ const VISTE: { key: Vista; label: string }[] = [
 ];
 /** Quanti step si leggono in una casella del mese prima del «+N altri». */
 const NEL_GIORNO = 3;
+
+// L'ALTRO CALENDARIO (18/09/2026): le voci di produzione si vedono in
+// grigio, con l'icona del loro tipo, e non si toccano da qui.
+const ICONA_PRODUZIONE: Record<
+  TipoImpegnoProduzione,
+  React.ComponentType<{ className?: string }>
+> = {
+  step: Wrench,
+  task: Flag,
+  personale: CalendarDays,
+  compito: Check,
+};
 
 function lunediDi(d: Date): Date {
   const x = new Date(d);
@@ -193,6 +215,17 @@ function Pagina() {
   // precedente. Qui si tiene l'opportunità dell'ultimo step toccato.
   const [oppSingola, setOppSingola] = useState("");
   const [quanteTimeline, setQuanteTimeline] = useState(10);
+
+  // ── L'ALTRO CALENDARIO (18/09/2026, richiesta dell'utente) ────────────
+  // Chi vende e produce insieme deve fissare un appuntamento sapendo se in
+  // quell'ora ha già un impegno di produzione. Con la spunta si vedono
+  // anche quelli, in grigio: solo per guardare, e si aprono di là. La
+  // spunta resta ricordata sul browser.
+  const [ancheProduzione, setAncheProduzione] = useSpuntaRicordata(
+    "crm-vendite-anche-produzione",
+  );
+  const produzioneTutta = useImpegniProduzione();
+  const [prodAperto, setProdAperto] = useState<ImpegnoProduzione | null>(null);
 
   /**
    * Cliccando un appuntamento si apre il suo dettaglio e, di fianco, si
@@ -357,6 +390,27 @@ function Pagina() {
     return true;
   });
 
+  // gli impegni di produzione che passano gli stessi filtri: i miei o di
+  // tutti, e la ricerca libera (contatto e azienda qui non c'entrano: lo
+  // scopo è vedere l'ora occupata)
+  const produzione = ancheProduzione
+    ? produzioneTutta.filter((p) => {
+        if (
+          soloMiei &&
+          p.proprietari.length > 0 &&
+          !p.proprietari.includes(chiSei?.id ?? "")
+        )
+          return false;
+        if (q) {
+          const testo = [p.titolo, p.sottotitolo, TIPO_IMPEGNO_LABELS[p.tipo]]
+            .join(" ")
+            .toLowerCase();
+          if (!testo.includes(q)) return false;
+        }
+        return true;
+      })
+    : [];
+
   const giorni = Array.from({ length: 7 }, (_, i) => piuGiorni(lunedi, i));
   const oggi = ymd(new Date());
   const adesso = new Date().toISOString();
@@ -364,6 +418,10 @@ function Pagina() {
     step
       .filter((s) => ymd(new Date(s.data)) === ymd(d))
       .sort((a, b) => a.data.localeCompare(b.data));
+  const produzioneDelGiorno = (d: Date) =>
+    produzione
+      .filter((p) => ymd(p.data) === ymd(d))
+      .sort((a, b) => a.data.getTime() - b.data.getTime());
 
   // ── IL PERIODO CHE SI STA GUARDANDO (11/09/2026) ──────────────────────
   // La settimana quando si lavora nelle colonne; il MESE con la vista mese
@@ -388,6 +446,43 @@ function Pagina() {
         })
         .sort((a, b) => a.data.localeCompare(b.data))
     : giorni.flatMap(perGiorno);
+  const produzioneNelPeriodo = suMese
+    ? produzione.filter(
+        (p) =>
+          p.data.getFullYear() === ancora.getFullYear() &&
+          p.data.getMonth() === ancora.getMonth(),
+      )
+    : giorni.flatMap(produzioneDelGiorno);
+  // l'elenco mette in fila step e produzione per data
+  const righeElenco: ({ genere: "step"; s: Interazione } | { genere: "prod"; p: ImpegnoProduzione })[] = [
+    ...nelPeriodo.map((s) => ({ genere: "step" as const, s })),
+    ...produzioneNelPeriodo.map((p) => ({ genere: "prod" as const, p })),
+  ].sort((a, b) => {
+    const ta = a.genere === "step" ? new Date(a.s.data).getTime() : a.p.data.getTime();
+    const tb = b.genere === "step" ? new Date(b.s.data).getTime() : b.p.data.getTime();
+    return ta - tb;
+  });
+
+  /**
+   * APERTURA DALL'INDIRIZZO (18/09/2026): `/vendite?step=<id>` porta sul
+   * periodo di quello step e ne apre il dettaglio. Lo usa il calendario di
+   * produzione per rimandare qui («Apri in Vendite»). Una volta sola,
+   * appena gli step ci sono.
+   */
+  // Stato aggiustato DURANTE il disegno, come i filtri qui sopra: gli step
+  // arrivano dopo il primo passaggio, e quando quello cercato c'è si salta
+  // lì una volta sola.
+  const stepDaIndirizzo = params.get("step") ?? "";
+  const [apertoDaIndirizzo, setApertoDaIndirizzo] = useState("");
+  if (stepDaIndirizzo && stepDaIndirizzo !== apertoDaIndirizzo) {
+    const s = tutte.find((i) => i.id === stepDaIndirizzo);
+    if (s) {
+      setApertoDaIndirizzo(stepDaIndirizzo);
+      setAncora(new Date(new Date(s.data).setHours(0, 0, 0, 0)));
+      setApertoId(s.id);
+      setOppSingola(s.opportunitaId ?? "");
+    }
+  }
 
   /** Avanti e indietro col passo della vista: un mese, oppure sette giorni. */
   const naviga = (verso: 1 | -1) => {
@@ -432,7 +527,8 @@ function Pagina() {
           </h1>
           <p className="text-sm text-slate-500">
             Gli step coi contatti a freddo: fatti e in programma, mese per
-            mese. Niente produzione, niente appunti personali.
+            mese. Con «Anche la produzione» vedi pure gli impegni
+            dell&apos;altro calendario, solo per guardare.
           </p>
         </div>
         <button
@@ -507,6 +603,20 @@ function Pagina() {
               {soloMiei ? "Solo i miei" : "Di tutti"}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setAncheProduzione(!ancheProduzione)}
+            title="Mostra anche gli impegni del calendario di produzione (solo per guardare: si lavorano di là)"
+            className={cn(
+              "inline-flex items-center gap-1 rounded-lg border border-dashed px-3 py-2 text-xs font-medium",
+              ancheProduzione
+                ? "border-slate-700 bg-slate-700 text-white"
+                : "border-slate-300 text-slate-500 hover:bg-slate-50",
+            )}
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            Anche la produzione
+          </button>
           {(personaId || aziendaId || cerca) && (
             <button
               type="button"
@@ -741,6 +851,7 @@ function Pagina() {
             </span>
             <span className="ml-2 text-[11px] text-slate-400">
               {nelPeriodo.length} step
+              {ancheProduzione && ` · ${produzioneNelPeriodo.length} di produzione`}
             </span>
           </div>
           <div className="flex items-center gap-1">
@@ -875,6 +986,15 @@ function Pagina() {
                         );
                       })}
                     </ul>
+                    {/* la produzione del giorno, in grigio: si vede,
+                        non si trascina; cliccata, dice cos'è e rimanda di là */}
+                    {ancheProduzione && (
+                      <ProduzioneDelGiorno
+                        voci={produzioneDelGiorno(d)}
+                        tutte={tutti}
+                        onApri={setProdAperto}
+                      />
+                    )}
                     {delGiorno.length > NEL_GIORNO && (
                       <button
                         type="button"
@@ -961,17 +1081,60 @@ function Pagina() {
                       );
                     })}
                   </ul>
+                  {ancheProduzione && (
+                    <div className="px-1 pb-1">
+                      <ProduzioneDelGiorno
+                        voci={produzioneDelGiorno(d)}
+                        tutte
+                        onApri={setProdAperto}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
-        ) : nelPeriodo.length === 0 ? (
+        ) : righeElenco.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-slate-400">
             Nessuno step in questo mese.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {nelPeriodo.map((s) => {
+            {righeElenco.map((r) => {
+              if (r.genere === "prod") {
+                const p = r.p;
+                const Icona = ICONA_PRODUZIONE[p.tipo];
+                return (
+                  <li key={p.id} className="bg-slate-50/70">
+                    <button
+                      type="button"
+                      onClick={() => setProdAperto(p)}
+                      title="Impegno del calendario di produzione: si apre di là"
+                      className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight text-slate-500 hover:bg-slate-100"
+                    >
+                      <span className="w-24 shrink-0 text-[11px] tabular-nums">
+                        {fmtGiornoLungo(p.data.toISOString())}
+                      </span>
+                      <span className="w-10 shrink-0 text-[11px] tabular-nums">
+                        {p.tuttoIlGiorno ? "—" : fmtOra(p.data.toISOString())}
+                      </span>
+                      <Icona className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span className="min-w-0 flex-1 truncate text-xs">
+                        <span className={cn("font-medium", p.fatto && "line-through")}>
+                          {p.titolo}
+                        </span>
+                        {p.sottotitolo && (
+                          <span className="text-slate-400"> · {p.sottotitolo}</span>
+                        )}
+                      </span>
+                      <span className="shrink-0 rounded-full border border-dashed border-slate-300 px-1.5 py-0.5 text-[11px] font-medium text-slate-500">
+                        {TIPO_IMPEGNO_LABELS[p.tipo]}
+                      </span>
+                    </button>
+                  </li>
+                );
+              }
+              const s = r.s;
               const Icona = ICONA_INTERAZIONE[s.tipo];
               const ritardo = !s.fatto && s.data < adesso;
               return (
@@ -1047,7 +1210,119 @@ function Pagina() {
           onChiudi={() => setApertoId(null)}
         />
       )}
+
+      {prodAperto && (
+        <DettaglioProduzione p={prodAperto} onChiudi={() => setProdAperto(null)} />
+      )}
     </div>
+  );
+}
+
+// ── L'ALTRO CALENDARIO, dentro a un giorno (18/09/2026) ──────────────────
+// Le voci di produzione di quel giorno, grigie e senza trascinamento. Nel
+// mese se ne vedono poche (le prime tre) con il conto di quelle che
+// restano; nella settimana tutte.
+function ProduzioneDelGiorno({
+  voci,
+  tutte,
+  onApri,
+}: {
+  voci: ImpegnoProduzione[];
+  tutte: boolean;
+  onApri: (p: ImpegnoProduzione) => void;
+}) {
+  if (voci.length === 0) return null;
+  const mostrate = tutte ? voci : voci.slice(0, NEL_GIORNO);
+  return (
+    <ul className="mt-0.5 space-y-0.5">
+      {mostrate.map((p) => {
+        const Icona = ICONA_PRODUZIONE[p.tipo];
+        return (
+          <li key={p.id}>
+            <button
+              type="button"
+              onClick={() => onApri(p)}
+              title={`${TIPO_IMPEGNO_LABELS[p.tipo]} · ${p.tuttoIlGiorno ? "tutto il giorno" : fmtOra(p.data.toISOString())} · ${p.titolo} — dal calendario di produzione`}
+              className={cn(
+                "flex w-full items-center gap-1 rounded border border-dashed border-slate-300 bg-slate-50 px-1 py-0.5 text-left text-[10px] font-medium leading-4 text-slate-500 hover:bg-slate-100",
+                p.fatto && "line-through opacity-60",
+              )}
+            >
+              <Icona className="h-3 w-3 shrink-0 text-slate-400" />
+              {!p.tuttoIlGiorno && (
+                <span className="shrink-0 tabular-nums">
+                  {fmtOra(p.data.toISOString())}
+                </span>
+              )}
+              <span className="min-w-0 truncate">{p.titolo}</span>
+            </button>
+          </li>
+        );
+      })}
+      {!tutte && voci.length > NEL_GIORNO && (
+        <li className="px-1 text-[10px] text-slate-400">
+          +{voci.length - NEL_GIORNO} di produzione
+        </li>
+      )}
+    </ul>
+  );
+}
+
+// La finestrella di una voce di produzione: cos'è, quando, di chi. Niente
+// da toccare qui: il pulsante porta nel calendario di produzione, sulla
+// sua settimana, con la scheda già aperta.
+function DettaglioProduzione({
+  p,
+  onChiudi,
+}: {
+  p: ImpegnoProduzione;
+  onChiudi: () => void;
+}) {
+  const Icona = ICONA_PRODUZIONE[p.tipo];
+  return (
+    <Finestra titolo="Dal calendario di produzione" onChiudi={onChiudi}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+            <Icona className="h-3 w-3" /> {TIPO_IMPEGNO_LABELS[p.tipo]}
+          </span>
+          <span className="text-xs font-medium text-slate-500">
+            {p.data.toLocaleDateString("it-IT", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
+            {!p.tuttoIlGiorno && ` · ${fmtOra(p.data.toISOString())}`}
+            {p.durataMin ? ` · ${p.durataMin} min` : ""}
+          </span>
+          {p.fatto && (
+            <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+              fatto
+            </span>
+          )}
+        </div>
+        <div>
+          <h3 className={cn("text-base font-semibold text-slate-900", p.fatto && "text-slate-400 line-through")}>
+            {p.titolo}
+          </h3>
+          {p.sottotitolo && (
+            <p className="text-xs text-slate-500">{p.sottotitolo}</p>
+          )}
+        </div>
+        <p className="rounded-lg bg-slate-50 p-2 text-xs text-slate-500">
+          È un impegno dell&apos;altro calendario: da qui si vede soltanto,
+          per sapere che quell&apos;ora è occupata. Per cambiarlo si va di là.
+        </p>
+        <div className="flex justify-end">
+          <Link
+            href={p.href}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          >
+            Apri nel calendario di produzione <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </div>
+    </Finestra>
   );
 }
 

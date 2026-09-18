@@ -18,7 +18,12 @@ import {
   Trash2,
   ExternalLink,
   ArrowRight,
+  TrendingUp,
 } from "lucide-react";
+import {
+  useImpegniVendite,
+  useSpuntaRicordata,
+} from "@/lib/calendari-incrociati";
 import { cn } from "@/lib/utils";
 import {
   registraModifica,
@@ -111,7 +116,9 @@ import {
 // si scrive nella descrizione.
 // I contratti sono usciti dal calendario (era un rimasuglio del vecchio
 // giro): torneranno semmai con la loro pagina dedicata.
-type TipoCal = "step" | "personale" | "task" | "compito";
+// «vendita» è l'agenda dei venditori vista da qui (18/09/2026): solo per
+// guardare, spenta di default, e si accende con la sua spunta a parte.
+type TipoCal = "step" | "personale" | "task" | "compito" | "vendita";
 
 /** Quante cose si vedono nella banda alta prima del «+N». */
 const BANDA_MAX = 5;
@@ -127,7 +134,17 @@ const TIPO_META: Record<
   task: { label: "Scadenze progetti", icon: Flag, badge: "bg-blue-100 text-blue-700" },
   personale: { label: "Personale", icon: CalendarDays, badge: "bg-violet-100 text-violet-700" },
   compito: { label: "Compiti", icon: Check, badge: "bg-teal-100 text-teal-700" },
+  // L'ALTRO CALENDARIO (18/09/2026): gli step dei venditori, in sola
+  // lettura. Non sta fra i quattro filtri: ha una spunta sua, spenta di
+  // default, che resta ricordata sul browser.
+  vendita: {
+    label: "Vendite",
+    icon: TrendingUp,
+    badge: "bg-sky-100 text-sky-800 border border-dashed border-sky-400",
+  },
 };
+/** I quattro tipi di casa: quelli con la spunta in alto. */
+const TIPI_PRODUZIONE: TipoCal[] = ["step", "task", "personale", "compito"];
 
 // Colori degli step, uguali in tutto il CRM: quello che sta in calendario è
 // per forza già programmato (arancione) o fatto (verde); il rosso "da
@@ -166,6 +183,8 @@ type EventoCal = {
   fatto?: boolean;
   nonLetta?: boolean;
   href?: string;
+  /** come si chiama il pulsante del link (di fabbrica «Profilo») */
+  hrefLabel?: string;
   completa?: () => void;
   // Dettagli e azioni per l'interazione diretta dal calendario
   dettaglio?: string; // istruzioni / note estese
@@ -269,6 +288,11 @@ export default function CalendarioPage() {
   const note = useNote();
   const eventi = useEventi();
   const compiti = useCompiti();
+  // gli step dei venditori, letti di traverso (vedi calendari-incrociati)
+  const vendite = useImpegniVendite();
+  const [ancheVendite, setAncheVendite] = useSpuntaRicordata(
+    "crm-calendario-anche-vendite",
+  );
 
   /**
    * LE SERIE SENZA FINE SI ALLUNGANO DA SOLE.
@@ -815,11 +839,34 @@ export default function CalendarioPage() {
       });
     });
 
+    // L'AGENDA DEI VENDITORI (18/09/2026): si vede, non si tocca. Niente
+    // trascinamento, niente «fatto», niente cestino: per lavorarci si va
+    // in Vendite col pulsante della scheda. Il colore non c'è apposta —
+    // la pastiglia azzurra tratteggiata dice «questo è dell'altro
+    // calendario».
+    vendite.forEach((v) => {
+      out.push({
+        id: v.id,
+        riferimentoId: v.step.id,
+        tipo: "vendita",
+        data: v.data,
+        durataMin: v.durataMin,
+        titolo: v.titolo,
+        sottotitolo: v.sottotitolo,
+        proprietari: v.proprietari,
+        personeNomi: v.creatoDaNome ? [v.creatoDaNome] : undefined,
+        fatto: v.fatto,
+        creatoDaNome: v.creatoDaNome,
+        href: v.href,
+        hrefLabel: "Apri in Vendite",
+      });
+    });
+
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- helper di permesso: dipendono da role/chiSei/capabilities/gruppi/team
   }, [
     contatti, eventi, lavori, note, compiti, role, chiSei, capabilities,
-    gruppiLavoro, team,
+    gruppiLavoro, team, vendite,
     // la consegna del preventivo e il suo numero entrano nel calendario
     preventivi, numeriPreventivi, spostaConsegne,
   ]);
@@ -840,7 +887,10 @@ export default function CalendarioPage() {
             : selIds;
 
     return tutti.filter((e) => {
-      if (!tipiAttivi.includes(e.tipo)) return false;
+      // le vendite hanno la loro spunta; il resto passa dai quattro filtri
+      if (e.tipo === "vendita") {
+        if (!ancheVendite) return false;
+      } else if (!tipiAttivi.includes(e.tipo)) return false;
       if (q) {
         // La ricerca guarda TUTTO quello che c'è sull'elemento: titolo,
         // sottotitolo, cliente, note/istruzioni, persone coinvolte, chi
@@ -871,7 +921,31 @@ export default function CalendarioPage() {
       }
       return true;
     });
-  }, [tutti, tipiAttivi, filtroCliente, selMode, selIds, chiSei, team]);
+  }, [tutti, tipiAttivi, ancheVendite, filtroCliente, selMode, selIds, chiSei, team]);
+
+  /**
+   * APERTURA DALL'INDIRIZZO (18/09/2026): `/calendario?apri=<id>` porta
+   * sulla settimana di quella voce e ne apre la scheda. Lo usa il
+   * calendario Vendite per rimandare qui («Apri nel calendario di
+   * produzione»). Si legge una volta sola, appena le voci ci sono.
+   */
+  // Stato aggiustato DURANTE il disegno (come i filtri di Vendite): le voci
+  // arrivano dopo il primo passaggio, e quando la voce cercata c'è si
+  // salta lì una volta sola. L'indirizzo si legge solo nel browser.
+  const [apertoDaIndirizzo, setApertoDaIndirizzo] = useState("");
+  const daAprire =
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.search).get("apri") ?? "");
+  if (daAprire && daAprire !== apertoDaIndirizzo) {
+    const e = tutti.find((x) => x.id === daAprire);
+    if (e) {
+      setApertoDaIndirizzo(daAprire);
+      setAncora(inizioGiorno(e.data));
+      setVista("settimana");
+      setSchedaId(e.id);
+    }
+  }
 
   const delGiorno = (d: Date) =>
     filtrati
@@ -1083,7 +1157,7 @@ export default function CalendarioPage() {
       {/* Filtri + ricerca: anche questi su una riga sola */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1.5">
-          {(Object.keys(TIPO_META) as TipoCal[]).map((t) => {
+          {TIPI_PRODUZIONE.map((t) => {
             const M = TIPO_META[t];
             const on = tipiAttivi.includes(t);
             return (
@@ -1103,6 +1177,23 @@ export default function CalendarioPage() {
               </button>
             );
           })}
+          {/* L'ALTRO CALENDARIO (18/09/2026): la spunta a parte, tratteggiata
+              come le sue voci, che fa vedere gli appuntamenti dei venditori
+              in mezzo ai propri — solo per guardare. Resta ricordata. */}
+          <button
+            type="button"
+            onClick={() => setAncheVendite(!ancheVendite)}
+            title="Mostra anche gli appuntamenti del calendario Vendite (solo per guardare: si lavorano da Vendite)"
+            className={cn(
+              "ml-1 inline-flex items-center gap-1 rounded-full border border-dashed px-2 py-0.5 text-xs font-medium",
+              ancheVendite
+                ? "border-sky-700 bg-sky-700 text-white"
+                : "border-slate-300 bg-white text-slate-400",
+            )}
+          >
+            <TrendingUp className="h-3 w-3" />
+            Anche le vendite
+          </button>
         </div>
         {/* Il filtro "priorità" è stato tolto: nessuno degli elementi che
             finiscono in calendario ne ha una (la mettevi solo col vecchio
@@ -1169,7 +1260,12 @@ export default function CalendarioPage() {
 
       {/* Scheda evento (popup stile Outlook) — dati sempre freschi dallo store */}
       {(() => {
-        const ev = schedaId ? filtrati.find((x) => x.id === schedaId) : null;
+        // fra i visibili; se no fra tutti (aperta dall'indirizzo con un
+        // filtro che la nasconderebbe)
+        const ev = schedaId
+          ? (filtrati.find((x) => x.id === schedaId) ??
+            tutti.find((x) => x.id === schedaId))
+          : null;
         return ev ? (
           <SchedaEvento e={ev} onClose={() => setSchedaId(null)} />
         ) : null;
@@ -2010,7 +2106,13 @@ function GrigliaOraria({
                           onPointerMove={(ev) => muovi(ev, e)}
                           onPointerUp={() => concludi(e)}
                           onPointerCancel={() => setTrascina(null)}
-                          onClick={(ev) => ev.stopPropagation()}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            // senza trascinamento il pointer non parte (è
+                            // il caso degli step di Vendite, in sola
+                            // lettura): il clic normale apre la scheda
+                            if (!e.sposta) onApri(e);
+                          }}
                           // tasto destro stile Outlook: duplica lo step su
                           // un altro giorno/orario (doppio lavoro)
                           onContextMenu={(ev) => {
@@ -2306,7 +2408,7 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
                 href={e.href}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
               >
-                <ArrowRight className="h-3 w-3" /> Profilo
+                <ArrowRight className="h-3 w-3" /> {e.hrefLabel ?? "Profilo"}
               </Link>
             )}
             {(e.lavoro || e.evento) && e.modificabile && (
