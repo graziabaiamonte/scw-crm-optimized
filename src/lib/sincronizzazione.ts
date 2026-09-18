@@ -1899,6 +1899,22 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * sullo stesso id vince il database, sempre.
      */
     const governo = !!(t.soloAdmin || t.soloRuoli);
+    /**
+     * ⚠️ SI RECUPERANO SOLO I FIGLI, NON LE COLONNE-ELENCO (18/09/2026).
+     *
+     * La regola qui sotto riprendeva dal locale QUALSIASI elenco pieno che
+     * sul database fosse vuoto. Ma «Assegnato a», le specializzazioni, le
+     * aree sono COLONNE della riga, non figli: se sul database sono vuote
+     * è perché qualcuno le ha svuotate apposta. Successo con Kristal e il
+     * progetto di Mg Car Truck: tolta dagli assegnatari sul database (il
+     * blocco 37), il suo browser la rimetteva dalla copia locale e la
+     * rispingeva su, e lei continuava a vedere un progetto non suo.
+     *
+     * I figli veri (sezioni, righe, partecipanti…) non hanno una colonna:
+     * li rimonta `monta` dalle tabelle figlie. Sono gli unici che vale la
+     * pena salvare quando una spinta è rimasta a metà.
+     */
+    const colonneDellaRiga = new Set(t.colonne.map(([locale]) => locale));
     const fondi = (loc: Record_ | undefined, db: Record_): Record_ => {
       if (!loc) return db;
       if (governo) return db;
@@ -1907,6 +1923,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
       const out: Record_ = { ...db };
       let recuperato = false;
       for (const [chiave, valore] of Object.entries(loc)) {
+        if (colonneDellaRiga.has(chiave)) continue; // colonna: comanda il DB
         const suDb = (db as Record<string, unknown>)[chiave];
         if (
           Array.isArray(valore) &&
