@@ -469,11 +469,12 @@ export async function generaPreventivoPdf(
   // dei numeri sono strette quanto basta per «1.800,00 €»; il codice non
   // ha più una colonna sua e sta sotto al nome. Servizio prende il resto:
   // circa due terzi del foglio.
+  // Niente colonna IVA sulle righe (19/09/2026, richiesta dell'utente):
+  // l'IVA si legge nel riepilogo in fondo, e il testo respira.
   const C = [
     { chiave: "quantita", nome: "Q.tà", l: 22, destra: true },
     { chiave: "prezzo", nome: "Prezzo netto", l: 54, destra: true },
     { chiave: "sconto", nome: "Sconto", l: 32, destra: true },
-    { chiave: "iva", nome: "IVA", l: 26, destra: true },
     { chiave: "subtot", nome: "Subtotale", l: 60, destra: true },
   ] as const;
   const fisse = C.reduce((t, c) => t + c.l, 0);
@@ -494,8 +495,7 @@ export async function generaPreventivoPdf(
           { valore: r.quantita, l: C[0].l, destra: true },
           { valore: r.prezzo, l: C[1].l, destra: true },
           { valore: r.sconto, l: C[2].l, destra: true, colore: VERDE },
-          { valore: r.iva, l: C[3].l, destra: true },
-          { valore: r.subtot, l: C[4].l, destra: true, f: f.grassetto },
+          { valore: r.subtot, l: C[3].l, destra: true, f: f.grassetto },
         ],
         i % 2 === 1,
         r.codice,
@@ -564,7 +564,7 @@ export async function generaPreventivoPdf(
   });
   f.y -= fasciaH + 14;
   f.testo(
-    "Prezzi in Euro, IVA come indicata. I canoni sono da intendersi per il periodo indicato.",
+    "Prezzi in Euro, IVA esclusa: l'IVA è indicata nel riepilogo. I canoni sono da intendersi per il periodo indicato.",
     MARGINE,
     f.y,
     { corpo: 7.5, colore: GRIGIO },
