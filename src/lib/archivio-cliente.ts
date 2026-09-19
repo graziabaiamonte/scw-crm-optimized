@@ -30,7 +30,10 @@ export async function archiviaClienteAccettato(
         righe: righe.map((r) => ({
           nome: r.nome,
           descrizione: r.descrizione || undefined,
-          codice: r.codice,
+          // il codice di riferimento, se c'è, sta accanto a quello del prodotto
+          codice: r.codiceRiferimento
+            ? `${r.codice} · ${r.codiceRiferimento}`
+            : r.codice,
           quantita: String(r.quantita),
         })),
       };

@@ -39,6 +39,10 @@ export type RigaPreventivo = {
   prezzoNetto: number | null;
   quantita: number;
   descrizione?: string; // testo che il cliente legge sotto la voce
+  /** CODICE DI RIFERIMENTO (19/09/2026, richiesta dell'utente): un codice
+   *  libero scritto a mano accanto a quello del prodotto — il riferimento
+   *  del cliente, del fornitore, di un ordine. Solo testo, niente logica. */
+  codiceRiferimento?: string;
   iva?: number; // % IVA della riga (senza indicazione vale il 22%)
   // Sconto DI RIGA (dall'anagrafica Sconti del Super Admin, oppure scritto a
   // mano). Si salva anche la percentuale, non solo l'id: così un preventivo

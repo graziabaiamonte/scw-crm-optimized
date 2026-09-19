@@ -178,7 +178,10 @@ export function PreventivoBuilder() {
           righe: righe.map((r) => ({
             nome: r.nome,
             descrizione: r.descrizione || undefined,
-            codice: r.codice,
+            // il codice di riferimento, se c'è, sta accanto a quello del prodotto
+            codice: r.codiceRiferimento
+              ? `${r.codice} · ${r.codiceRiferimento}`
+              : r.codice,
             quantita: String(r.quantita),
             prezzo: r.prezzoNetto != null ? euro(r.prezzoNetto) : "-",
             sconto: r.scontoPct ? `-${r.scontoPct}%` : "-",
@@ -882,6 +885,24 @@ function RigaVoce({
           <span className="block truncate rounded-lg bg-slate-100 px-2 py-2 font-mono text-xs text-slate-500">
             {r.codice}
           </span>
+        </label>
+        {/* CODICE DI RIFERIMENTO (19/09/2026, richiesta dell'utente): un
+            codice libero accanto a quello del prodotto, si scrive a mano e
+            finisce nel PDF sotto al codice. */}
+        <label className="sm:col-span-2">
+          <span className="mb-1 block text-[11px] font-medium text-slate-400">
+            Codice di riferimento
+          </span>
+          <input
+            value={r.codiceRiferimento ?? ""}
+            onChange={(e) =>
+              aggiornaRiga(r.id ?? r.codice, {
+                codiceRiferimento: e.target.value || undefined,
+              })
+            }
+            placeholder="es. rif. cliente"
+            className="input font-mono text-xs"
+          />
         </label>
         <label className="sm:col-span-4">
           <span className="mb-1 block text-[11px] font-medium text-slate-400">

@@ -688,6 +688,7 @@ const TABELLE: Tabella[] = [
           ["prezzoNetto", "prezzo_netto"],
           ["quantita", "quantita", 1],
           ["descrizione", "descrizione"],
+          ["codiceRiferimento", "codice_riferimento"], // blocco 41
           ["iva", "iva"],
           ["scadenza", "scadenza"],
           ["scontoId", "sconto_id"],
@@ -1053,6 +1054,7 @@ const TABELLE: Tabella[] = [
         colonne: [
           ["contrattoId", "contratto_id"],
           ["codice", "codice"],
+          ["codiceRiferimento", "codice_riferimento"], // blocco 41
           ["ordine", "ordine", 0],
           ["nome", "nome"],
           ["ricorrenza", "ricorrenza", "una_tantum"],
