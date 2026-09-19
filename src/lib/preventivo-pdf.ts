@@ -79,6 +79,14 @@ const PIEDE_LINEA = 48;
 const FONDO = PIEDE_LINEA + 18;
 /** quanto rientrano le descrizioni rispetto al nome della voce */
 const RIENTRO = 12;
+/** quanto si mangia il titolo di una sezione, e quanto la riga dei nomi
+ *  delle colonne: servono a prenotare lo spazio prima di cominciare */
+const H_TITOLO = 36;
+const H_INTESTAZIONE = 20;
+/** una voce senza descrizione: il minimo che deve stare sotto al titolo */
+const H_RIGA_MINIMA = 42;
+/** quanto contenuto ci sta in una pagina intera, piè di pagina escluso */
+const H_PAGINA = A4[1] - MARGINE - FONDO;
 /** la spaziatura fra le lettere delle etichette in maiuscoletto */
 const TRACCIA = 0.9;
 
@@ -358,10 +366,12 @@ class Foglio {
    * Il titolo di una sezione: numero «01» piccolo in rosso, titolo grande
    * e leggero, un filetto sotto.
    */
-  titoloSezione(t: string, numero: number) {
-    // si tiene insieme all'intestazione delle colonne e alla prima riga:
-    // un titolo orfano in fondo alla pagina non si vede mai
-    this.serve(110);
+  titoloSezione(t: string, numero: number, quantoSotto = H_RIGA_MINIMA) {
+    // si tiene insieme all'intestazione delle colonne e a quello che il
+    // chiamante dice di tenere attaccato (la sezione intera se ci sta,
+    // almeno la prima voce se no): un titolo orfano in fondo alla pagina
+    // non si vede mai
+    this.serve(H_TITOLO + H_INTESTAZIONE + quantoSotto);
     const n = String(numero).padStart(2, "0");
     this.etichetta(n, MARGINE, this.y - 15, {
       corpo: 7.5,
@@ -415,6 +425,33 @@ class Foglio {
   }
 
   /**
+   * Quanto è alta una voce, senza disegnarla: serve a decidere i salti
+   * pagina PRIMA di scrivere il titolo di una sezione (19/09/2026, difetto
+   * segnalato dall'utente: «Canone annuale» col suo bel titolo in fondo a
+   * una pagina e le voci su quella dopo). La formula è una sola, qui:
+   * `rigaTabella` la usa per sé e le sezioni per prenotare lo spazio.
+   */
+  altezzaRiga(
+    nome: string,
+    descrizione: string | undefined,
+    lNome: number,
+    codice?: string,
+    riferimento?: string,
+  ): number {
+    const righeNome = spezza(nome, this.grassetto, 9.2, lNome);
+    const righeDesc = descrizione
+      ? descrizione
+          .split(/\n/)
+          .flatMap((x) => spezza(x, this.corsivo, 8, lNome - RIENTRO))
+      : [];
+    const hNome = righeNome.length * 12;
+    const hCodice = codice ? 10 : 0;
+    const hRif = riferimento ? 12 : 0;
+    const hDesc = righeDesc.length > 0 ? 3 + righeDesc.length * 10.5 : 0;
+    return 10 + hNome + hCodice + hRif + hDesc + 10;
+  }
+
+  /**
    * Una riga di tabella: nome in grassetto (a capo se serve), sotto il
    * codice piccolo, il riferimento in evidenza e la descrizione in corsivo
    * grigio rientrata; a destra le celle, con il subtotale come voce più
@@ -439,12 +476,13 @@ class Foglio {
           .flatMap((x) => spezza(x, this.corsivo, 8, lNome - RIENTRO))
       : [];
     const sopra = 10;
-    const sotto = 10;
-    const hNome = righeNome.length * 12;
-    const hCodice = codice ? 10 : 0;
-    const hRif = riferimento ? 12 : 0;
-    const hDesc = righeDesc.length > 0 ? 3 + righeDesc.length * 10.5 : 0;
-    const altezza = sopra + hNome + hCodice + hRif + hDesc + sotto;
+    const altezza = this.altezzaRiga(
+      nome,
+      descrizione,
+      lNome,
+      codice,
+      riferimento,
+    );
     this.serve(altezza);
     // la prima riga di testo: il suo baseline è quello delle celle
     const base = this.y - sopra - 9;
@@ -557,6 +595,29 @@ async function nuovoFoglio(): Promise<Foglio> {
   return new Foglio(doc, font, grassetto, corsivo);
 }
 
+/**
+ * QUANTO TENERE ATTACCATO AL TITOLO DI UNA SEZIONE (19/09/2026, richiesta
+ * dell'utente: «fammi sempre i canoni in pagine diverse, a meno che non ci
+ * stiano su una sola pagina»).
+ *
+ * Se la sezione intera — titolo, nomi delle colonne e tutte le sue voci —
+ * sta in una pagina, non la si spezza: o ci sta qui, o comincia dalla
+ * pagina dopo tutta insieme. Se è più lunga di una pagina si spezzerà per
+ * forza, ma almeno la prima voce resta sotto al suo titolo.
+ */
+function quantoTenereUnito(
+  f: Foglio,
+  righe: { nome: string; descrizione?: string; codice: string; riferimento?: string }[],
+  lNome: number,
+): number {
+  const altezze = righe.map((r) =>
+    f.altezzaRiga(r.nome, r.descrizione, lNome, r.codice, r.riferimento),
+  );
+  const intera = altezze.reduce((t, h) => t + h, 0);
+  if (H_TITOLO + H_INTESTAZIONE + intera <= H_PAGINA) return intera;
+  return altezze[0] ?? H_RIGA_MINIMA;
+}
+
 /** I dati dell'offerta nel riquadro in alto a destra. */
 function metaOfferta(d: {
   numero?: string;
@@ -619,7 +680,7 @@ export async function generaPreventivoVociPdf(
   const lQta = 40;
   const lNome = LARGHEZZA - lQta - 8;
   d.sezioni.forEach((sez, n) => {
-    f.titoloSezione(sez.titolo, n + 1);
+    f.titoloSezione(sez.titolo, n + 1, quantoTenereUnito(f, sez.righe, lNome));
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       { nome: "Q.tà", l: lQta, destra: true },
@@ -676,7 +737,7 @@ export async function generaPreventivoPdf(
   const lNome = LARGHEZZA - fisse - C.length * 8;
 
   d.sezioni.forEach((sez, n) => {
-    f.titoloSezione(sez.titolo, n + 1);
+    f.titoloSezione(sez.titolo, n + 1, quantoTenereUnito(f, sez.righe, lNome));
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       ...C.map((c) => ({ nome: c.nome, l: c.l, destra: c.destra })),
