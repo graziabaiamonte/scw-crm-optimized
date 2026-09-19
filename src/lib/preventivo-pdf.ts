@@ -1,12 +1,21 @@
-// IL PREVENTIVO IN PDF, DISEGNATO SUL SERVER (pdf-lib) — serve al «PDF
-// unico»: la pagina /stampa-preventivo resta per la stampa dal browser,
-// ma per unire preventivo e contratto in un file solo il PDF va costruito
-// qui. Il disegno ricalca quello della stampa: intestazione, tabelle per
-// modalità di pagamento, riepilogo, totale.
+// PDF DEL PREVENTIVO — impaginazione con pdf-lib, uguale nel browser e
+// sul server. I NUMERI arrivano già formattati da chi chiama (lo store
+// del preventivo fa i conti, il PDF non ricalcola niente): qui si disegna
+// soltanto — zero rischi di conti diversi.
 //
-// I NUMERI ARRIVANO GIÀ FORMATTATI dal browser (stesse funzioni della
-// pagina): qui si disegna soltanto — zero rischi di conti diversi.
+// LA VESTE (rifatta il 19/09/2026, richiesta dell'utente: «sembrano
+// semplici tabelle Excel»). Carta intestata vera: logo in alto a
+// sinistra con i dati aziendali sotto, a destra il riquadro dell'offerta
+// (numero, cliente, data, validità); filo rosso del logo come accento;
+// tabelle con la fascia scura in testa e le righe alternate, senza
+// griglia; il riepilogo in un riquadro a destra e il totale in una
+// fascia rossa; piè di pagina con i dati aziendali e «pagina N di M».
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "pdf-lib";
+import {
+  LOGO_SCALAWEB_PNG_BASE64,
+  LOGO_SCALAWEB_PROPORZIONE,
+} from "@/lib/logo-scalaweb";
+import { DATI_AZIENDA, rigaCartaIntestata } from "@/lib/dati-azienda";
 
 export type RigaPdf = {
   nome: string;
@@ -44,13 +53,19 @@ export type PreventivoPdfDati = {
 // ── colori della stampa ─────────────────────────────────────────────────
 const SCURO = rgb(0.06, 0.09, 0.16);
 const GRIGIO = rgb(0.39, 0.45, 0.55);
+const GRIGIO_CHIARO = rgb(0.58, 0.64, 0.72);
 const LINEA = rgb(0.886, 0.91, 0.94);
-const SFONDO = rgb(0.945, 0.957, 0.973);
+const SFONDO = rgb(0.955, 0.963, 0.975);
+const BIANCO = rgb(1, 1, 1);
 const VERDE = rgb(0.02, 0.59, 0.41);
+/** il rosso del logo */
+const ROSSO = rgb(0.89, 0.02, 0.07);
 
 const A4: [number, number] = [595.28, 841.89];
 const MARGINE = 48;
 const LARGHEZZA = A4[0] - MARGINE * 2;
+/** quanto spazio resta libero in fondo per il piè di pagina */
+const PIEDE = 40;
 
 /** I caratteri che i font base del PDF non conoscono si addomesticano. */
 function san(testo: string): string {
@@ -59,7 +74,8 @@ function san(testo: string): string {
     .replace(/[“”„]/g, '"')
     .replace(/[–—−]/g, "-")
     .replace(/…/g, "...")
-    .replace(/ /g, " ")
+    .replace(/ /g, " ")
+    .replace(/·/g, "·")
     // resta solo ciò che la codifica WinAnsi sa scrivere (latin-1 + €)
     .replace(/[^\x20-\x7E¡-ÿ€]/g, "");
 }
@@ -99,6 +115,287 @@ function spezza(
   return righe.length > 0 ? righe : [""];
 }
 
+// ── IL FOGLIO: quello che i due PDF hanno in comune ─────────────────────
+// Pagina, cursore verticale, scrittura di testo, cambio pagina con il
+// piè di pagina, intestazione da carta intestata. Le due varianti del
+// preventivo differiscono solo nelle colonne e nel riepilogo.
+type Colore = ReturnType<typeof rgb>;
+type OpzTesto = {
+  corpo?: number;
+  f?: PDFFont;
+  colore?: Colore;
+  /** allineato a destra: la x è il bordo destro */
+  aDestraDi?: number;
+};
+
+class Foglio {
+  pagina: PDFPage;
+  y: number;
+  constructor(
+    readonly doc: PDFDocument,
+    readonly font: PDFFont,
+    readonly grassetto: PDFFont,
+    readonly corsivo: PDFFont,
+  ) {
+    this.pagina = doc.addPage(A4);
+    this.y = A4[1] - MARGINE;
+  }
+
+  testo(t: string, x: number, yy: number, opz: OpzTesto = {}) {
+    const f = opz.f ?? this.font;
+    const corpo = opz.corpo ?? 9;
+    const s = san(t);
+    const x2 =
+      opz.aDestraDi != null ? opz.aDestraDi - f.widthOfTextAtSize(s, corpo) : x;
+    this.pagina.drawText(s, {
+      x: x2,
+      y: yy,
+      size: corpo,
+      font: f,
+      color: opz.colore ?? SCURO,
+    });
+  }
+
+  larghezza(t: string, corpo: number, f: PDFFont = this.font) {
+    return f.widthOfTextAtSize(san(t), corpo);
+  }
+
+  rettangolo(x: number, y: number, w: number, h: number, colore: Colore) {
+    this.pagina.drawRectangle({ x, y, width: w, height: h, color: colore });
+  }
+
+  linea(x1: number, y1: number, x2: number, y2: number, colore: Colore, spessore = 0.5) {
+    this.pagina.drawLine({
+      start: { x: x1, y: y1 },
+      end: { x: x2, y: y2 },
+      thickness: spessore,
+      color: colore,
+    });
+  }
+
+  /** Se non ci sta, si va a pagina nuova (il piè di pagina lo mette `chiudi`). */
+  serve(altezza: number) {
+    if (this.y - altezza < MARGINE + PIEDE) {
+      this.pagina = this.doc.addPage(A4);
+      this.y = A4[1] - MARGINE;
+    }
+  }
+
+  /**
+   * L'INTESTAZIONE da carta intestata: logo e dati aziendali a sinistra,
+   * a destra il riquadro dell'offerta. Torna lasciando `y` sotto al blocco
+   * più alto dei due, con il filo rosso già tirato.
+   */
+  async intestazione(
+    titolo: string,
+    meta: [string, string][],
+  ) {
+    const logo = await this.doc.embedPng(LOGO_SCALAWEB_PNG_BASE64);
+    const logoH = 30;
+    const logoW = logoH * LOGO_SCALAWEB_PROPORZIONE;
+    const top = this.y;
+    this.pagina.drawImage(logo, {
+      x: MARGINE,
+      y: top - logoH,
+      width: logoW,
+      height: logoH,
+    });
+    // i dati aziendali sotto al logo, uno per riga
+    let ySx = top - logoH - 14;
+    const righeAzienda = [
+      DATI_AZIENDA.partitaIva ? `P.IVA ${DATI_AZIENDA.partitaIva}` : "",
+      DATI_AZIENDA.sede,
+      [
+        DATI_AZIENDA.telefono ? `Tel. ${DATI_AZIENDA.telefono}` : "",
+        DATI_AZIENDA.email,
+      ]
+        .filter(Boolean)
+        .join("  ·  "),
+      DATI_AZIENDA.sito,
+    ].filter(Boolean);
+    for (const r of righeAzienda) {
+      this.testo(r, MARGINE, ySx, { corpo: 8, colore: GRIGIO });
+      ySx -= 11;
+    }
+
+    // il riquadro dell'offerta, a destra: titolo rosso e i dati in colonna
+    const boxW = 220;
+    const boxX = A4[0] - MARGINE - boxW;
+    const righeBox = meta.length;
+    const boxH = 30 + righeBox * 14 + 6;
+    this.rettangolo(boxX, top - boxH, boxW, boxH, SFONDO);
+    this.rettangolo(boxX, top - boxH, 3, boxH, ROSSO);
+    this.testo(titolo.toUpperCase(), boxX + 12, top - 18, {
+      corpo: 11,
+      f: this.grassetto,
+      colore: ROSSO,
+    });
+    let yDx = top - 36;
+    for (const [etichetta, valore] of meta) {
+      this.testo(etichetta, boxX + 12, yDx, { corpo: 8, colore: GRIGIO });
+      this.testo(valore, 0, yDx, {
+        corpo: 8.5,
+        f: this.grassetto,
+        aDestraDi: boxX + boxW - 10,
+      });
+      yDx -= 14;
+    }
+
+    this.y = Math.min(ySx + 11, top - boxH) - 14;
+    // il filo rosso che separa la carta intestata dal contenuto
+    this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, ROSSO, 1.2);
+    this.y -= 22;
+  }
+
+  /** Il titolo di una sezione: barretta rossa e testo in grassetto. */
+  titoloSezione(t: string) {
+    this.serve(52);
+    this.rettangolo(MARGINE, this.y - 11, 3, 12, ROSSO);
+    this.testo(t.toUpperCase(), MARGINE + 9, this.y - 9, {
+      corpo: 9.5,
+      f: this.grassetto,
+    });
+    this.y -= 18;
+  }
+
+  /** La fascia scura con i nomi delle colonne. */
+  intestazioneTabella(colonne: { nome: string; l: number; destra: boolean }[]) {
+    this.serve(22);
+    this.rettangolo(MARGINE, this.y - 16, LARGHEZZA, 18, SCURO);
+    let x = MARGINE + 6;
+    for (const c of colonne) {
+      this.testo(c.nome, x, this.y - 10.5, {
+        corpo: 7.5,
+        f: this.grassetto,
+        colore: BIANCO,
+        ...(c.destra ? { aDestraDi: x + c.l } : {}),
+      });
+      x += c.l + 6;
+    }
+    this.y -= 18;
+  }
+
+  /**
+   * Una riga di tabella: nome (a capo se serve) e descrizione in corsivo
+   * grigio, poi le celle a destra. Le righe pari hanno il fondo chiaro.
+   */
+  rigaTabella(
+    nome: string,
+    descrizione: string | undefined,
+    lNome: number,
+    celle: { valore: string; l: number; destra: boolean; colore?: Colore; f?: PDFFont }[],
+    pari: boolean,
+  ) {
+    const righeNome = spezza(nome, this.font, 8.5, lNome);
+    const righeDesc = descrizione
+      ? descrizione.split(/\n/).flatMap((x) => spezza(x, this.corsivo, 7.5, lNome))
+      : [];
+    const altezza = 6 + righeNome.length * 10.5 + righeDesc.length * 9 + 6;
+    this.serve(altezza);
+    if (pari) this.rettangolo(MARGINE, this.y - altezza, LARGHEZZA, altezza, SFONDO);
+    let yr = this.y - 6 - 8;
+    for (const rn of righeNome) {
+      this.testo(rn, MARGINE + 6, yr, { corpo: 8.5, f: this.grassetto });
+      yr -= 10.5;
+    }
+    for (const rd of righeDesc) {
+      this.testo(rd, MARGINE + 6, yr + 1, { corpo: 7.5, f: this.corsivo, colore: GRIGIO });
+      yr -= 9;
+    }
+    let x = MARGINE + 6 + lNome + 6;
+    for (const c of celle) {
+      this.testo(c.valore, x, this.y - 6 - 8, {
+        corpo: 8.5,
+        f: c.f,
+        colore: c.colore,
+        ...(c.destra ? { aDestraDi: x + c.l } : {}),
+      });
+      x += c.l + 6;
+    }
+    this.y -= altezza;
+    this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, LINEA, 0.4);
+  }
+
+  /** Chiude il documento: piè di pagina su ogni foglio e numeri di pagina. */
+  async chiudi(nota: string): Promise<Uint8Array> {
+    const pagine = this.doc.getPages();
+    const totale = pagine.length;
+    const riga = rigaCartaIntestata();
+    pagine.forEach((p, i) => {
+      const yLinea = MARGINE + PIEDE - 14;
+      p.drawLine({
+        start: { x: MARGINE, y: yLinea },
+        end: { x: A4[0] - MARGINE, y: yLinea },
+        thickness: 0.5,
+        color: LINEA,
+      });
+      const corpo = 6.8;
+      const s = san(riga);
+      // la riga aziendale sta a sinistra; se è lunga si accorcia da destra
+      const maxL = LARGHEZZA - 70;
+      let testoRiga = s;
+      while (this.font.widthOfTextAtSize(testoRiga, corpo) > maxL && testoRiga.length > 3)
+        testoRiga = testoRiga.slice(0, -4) + "...";
+      p.drawText(testoRiga, {
+        x: MARGINE,
+        y: yLinea - 11,
+        size: corpo,
+        font: this.font,
+        color: GRIGIO_CHIARO,
+      });
+      const num = `Pagina ${i + 1} di ${totale}`;
+      p.drawText(num, {
+        x: A4[0] - MARGINE - this.font.widthOfTextAtSize(num, corpo),
+        y: yLinea - 11,
+        size: corpo,
+        font: this.font,
+        color: GRIGIO_CHIARO,
+      });
+      if (nota) {
+        const sn = san(nota);
+        p.drawText(sn, {
+          x: MARGINE,
+          y: yLinea - 21,
+          size: 6.5,
+          font: this.corsivo,
+          color: GRIGIO_CHIARO,
+        });
+      }
+    });
+    return await this.doc.save();
+  }
+}
+
+async function nuovoFoglio(): Promise<Foglio> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const grassetto = await doc.embedFont(StandardFonts.HelveticaBold);
+  const corsivo = await doc.embedFont(StandardFonts.HelveticaOblique);
+  return new Foglio(doc, font, grassetto, corsivo);
+}
+
+/** I dati dell'offerta nel riquadro in alto a destra. */
+function metaOfferta(d: {
+  numero?: string;
+  numeroVecchio?: string;
+  cliente?: string;
+  dataTxt: string;
+  validitaTxt?: string;
+}): [string, string][] {
+  const meta: [string, string][] = [];
+  if (d.numero) meta.push(["Offerta n.", d.numero]);
+  if (d.numeroVecchio) meta.push(["Vostro riferimento", d.numeroVecchio]);
+  if (d.cliente) meta.push(["Cliente", d.cliente]);
+  meta.push(["Data", d.dataTxt]);
+  // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
+  // dell'utente): al cliente, in fase di offerta, quella data non serve —
+  // è la scadenza che il CRM usa DENTRO, per calendarizzare il lavoro una
+  // volta accettato. Il campo resta e continua a fare il suo mestiere: qui
+  // semplicemente non si stampa.
+  if (d.validitaTxt) meta.push(["Valida fino al", d.validitaTxt]);
+  return meta;
+}
+
 // ── LA VERSIONE SENZA PREZZI ────────────────────────────────────────────
 // Per l'archivio del cliente su SharePoint (deciso col cantiere Dati
 // Clienti): voci, descrizioni e quantità SÌ — prezzi, sconti, IVA e
@@ -121,356 +418,152 @@ export type PreventivoVociDati = {
 export async function generaPreventivoVociPdf(
   d: PreventivoVociDati,
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const grassetto = await doc.embedFont(StandardFonts.HelveticaBold);
-  let pagina = doc.addPage(A4);
-  let y = A4[1] - MARGINE;
+  const f = await nuovoFoglio();
+  await f.intestazione("Scheda d'ordine", metaOfferta(d));
 
-  const testo = (
-    t: string,
-    x: number,
-    yy: number,
-    opz: { corpo?: number; f?: PDFFont; colore?: ReturnType<typeof rgb>; aDestraDi?: number } = {},
-  ) => {
-    const f = opz.f ?? font;
-    const corpo = opz.corpo ?? 9;
-    const s = san(t);
-    const x2 =
-      opz.aDestraDi != null ? opz.aDestraDi - f.widthOfTextAtSize(s, corpo) : x;
-    pagina.drawText(s, { x: x2, y: yy, size: corpo, font: f, color: opz.colore ?? SCURO });
-  };
-  const nuovaPaginaSeServe = (altezza: number) => {
-    if (y - altezza < MARGINE + 24) {
-      pagina = doc.addPage(A4);
-      y = A4[1] - MARGINE;
-    }
-  };
-
-  // intestazione
-  testo("Scalaweb SRL", MARGINE, y - 16, { corpo: 20, f: grassetto });
-  testo("Scheda d'ordine", MARGINE, y - 30, {
-    corpo: 10,
-    colore: GRIGIO,
-  });
-  let yMeta = y - 8;
-  const meta: [string, string][] = [];
-  if (d.numero) meta.push(["Offerta:", d.numero]);
-  if (d.numeroVecchio)
-    meta.push(["Vostro riferimento:", d.numeroVecchio]);
-  if (d.cliente) meta.push(["Cliente:", d.cliente]);
-  meta.push(["Data:", d.dataTxt]);
-  if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
-  // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
-  // dell'utente): al cliente, in fase di offerta, quella data non serve —
-  // è la scadenza che il CRM usa DENTRO, per calendarizzare il lavoro una
-  // volta accettato. Il campo resta e continua a fare il suo mestiere: qui
-  // semplicemente non si stampa.
-  for (const [etichetta, valore] of meta) {
-    const lv = font.widthOfTextAtSize(san(valore), 9);
-    testo(valore, 0, yMeta, { aDestraDi: A4[0] - MARGINE });
-    testo(etichetta, 0, yMeta, { colore: GRIGIO, aDestraDi: A4[0] - MARGINE - lv - 4 });
-    yMeta -= 13;
-  }
-  y = Math.min(y - 46, yMeta - 2);
-  pagina.drawLine({
-    start: { x: MARGINE, y },
-    end: { x: A4[0] - MARGINE, y },
-    thickness: 1.5,
-    color: SCURO,
-  });
-  y -= 18;
-
-  // tabelle: Servizio | Codice | Q.tà (niente colonne economiche)
-  const lCodice = 90;
+  // colonne: Servizio | Codice | Q.tà (niente colonne economiche)
+  const lCodice = 110;
   const lQta = 40;
-  const lNome = LARGHEZZA - lCodice - lQta - 12;
+  const lNome = LARGHEZZA - lCodice - lQta - 24;
   for (const sez of d.sezioni) {
-    nuovaPaginaSeServe(46);
-    testo(sez.titolo, MARGINE, y - 8, { corpo: 10.5, f: grassetto });
-    y -= 16;
-    pagina.drawRectangle({ x: MARGINE, y: y - 14, width: LARGHEZZA, height: 16, color: SFONDO });
-    testo("Servizio", MARGINE + 3, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO });
-    testo("Codice", MARGINE + 3 + lNome + 6, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO });
-    testo("Q.tà", 0, y - 9, { corpo: 7.5, f: grassetto, colore: GRIGIO, aDestraDi: MARGINE + lNome + lCodice + lQta + 12 });
-    y -= 20;
-
-    for (const r of sez.righe) {
-      const righeNome = spezza(r.nome, font, 8.5, lNome);
-      const righeDesc = r.descrizione
-        ? r.descrizione.split(/\n/).flatMap((x) => spezza(x, font, 7, lNome))
-        : [];
-      const altezza = righeNome.length * 10 + righeDesc.length * 8.5 + 8;
-      nuovaPaginaSeServe(altezza);
-      let yr = y - 8;
-      for (const rn of righeNome) {
-        testo(rn, MARGINE + 3, yr, { corpo: 8.5 });
-        yr -= 10;
-      }
-      for (const rd of righeDesc) {
-        testo(rd, MARGINE + 3, yr, { corpo: 7, colore: GRIGIO });
-        yr -= 8.5;
-      }
-      testo(r.codice, MARGINE + 3 + lNome + 6, y - 8, { corpo: 8.5, colore: GRIGIO });
-      testo(r.quantita, 0, y - 8, { corpo: 8.5, aDestraDi: MARGINE + lNome + lCodice + lQta + 12 });
-      y -= altezza;
-      pagina.drawLine({
-        start: { x: MARGINE, y: y + 2 },
-        end: { x: A4[0] - MARGINE, y: y + 2 },
-        thickness: 0.5,
-        color: LINEA,
-      });
-    }
-    y -= 10;
+    f.titoloSezione(sez.titolo);
+    f.intestazioneTabella([
+      { nome: "Servizio", l: lNome, destra: false },
+      { nome: "Codice", l: lCodice, destra: false },
+      { nome: "Q.tà", l: lQta, destra: true },
+    ]);
+    sez.righe.forEach((r, i) =>
+      f.rigaTabella(
+        r.nome,
+        r.descrizione,
+        lNome,
+        [
+          { valore: r.codice, l: lCodice, destra: false, colore: GRIGIO },
+          { valore: r.quantita, l: lQta, destra: true },
+        ],
+        i % 2 === 1,
+      ),
+    );
+    f.y -= 14;
   }
 
-  nuovaPaginaSeServe(30);
-  y -= 8;
-  testo(
+  return await f.chiudi(
     "Scheda d'ordine per l'archivio del cliente: descrive i servizi dell'offerta, senza la parte economica.",
-    MARGINE,
-    y,
-    { corpo: 7.5, colore: rgb(0.58, 0.64, 0.72) },
   );
-  return await doc.save();
 }
 
+// ── LA VERSIONE COMPLETA, CON I PREZZI ──────────────────────────────────
 export async function generaPreventivoPdf(
   d: PreventivoPdfDati,
 ): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const grassetto = await doc.embedFont(StandardFonts.HelveticaBold);
+  const f = await nuovoFoglio();
+  await f.intestazione("Preventivo", metaOfferta(d));
 
-  let pagina = doc.addPage(A4);
-  let y = A4[1] - MARGINE;
-
-  const testo = (
-    p: PDFPage,
-    t: string,
-    x: number,
-    yy: number,
-    opz: { corpo?: number; f?: PDFFont; colore?: ReturnType<typeof rgb>; aDestraDi?: number } = {},
-  ) => {
-    const f = opz.f ?? font;
-    const corpo = opz.corpo ?? 9;
-    const s = san(t);
-    const x2 =
-      opz.aDestraDi != null ? opz.aDestraDi - f.widthOfTextAtSize(s, corpo) : x;
-    p.drawText(s, { x: x2, y: yy, size: corpo, font: f, color: opz.colore ?? SCURO });
-  };
-
-  const nuovaPaginaSeServe = (altezza: number) => {
-    if (y - altezza < MARGINE + 24) {
-      pagina = doc.addPage(A4);
-      y = A4[1] - MARGINE;
-    }
-  };
-
-  // ── intestazione ──────────────────────────────────────────────────────
-  testo(pagina, "Scalaweb SRL", MARGINE, y - 16, { corpo: 20, f: grassetto });
-  testo(pagina, "Preventivo servizi", MARGINE, y - 30, {
-    corpo: 10,
-    colore: GRIGIO,
-  });
-  let yMeta = y - 8;
-  const meta: [string, string][] = [];
-  if (d.numero) meta.push(["Offerta:", d.numero]);
-  if (d.numeroVecchio)
-    meta.push(["Vostro riferimento:", d.numeroVecchio]);
-  if (d.cliente) meta.push(["Cliente:", d.cliente]);
-  meta.push(["Data:", d.dataTxt]);
-  if (d.validitaTxt) meta.push(["Offerta valida fino al", d.validitaTxt]);
-  // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
-  // dell'utente): al cliente, in fase di offerta, quella data non serve —
-  // è la scadenza che il CRM usa DENTRO, per calendarizzare il lavoro una
-  // volta accettato. Il campo resta e continua a fare il suo mestiere: qui
-  // semplicemente non si stampa.
-  for (const [etichetta, valore] of meta) {
-    const larghezzaV = font.widthOfTextAtSize(san(valore), 9);
-    testo(pagina, valore, 0, yMeta, { aDestraDi: A4[0] - MARGINE });
-    testo(pagina, etichetta, 0, yMeta, {
-      colore: GRIGIO,
-      aDestraDi: A4[0] - MARGINE - larghezzaV - 4,
-    });
-    yMeta -= 13;
-  }
-  // la riga di separazione scende sotto il blocco più alto dei due
-  // (titolo a sinistra, dati a destra): mai sopra le scritte
-  y = Math.min(y - 46, yMeta - 2);
-  pagina.drawLine({
-    start: { x: MARGINE, y },
-    end: { x: A4[0] - MARGINE, y },
-    thickness: 1.5,
-    color: SCURO,
-  });
-  y -= 18;
-
-  // ── le tabelle delle voci ─────────────────────────────────────────────
   // larghezze colonne (somma = LARGHEZZA): Servizio prende ciò che resta
   const C = [
-    { chiave: "nome", nome: "Servizio", l: 0, destra: false },
-    { chiave: "codice", nome: "Codice", l: 62, destra: false },
-    { chiave: "quantita", nome: "Q.tà", l: 28, destra: true },
-    { chiave: "prezzo", nome: "Prezzo netto", l: 68, destra: true },
-    { chiave: "sconto", nome: "Sconto", l: 42, destra: true },
-    { chiave: "iva", nome: "IVA", l: 30, destra: true },
-    { chiave: "subtot", nome: "Subtotale", l: 74, destra: true },
+    { chiave: "codice", nome: "Codice", l: 78, destra: false },
+    { chiave: "quantita", nome: "Q.tà", l: 26, destra: true },
+    { chiave: "prezzo", nome: "Prezzo netto", l: 66, destra: true },
+    { chiave: "sconto", nome: "Sconto", l: 40, destra: true },
+    { chiave: "iva", nome: "IVA", l: 28, destra: true },
+    { chiave: "subtot", nome: "Subtotale", l: 72, destra: true },
   ] as const;
-  const fisse = C.slice(1).reduce((t, c) => t + c.l, 0);
-  const lNome = LARGHEZZA - fisse - C.length * 6;
-
-  const intestazioneTabella = (colonne: { nome: string; l: number; destra: boolean }[]) => {
-    nuovaPaginaSeServe(20);
-    pagina.drawRectangle({
-      x: MARGINE,
-      y: y - 14,
-      width: LARGHEZZA,
-      height: 16,
-      color: SFONDO,
-    });
-    let x = MARGINE + 3;
-    for (const c of colonne) {
-      const l = c.l === 0 ? lNome : c.l;
-      testo(pagina, c.nome, x, y - 9, {
-        corpo: 7.5,
-        f: grassetto,
-        colore: GRIGIO,
-        ...(c.destra ? { aDestraDi: x + l } : {}),
-      });
-      x += l + 6;
-    }
-    y -= 20;
-  };
+  const fisse = C.reduce((t, c) => t + c.l, 0);
+  const lNome = LARGHEZZA - fisse - (C.length + 1) * 6 - 6;
 
   for (const sez of d.sezioni) {
-    nuovaPaginaSeServe(46);
-    testo(pagina, sez.titolo, MARGINE, y - 8, { corpo: 10.5, f: grassetto });
-    y -= 16;
-    intestazioneTabella([...C]);
-
-    for (const r of sez.righe) {
-      const righeNome = spezza(r.nome, font, 8.5, lNome);
-      const righeDesc = r.descrizione
-        ? r.descrizione
-            .split(/\n/)
-            .flatMap((x) => spezza(x, font, 7, lNome))
-        : [];
-      const altezza = righeNome.length * 10 + righeDesc.length * 8.5 + 8;
-      nuovaPaginaSeServe(altezza);
-
-      let yr = y - 8;
-      for (const rn of righeNome) {
-        testo(pagina, rn, MARGINE + 3, yr, { corpo: 8.5 });
-        yr -= 10;
-      }
-      for (const rd of righeDesc) {
-        testo(pagina, rd, MARGINE + 3, yr, { corpo: 7, colore: GRIGIO });
-        yr -= 8.5;
-      }
-
-      let x = MARGINE + 3 + lNome + 6;
-      const celle: [string, boolean, ReturnType<typeof rgb>][] = [
-        [r.codice, false, GRIGIO],
-        [r.quantita, true, SCURO],
-        [r.prezzo, true, SCURO],
-        [r.sconto, true, VERDE],
-        [r.iva, true, SCURO],
-        [r.subtot, true, SCURO],
-      ];
-      for (let i = 0; i < celle.length; i++) {
-        const [valore, destra, colore] = celle[i];
-        const l = C[i + 1].l;
-        testo(pagina, valore, x, y - 8, {
-          corpo: 8.5,
-          colore,
-          ...(destra ? { aDestraDi: x + l } : {}),
-        });
-        x += l + 6;
-      }
-
-      y -= altezza;
-      pagina.drawLine({
-        start: { x: MARGINE, y: y + 2 },
-        end: { x: A4[0] - MARGINE, y: y + 2 },
-        thickness: 0.5,
-        color: LINEA,
-      });
-    }
-    y -= 10;
+    f.titoloSezione(sez.titolo);
+    f.intestazioneTabella([
+      { nome: "Servizio", l: lNome, destra: false },
+      ...C.map((c) => ({ nome: c.nome, l: c.l, destra: c.destra })),
+    ]);
+    sez.righe.forEach((r, i) =>
+      f.rigaTabella(
+        r.nome,
+        r.descrizione,
+        lNome,
+        [
+          { valore: r.codice, l: C[0].l, destra: false, colore: GRIGIO },
+          { valore: r.quantita, l: C[1].l, destra: true },
+          { valore: r.prezzo, l: C[2].l, destra: true },
+          { valore: r.sconto, l: C[3].l, destra: true, colore: VERDE },
+          { valore: r.iva, l: C[4].l, destra: true },
+          { valore: r.subtot, l: C[5].l, destra: true, f: f.grassetto },
+        ],
+        i % 2 === 1,
+      ),
+    );
+    f.y -= 14;
   }
 
-  // ── riepilogo costi ───────────────────────────────────────────────────
-  nuovaPaginaSeServe(60 + d.riepilogo.length * 16);
-  testo(pagina, "Riepilogo costi", MARGINE, y - 8, { corpo: 11, f: grassetto });
-  y -= 16;
+  // ── il riepilogo: un riquadro a destra, il totale in fascia rossa ──────
+  const boxW = 300;
+  const boxX = A4[0] - MARGINE - boxW;
+  const righeBox = d.riepilogo.length;
+  const boxH = 18 + 18 + righeBox * 16 + 8;
+  f.serve(boxH + 44 + 30);
+  f.titoloSezione("Riepilogo costi");
+  const top = f.y;
+  f.rettangolo(boxX, top - boxH, boxW, boxH, SFONDO);
+  // intestazione del riquadro
   const R = [
-    { nome: "Modalità", l: lNome, destra: false },
-    { nome: d.colImponibile, l: 140, destra: true },
-    { nome: "IVA", l: 80, destra: true },
-    { nome: "Totale", l: LARGHEZZA - lNome - 140 - 80 - 18, destra: true },
+    { nome: "Modalità", l: 96, destra: false },
+    { nome: d.colImponibile, l: 78, destra: true },
+    { nome: "IVA", l: 48, destra: true },
+    { nome: "Totale", l: boxW - 96 - 78 - 48 - 30, destra: true },
   ];
-  pagina.drawRectangle({
-    x: MARGINE,
-    y: y - 14,
-    width: LARGHEZZA,
-    height: 16,
-    color: SFONDO,
-  });
   {
-    let x = MARGINE + 3;
+    let x = boxX + 8;
     for (const c of R) {
-      testo(pagina, c.nome, x, y - 9, {
-        corpo: 7.5,
-        f: grassetto,
+      f.testo(c.nome, x, top - 13, {
+        corpo: 7,
+        f: f.grassetto,
         colore: GRIGIO,
         ...(c.destra ? { aDestraDi: x + c.l } : {}),
       });
       x += c.l + 6;
     }
+    f.linea(boxX + 8, top - 18, boxX + boxW - 8, top - 18, LINEA, 0.5);
   }
-  y -= 20;
+  let yR = top - 31;
   for (const riga of d.riepilogo) {
-    nuovaPaginaSeServe(16);
     const valori = [riga.modalita, riga.imponibile, riga.iva, riga.totale];
-    let x = MARGINE + 3;
+    let x = boxX + 8;
     for (let i = 0; i < R.length; i++) {
-      testo(pagina, valori[i], x, y - 8, {
+      f.testo(valori[i], x, yR, {
         corpo: 8.5,
-        f: i === 3 ? grassetto : font,
+        f: i === 3 ? f.grassetto : f.font,
         ...(R[i].destra ? { aDestraDi: x + R[i].l } : {}),
       });
       x += R[i].l + 6;
     }
-    y -= 15;
-    pagina.drawLine({
-      start: { x: MARGINE, y: y + 2 },
-      end: { x: A4[0] - MARGINE, y: y + 2 },
-      thickness: 0.5,
-      color: LINEA,
-    });
+    yR -= 16;
   }
-
-  // ── totale e nota ─────────────────────────────────────────────────────
-  nuovaPaginaSeServe(50);
-  y -= 10;
-  testo(pagina, `Totale da pagare: ${d.totaleTxt}`, 0, y, {
-    corpo: 12,
-    f: grassetto,
-    aDestraDi: A4[0] - MARGINE,
+  f.y = top - boxH;
+  // la fascia rossa del totale, sotto al riquadro
+  const fasciaH = 26;
+  f.rettangolo(boxX, f.y - fasciaH, boxW, fasciaH, ROSSO);
+  f.testo("TOTALE DA PAGARE", boxX + 10, f.y - 17, {
+    corpo: 8.5,
+    f: f.grassetto,
+    colore: BIANCO,
   });
-  y -= 26;
-  testo(
-    pagina,
-    "Prezzi in Euro. I canoni sono da intendersi per periodo indicato. Preventivo generato dal CRM Scalaweb.",
+  f.testo(d.totaleTxt, 0, f.y - 18, {
+    corpo: 13,
+    f: f.grassetto,
+    colore: BIANCO,
+    aDestraDi: boxX + boxW - 10,
+  });
+  f.y -= fasciaH + 14;
+  f.testo(
+    "Prezzi in Euro, IVA come indicata. I canoni sono da intendersi per il periodo indicato.",
     MARGINE,
-    y,
-    { corpo: 7.5, colore: rgb(0.58, 0.64, 0.72) },
+    f.y,
+    { corpo: 7.5, colore: GRIGIO },
   );
 
-  return await doc.save();
+  return await f.chiudi("Preventivo generato dal CRM Scalaweb.");
 }
-
 
 /**
  * IL NOME DEL FILE che finisce sul computer (02/09/2026, richiesta
