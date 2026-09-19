@@ -285,18 +285,26 @@ class Foglio {
     lNome: number,
     celle: { valore: string; l: number; destra: boolean; colore?: Colore; f?: PDFFont }[],
     pari: boolean,
+    /** il codice del prodotto (e il riferimento): sotto al nome, in piccolo,
+     *  così la colonna dei codici non ruba spazio alla descrizione */
+    codice?: string,
   ) {
     const righeNome = spezza(nome, this.font, 8.5, lNome);
     const righeDesc = descrizione
       ? descrizione.split(/\n/).flatMap((x) => spezza(x, this.corsivo, 7.5, lNome))
       : [];
-    const altezza = 6 + righeNome.length * 10.5 + righeDesc.length * 9 + 6;
+    const hCodice = codice ? 9.5 : 0;
+    const altezza = 6 + righeNome.length * 10.5 + hCodice + righeDesc.length * 9 + 6;
     this.serve(altezza);
     if (pari) this.rettangolo(MARGINE, this.y - altezza, LARGHEZZA, altezza, SFONDO);
     let yr = this.y - 6 - 8;
     for (const rn of righeNome) {
       this.testo(rn, MARGINE + 6, yr, { corpo: 8.5, f: this.grassetto });
       yr -= 10.5;
+    }
+    if (codice) {
+      this.testo(`Cod. ${codice}`, MARGINE + 6, yr + 1.5, { corpo: 7, colore: GRIGIO_CHIARO });
+      yr -= 9.5;
     }
     for (const rd of righeDesc) {
       this.testo(rd, MARGINE + 6, yr + 1, { corpo: 7.5, f: this.corsivo, colore: GRIGIO });
@@ -421,15 +429,14 @@ export async function generaPreventivoVociPdf(
   const f = await nuovoFoglio();
   await f.intestazione("Scheda d'ordine", metaOfferta(d));
 
-  // colonne: Servizio | Codice | Q.tà (niente colonne economiche)
-  const lCodice = 110;
-  const lQta = 40;
-  const lNome = LARGHEZZA - lCodice - lQta - 24;
+  // colonne: Servizio | Q.tà — il codice sta sotto al nome, la
+  // descrizione si prende quasi tutto il foglio
+  const lQta = 36;
+  const lNome = LARGHEZZA - lQta - 18;
   for (const sez of d.sezioni) {
     f.titoloSezione(sez.titolo);
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
-      { nome: "Codice", l: lCodice, destra: false },
       { nome: "Q.tà", l: lQta, destra: true },
     ]);
     sez.righe.forEach((r, i) =>
@@ -437,11 +444,9 @@ export async function generaPreventivoVociPdf(
         r.nome,
         r.descrizione,
         lNome,
-        [
-          { valore: r.codice, l: lCodice, destra: false, colore: GRIGIO },
-          { valore: r.quantita, l: lQta, destra: true },
-        ],
+        [{ valore: r.quantita, l: lQta, destra: true }],
         i % 2 === 1,
+        r.codice,
       ),
     );
     f.y -= 14;
@@ -459,14 +464,17 @@ export async function generaPreventivoPdf(
   const f = await nuovoFoglio();
   await f.intestazione("Preventivo", metaOfferta(d));
 
-  // larghezze colonne (somma = LARGHEZZA): Servizio prende ciò che resta
+  // LARGHEZZE (riviste il 19/09/2026 su prova dell'utente: «tantissimo
+  // spazio per i codici e i costi, poco per la descrizione»). Le colonne
+  // dei numeri sono strette quanto basta per «1.800,00 €»; il codice non
+  // ha più una colonna sua e sta sotto al nome. Servizio prende il resto:
+  // circa due terzi del foglio.
   const C = [
-    { chiave: "codice", nome: "Codice", l: 78, destra: false },
-    { chiave: "quantita", nome: "Q.tà", l: 26, destra: true },
-    { chiave: "prezzo", nome: "Prezzo netto", l: 66, destra: true },
-    { chiave: "sconto", nome: "Sconto", l: 40, destra: true },
-    { chiave: "iva", nome: "IVA", l: 28, destra: true },
-    { chiave: "subtot", nome: "Subtotale", l: 72, destra: true },
+    { chiave: "quantita", nome: "Q.tà", l: 22, destra: true },
+    { chiave: "prezzo", nome: "Prezzo netto", l: 54, destra: true },
+    { chiave: "sconto", nome: "Sconto", l: 32, destra: true },
+    { chiave: "iva", nome: "IVA", l: 26, destra: true },
+    { chiave: "subtot", nome: "Subtotale", l: 60, destra: true },
   ] as const;
   const fisse = C.reduce((t, c) => t + c.l, 0);
   const lNome = LARGHEZZA - fisse - (C.length + 1) * 6 - 6;
@@ -483,14 +491,14 @@ export async function generaPreventivoPdf(
         r.descrizione,
         lNome,
         [
-          { valore: r.codice, l: C[0].l, destra: false, colore: GRIGIO },
-          { valore: r.quantita, l: C[1].l, destra: true },
-          { valore: r.prezzo, l: C[2].l, destra: true },
-          { valore: r.sconto, l: C[3].l, destra: true, colore: VERDE },
-          { valore: r.iva, l: C[4].l, destra: true },
-          { valore: r.subtot, l: C[5].l, destra: true, f: f.grassetto },
+          { valore: r.quantita, l: C[0].l, destra: true },
+          { valore: r.prezzo, l: C[1].l, destra: true },
+          { valore: r.sconto, l: C[2].l, destra: true, colore: VERDE },
+          { valore: r.iva, l: C[3].l, destra: true },
+          { valore: r.subtot, l: C[4].l, destra: true, f: f.grassetto },
         ],
         i % 2 === 1,
+        r.codice,
       ),
     );
     f.y -= 14;
