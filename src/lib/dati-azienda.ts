@@ -1,14 +1,15 @@
 // I DATI DI SCALAWEB SULLA CARTA INTESTATA (19/09/2026, richiesta
 // dell'utente): finiscono sotto al logo e nel piè di pagina dei PDF.
 // Un campo vuoto semplicemente non si stampa.
+// Presi dal sito scalaweb.it e dal registro imprese (19/09/2026).
 export const DATI_AZIENDA = {
-  ragioneSociale: "Scalaweb SRL",
+  ragioneSociale: "Scalaweb S.r.l.",
   sottotitolo: "Agenzia digitale",
-  partitaIva: "",
-  sede: "",
-  telefono: "",
-  email: "",
-  sito: "",
+  partitaIva: "02753160064",
+  sede: "Via Circonvallazione 30, 15028 Quattordio (AL)",
+  telefono: "+39 0131 1978137",
+  email: "info@scalaweb.it",
+  sito: "www.scalaweb.it",
 };
 
 /** La riga da carta intestata: «Scalaweb SRL · P.IVA … · sede · tel …». */
