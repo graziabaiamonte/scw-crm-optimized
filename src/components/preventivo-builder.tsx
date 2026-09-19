@@ -178,10 +178,9 @@ export function PreventivoBuilder() {
           righe: righe.map((r) => ({
             nome: r.nome,
             descrizione: r.descrizione || undefined,
-            // il codice di riferimento, se c'è, sta accanto a quello del prodotto
-            codice: r.codiceRiferimento
-              ? `${r.codice} · ${r.codiceRiferimento}`
-              : r.codice,
+            codice: r.codice,
+            // il codice di riferimento ha una riga sua nel PDF
+            riferimento: r.codiceRiferimento?.trim() || undefined,
             quantita: String(r.quantita),
             prezzo: r.prezzoNetto != null ? euro(r.prezzoNetto) : "-",
             sconto: r.scontoPct ? `-${r.scontoPct}%` : "-",

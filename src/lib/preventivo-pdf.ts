@@ -21,6 +21,8 @@ export type RigaPdf = {
   nome: string;
   descrizione?: string;
   codice: string;
+  /** il «Codice di riferimento» scritto sulla riga: si stampa in evidenza */
+  riferimento?: string;
   quantita: string;
   prezzo: string;
   sconto: string;
@@ -287,16 +289,21 @@ class Foglio {
     lNome: number,
     celle: { valore: string; l: number; destra: boolean; colore?: Colore; f?: PDFFont }[],
     pari: boolean,
-    /** il codice del prodotto (e il riferimento): sotto al nome, in piccolo,
-     *  così la colonna dei codici non ruba spazio alla descrizione */
+    /** il codice del prodotto: sotto al nome, in piccolo, così la colonna
+     *  dei codici non ruba spazio alla descrizione */
     codice?: string,
+    /** il «Codice di riferimento»: riga sua, ben visibile (19/09/2026,
+     *  richiesta dell'utente) */
+    riferimento?: string,
   ) {
     const righeNome = spezza(nome, this.font, 8.5, lNome);
     const righeDesc = descrizione
       ? descrizione.split(/\n/).flatMap((x) => spezza(x, this.corsivo, 7.5, lNome))
       : [];
     const hCodice = codice ? 9.5 : 0;
-    const altezza = 6 + righeNome.length * 10.5 + hCodice + righeDesc.length * 9 + 6;
+    const hRif = riferimento ? 11 : 0;
+    const altezza =
+      6 + righeNome.length * 10.5 + hCodice + hRif + righeDesc.length * 9 + 6;
     this.serve(altezza);
     if (pari) this.rettangolo(MARGINE, this.y - altezza, LARGHEZZA, altezza, SFONDO);
     let yr = this.y - 6 - 8;
@@ -307,6 +314,15 @@ class Foglio {
     if (codice) {
       this.testo(`Cod. ${codice}`, MARGINE + 6, yr + 1.5, { corpo: 7, colore: GRIGIO_CHIARO });
       yr -= 9.5;
+    }
+    if (riferimento) {
+      const et = "Riferimento: ";
+      this.testo(et, MARGINE + 6, yr + 1, { corpo: 8, colore: GRIGIO });
+      this.testo(riferimento, MARGINE + 6 + this.larghezza(et, 8), yr + 1, {
+        corpo: 8,
+        f: this.grassetto,
+      });
+      yr -= 11;
     }
     for (const rd of righeDesc) {
       this.testo(rd, MARGINE + 6, yr + 1, { corpo: 7.5, f: this.corsivo, colore: GRIGIO });
@@ -425,7 +441,13 @@ export type PreventivoVociDati = {
   scadenzaTxt?: string;
   sezioni: {
     titolo: string;
-    righe: { nome: string; descrizione?: string; codice: string; quantita: string }[];
+    righe: {
+      nome: string;
+      descrizione?: string;
+      codice: string;
+      riferimento?: string;
+      quantita: string;
+    }[];
   }[];
 };
 
@@ -453,6 +475,7 @@ export async function generaPreventivoVociPdf(
         [{ valore: r.quantita, l: lQta, destra: true }],
         i % 2 === 1,
         r.codice,
+        r.riferimento,
       ),
     );
     f.y -= 14;
@@ -505,6 +528,7 @@ export async function generaPreventivoPdf(
         ],
         i % 2 === 1,
         r.codice,
+        r.riferimento,
       ),
     );
     f.y -= 14;
