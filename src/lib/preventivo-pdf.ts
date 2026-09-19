@@ -3,13 +3,16 @@
 // del preventivo fa i conti, il PDF non ricalcola niente): qui si disegna
 // soltanto — zero rischi di conti diversi.
 //
-// LA VESTE (rifatta il 19/09/2026, richiesta dell'utente: «sembrano
-// semplici tabelle Excel»). Carta intestata vera: logo in alto a
-// sinistra con i dati aziendali sotto, a destra il riquadro dell'offerta
-// (numero, cliente, data, validità); filo rosso del logo come accento;
-// tabelle con la fascia scura in testa e le righe alternate, senza
-// griglia; il riepilogo in un riquadro a destra e il totale in una
-// fascia rossa; piè di pagina con i dati aziendali e «pagina N di M».
+// LA VESTE «EDITORIALE» (rifatta il 19/09/2026, richiesta dell'utente:
+// «più coinvolgente, senza toccare i testi»). Si pensa a una brochure di
+// studio, non a un gestionale: molto bianco, filetti sottilissimi al
+// posto delle fasce piene, titoli di sezione grandi e leggeri con la
+// numerazione «01», «02» in rosso piccolo, il subtotale come voce più
+// forte della riga, le descrizioni in corsivo grigio rientrate. Il
+// riquadro dell'offerta in alto a destra ha solo un bordo sottile e il
+// titolo rosso; il riepilogo è fatto di righe eleganti e il totale è
+// grande, rosso, su bianco, sottolineato da un filetto rosso spesso.
+// I TESTI STAMPATI SONO GLI STESSI DI PRIMA: cambia solo l'aspetto.
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from "pdf-lib";
 import {
   LOGO_SCALAWEB_PNG_BASE64,
@@ -55,21 +58,29 @@ export type PreventivoPdfDati = {
 };
 
 // ── colori della stampa ─────────────────────────────────────────────────
-const SCURO = rgb(0.06, 0.09, 0.16);
-const GRIGIO = rgb(0.39, 0.45, 0.55);
-const GRIGIO_CHIARO = rgb(0.58, 0.64, 0.72);
-const LINEA = rgb(0.886, 0.91, 0.94);
-const SFONDO = rgb(0.955, 0.963, 0.975);
-const BIANCO = rgb(1, 1, 1);
-const VERDE = rgb(0.02, 0.59, 0.41);
+const SCURO = rgb(0.07, 0.09, 0.14);
+const GRIGIO = rgb(0.42, 0.46, 0.53);
+const GRIGIO_CHIARO = rgb(0.6, 0.64, 0.7);
+/** il filetto sottile che separa le righe */
+const LINEA = rgb(0.86, 0.88, 0.91);
+/** il filetto un po' più deciso sotto le intestazioni delle colonne */
+const LINEA_FORTE = rgb(0.72, 0.75, 0.8);
+const VERDE = rgb(0.02, 0.55, 0.38);
 /** il rosso del logo */
 const ROSSO = rgb(0.89, 0.02, 0.07);
 
 const A4: [number, number] = [595.28, 841.89];
-const MARGINE = 48;
+/** margini larghi: la pagina deve respirare */
+const MARGINE = 54;
 const LARGHEZZA = A4[0] - MARGINE * 2;
-/** quanto spazio resta libero in fondo per il piè di pagina */
-const PIEDE = 40;
+/** il filetto del piè di pagina: sotto ci stanno la riga aziendale e la nota */
+const PIEDE_LINEA = 48;
+/** sotto a questa quota il contenuto non scende: è terra del piè di pagina */
+const FONDO = PIEDE_LINEA + 18;
+/** quanto rientrano le descrizioni rispetto al nome della voce */
+const RIENTRO = 12;
+/** la spaziatura fra le lettere delle etichette in maiuscoletto */
+const TRACCIA = 0.9;
 
 /** I caratteri che i font base del PDF non conoscono si addomesticano. */
 function san(testo: string): string {
@@ -119,6 +130,15 @@ function spezza(
   return righe.length > 0 ? righe : [""];
 }
 
+/** Un testo che deve stare in una larghezza: se sborda si accorcia con «...». */
+function accorcia(testo: string, font: PDFFont, corpo: number, maxL: number): string {
+  let s = san(testo);
+  if (font.widthOfTextAtSize(s, corpo) <= maxL) return s;
+  while (s.length > 1 && font.widthOfTextAtSize(`${s}...`, corpo) > maxL)
+    s = s.slice(0, -1);
+  return `${s}...`;
+}
+
 // ── IL FOGLIO: quello che i due PDF hanno in comune ─────────────────────
 // Pagina, cursore verticale, scrittura di testo, cambio pagina con il
 // piè di pagina, intestazione da carta intestata. Le due varianti del
@@ -130,6 +150,17 @@ type OpzTesto = {
   colore?: Colore;
   /** allineato a destra: la x è il bordo destro */
   aDestraDi?: number;
+  /** solo per `etichetta`: l'aria fra una lettera e l'altra (default TRACCIA) */
+  traccia?: number;
+};
+type Colonna = { nome: string; l: number; destra: boolean };
+type Cella = {
+  valore: string;
+  l: number;
+  destra: boolean;
+  colore?: Colore;
+  f?: PDFFont;
+  corpo?: number;
 };
 
 class Foglio {
@@ -164,11 +195,62 @@ class Foglio {
     return f.widthOfTextAtSize(san(t), corpo);
   }
 
+  /**
+   * Quanto è largo un maiuscoletto spaziato (vedi `etichetta`): si somma
+   * lettera per lettera, perché la misura della parola intera applica le
+   * crenature (T-A, T-O…) e verrebbe più stretta di quel che si disegna.
+   */
+  larghezzaEtichetta(
+    t: string,
+    corpo: number,
+    f: PDFFont = this.grassetto,
+    traccia = TRACCIA,
+  ) {
+    const s = san(t).toUpperCase();
+    let l = 0;
+    for (const ch of s) l += f.widthOfTextAtSize(ch, corpo);
+    return l + Math.max(0, s.length - 1) * traccia;
+  }
+
+  /**
+   * IL MAIUSCOLETTO SPAZIATO: le etichette piccole (nomi delle colonne,
+   * numero di sezione, titolo del riquadro, «TOTALE DA PAGARE») si
+   * scrivono lettera per lettera con un filo d'aria fra l'una e l'altra.
+   * È il tocco «da brochure»: pdf-lib non ha la spaziatura fra lettere.
+   */
+  etichetta(t: string, x: number, yy: number, opz: OpzTesto = {}) {
+    const f = opz.f ?? this.grassetto;
+    const corpo = opz.corpo ?? 6.8;
+    const traccia = opz.traccia ?? TRACCIA;
+    const s = san(t).toUpperCase();
+    let xx =
+      opz.aDestraDi != null
+        ? opz.aDestraDi - this.larghezzaEtichetta(s, corpo, f, traccia)
+        : x;
+    for (const ch of s) {
+      this.pagina.drawText(ch, {
+        x: xx,
+        y: yy,
+        size: corpo,
+        font: f,
+        color: opz.colore ?? GRIGIO,
+      });
+      xx += f.widthOfTextAtSize(ch, corpo) + traccia;
+    }
+  }
+
   rettangolo(x: number, y: number, w: number, h: number, colore: Colore) {
     this.pagina.drawRectangle({ x, y, width: w, height: h, color: colore });
   }
 
-  linea(x1: number, y1: number, x2: number, y2: number, colore: Colore, spessore = 0.5) {
+  linea(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    colore: Colore,
+    spessore = 0.5,
+  ) {
     this.pagina.drawLine({
       start: { x: x1, y: y1 },
       end: { x: x2, y: y2 },
@@ -177,35 +259,41 @@ class Foglio {
     });
   }
 
-  /** Se non ci sta, si va a pagina nuova (il piè di pagina lo mette `chiudi`). */
+  /**
+   * Se non ci sta, si va a pagina nuova (il piè di pagina lo mette `chiudi`).
+   * Le pagine dalla seconda in poi aprono con lo stesso filetto e accento
+   * rosso della prima: continuità senza ripetere la carta intestata.
+   */
   serve(altezza: number) {
-    if (this.y - altezza < MARGINE + PIEDE) {
+    if (this.y - altezza < FONDO) {
       this.pagina = this.doc.addPage(A4);
+      const yCapo = A4[1] - MARGINE + 14;
+      this.linea(MARGINE, yCapo, A4[0] - MARGINE, yCapo, LINEA, 0.5);
+      this.linea(MARGINE, yCapo, MARGINE + 36, yCapo, ROSSO, 1.6);
       this.y = A4[1] - MARGINE;
     }
   }
 
   /**
    * L'INTESTAZIONE da carta intestata: logo e dati aziendali a sinistra,
-   * a destra il riquadro dell'offerta. Torna lasciando `y` sotto al blocco
-   * più alto dei due, con il filo rosso già tirato.
+   * a destra il riquadro dell'offerta (solo bordo, titolo rosso). Torna
+   * lasciando `y` sotto al blocco più alto dei due, con il filetto e
+   * l'accento rosso già tirati.
    */
-  async intestazione(
-    titolo: string,
-    meta: [string, string][],
-  ) {
+  async intestazione(titolo: string, meta: [string, string][]) {
     const logo = await this.doc.embedPng(LOGO_SCALAWEB_PNG_BASE64);
-    const logoH = 30;
+    const logoH = 26;
     const logoW = logoH * LOGO_SCALAWEB_PROPORZIONE;
     const top = this.y;
+    // il logo ha già il fondo bianco: sta sul bianco della pagina
     this.pagina.drawImage(logo, {
       x: MARGINE,
       y: top - logoH,
       width: logoW,
       height: logoH,
     });
-    // i dati aziendali sotto al logo, uno per riga
-    let ySx = top - logoH - 14;
+    // i dati aziendali sotto al logo, uno per riga, piccoli e grigi
+    let ySx = top - logoH - 16;
     const righeAzienda = [
       DATI_AZIENDA.partitaIva ? `P.IVA ${DATI_AZIENDA.partitaIva}` : "",
       DATI_AZIENDA.sede,
@@ -218,77 +306,125 @@ class Foglio {
       DATI_AZIENDA.sito,
     ].filter(Boolean);
     for (const r of righeAzienda) {
-      this.testo(r, MARGINE, ySx, { corpo: 8, colore: GRIGIO });
-      ySx -= 11;
+      this.testo(r, MARGINE, ySx, { corpo: 7.5, colore: GRIGIO });
+      ySx -= 10.5;
     }
 
-    // il riquadro dell'offerta, a destra: titolo rosso e i dati in colonna
-    const boxW = 220;
+    // IL RIQUADRO DELL'OFFERTA: bordo sottile, niente fondo, titolo rosso
+    // in maiuscoletto spaziato con un trattino rosso sotto; i dati in
+    // colonna, etichetta grigia a sinistra e valore in grassetto a destra.
+    const boxW = 228;
     const boxX = A4[0] - MARGINE - boxW;
-    const righeBox = meta.length;
-    const boxH = 30 + righeBox * 14 + 6;
-    this.rettangolo(boxX, top - boxH, boxW, boxH, SFONDO);
-    this.rettangolo(boxX, top - boxH, 3, boxH, ROSSO);
-    this.testo(titolo.toUpperCase(), boxX + 12, top - 18, {
-      corpo: 11,
+    const pad = 14;
+    const passo = 14;
+    const boxH = 47 + meta.length * passo + 4;
+    this.pagina.drawRectangle({
+      x: boxX,
+      y: top - boxH,
+      width: boxW,
+      height: boxH,
+      borderColor: LINEA_FORTE,
+      borderWidth: 0.6,
+    });
+    this.etichetta(titolo, boxX + pad, top - 21, {
+      corpo: 9,
       f: this.grassetto,
       colore: ROSSO,
     });
-    let yDx = top - 36;
+    this.linea(boxX + pad, top - 28, boxX + pad + 22, top - 28, ROSSO, 1.4);
+    let yDx = top - 47;
     for (const [etichetta, valore] of meta) {
-      this.testo(etichetta, boxX + 12, yDx, { corpo: 8, colore: GRIGIO });
-      this.testo(valore, 0, yDx, {
+      this.testo(etichetta, boxX + pad, yDx, { corpo: 7, colore: GRIGIO });
+      // il valore non deve sbordare dal riquadro: se è lungo si accorcia
+      const lEt = this.larghezza(etichetta, 7) + 10;
+      const v = accorcia(valore, this.grassetto, 8.5, boxW - pad * 2 - lEt);
+      this.testo(v, 0, yDx, {
         corpo: 8.5,
         f: this.grassetto,
-        aDestraDi: boxX + boxW - 10,
+        aDestraDi: boxX + boxW - pad,
       });
-      yDx -= 14;
+      yDx -= passo;
     }
 
-    this.y = Math.min(ySx + 11, top - boxH) - 14;
-    // il filo rosso che separa la carta intestata dal contenuto
-    this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, ROSSO, 1.2);
-    this.y -= 22;
-  }
-
-  /** Il titolo di una sezione: barretta rossa e testo in grassetto. */
-  titoloSezione(t: string) {
-    this.serve(52);
-    this.rettangolo(MARGINE, this.y - 11, 3, 12, ROSSO);
-    this.testo(t.toUpperCase(), MARGINE + 9, this.y - 9, {
-      corpo: 9.5,
-      f: this.grassetto,
-    });
-    this.y -= 18;
-  }
-
-  /** La fascia scura con i nomi delle colonne. */
-  intestazioneTabella(colonne: { nome: string; l: number; destra: boolean }[]) {
-    this.serve(22);
-    this.rettangolo(MARGINE, this.y - 16, LARGHEZZA, 18, SCURO);
-    let x = MARGINE + 6;
-    for (const c of colonne) {
-      this.testo(c.nome, x, this.y - 10.5, {
-        corpo: 7.5,
-        f: this.grassetto,
-        colore: BIANCO,
-        ...(c.destra ? { aDestraDi: x + c.l } : {}),
-      });
-      x += c.l + 6;
-    }
-    this.y -= 18;
+    this.y = Math.min(ySx + 10.5, top - boxH) - 20;
+    // il filetto che separa la carta intestata dal contenuto, con
+    // l'accento rosso a sinistra
+    this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, LINEA, 0.5);
+    this.linea(MARGINE, this.y, MARGINE + 36, this.y, ROSSO, 1.6);
+    this.y -= 32;
   }
 
   /**
-   * Una riga di tabella: nome (a capo se serve) e descrizione in corsivo
-   * grigio, poi le celle a destra. Le righe pari hanno il fondo chiaro.
+   * Il titolo di una sezione: numero «01» piccolo in rosso, titolo grande
+   * e leggero, un filetto sotto.
+   */
+  titoloSezione(t: string, numero: number) {
+    // si tiene insieme all'intestazione delle colonne e alla prima riga:
+    // un titolo orfano in fondo alla pagina non si vede mai
+    this.serve(110);
+    const n = String(numero).padStart(2, "0");
+    this.etichetta(n, MARGINE, this.y - 15, {
+      corpo: 7.5,
+      colore: ROSSO,
+      traccia: 0.5,
+    });
+    this.testo(t, MARGINE + 24, this.y - 17, { corpo: 17, f: this.font });
+    this.y -= 26;
+    this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, LINEA, 0.5);
+    this.y -= 10;
+  }
+
+  /** I nomi delle colonne: maiuscoletto grigio, filetto deciso sotto. */
+  intestazioneTabella(colonne: Colonna[]) {
+    // si tiene insieme almeno alla prima riga
+    this.serve(20 + 40);
+    let x = MARGINE;
+    for (const c of colonne) {
+      // il maiuscoletto deve stare nella sua colonna: se è più largo si
+      // stringe la spaziatura, e al limite il corpo, prima di sbordare.
+      // ⚠️ 6 PUNTI DI ARIA DENTRO LA COLONNA (19/09/2026): senza, un nome
+      // largo quanto la colonna arrivava a toccare quello di fianco —
+      // «Q.TÀPREZZO NETTO» tutto attaccato.
+      const utile = c.l - 6;
+      let corpo = 6.4;
+      let traccia = 0.8;
+      while (
+        this.larghezzaEtichetta(c.nome, corpo, this.grassetto, traccia) > utile &&
+        corpo > 5
+      ) {
+        if (traccia > 0.2) traccia -= 0.2;
+        else corpo -= 0.2;
+      }
+      this.etichetta(c.nome, x, this.y - 9, {
+        corpo,
+        traccia,
+        colore: GRIGIO,
+        ...(c.destra ? { aDestraDi: x + c.l } : {}),
+      });
+      x += c.l + 8;
+    }
+    this.linea(
+      MARGINE,
+      this.y - 15,
+      A4[0] - MARGINE,
+      this.y - 15,
+      LINEA_FORTE,
+      0.6,
+    );
+    this.y -= 20;
+  }
+
+  /**
+   * Una riga di tabella: nome in grassetto (a capo se serve), sotto il
+   * codice piccolo, il riferimento in evidenza e la descrizione in corsivo
+   * grigio rientrata; a destra le celle, con il subtotale come voce più
+   * forte. Sotto, un filetto sottile: niente fasce.
    */
   rigaTabella(
     nome: string,
     descrizione: string | undefined,
     lNome: number,
-    celle: { valore: string; l: number; destra: boolean; colore?: Colore; f?: PDFFont }[],
-    pari: boolean,
+    celle: Cella[],
     /** il codice del prodotto: sotto al nome, in piccolo, così la colonna
      *  dei codici non ruba spazio alla descrizione */
     codice?: string,
@@ -296,47 +432,64 @@ class Foglio {
      *  richiesta dell'utente) */
     riferimento?: string,
   ) {
-    const righeNome = spezza(nome, this.font, 8.5, lNome);
+    const righeNome = spezza(nome, this.grassetto, 9.2, lNome);
     const righeDesc = descrizione
-      ? descrizione.split(/\n/).flatMap((x) => spezza(x, this.corsivo, 7.5, lNome))
+      ? descrizione
+          .split(/\n/)
+          .flatMap((x) => spezza(x, this.corsivo, 8, lNome - RIENTRO))
       : [];
-    const hCodice = codice ? 9.5 : 0;
-    const hRif = riferimento ? 11 : 0;
-    const altezza =
-      6 + righeNome.length * 10.5 + hCodice + hRif + righeDesc.length * 9 + 6;
+    const sopra = 10;
+    const sotto = 10;
+    const hNome = righeNome.length * 12;
+    const hCodice = codice ? 10 : 0;
+    const hRif = riferimento ? 12 : 0;
+    const hDesc = righeDesc.length > 0 ? 3 + righeDesc.length * 10.5 : 0;
+    const altezza = sopra + hNome + hCodice + hRif + hDesc + sotto;
     this.serve(altezza);
-    if (pari) this.rettangolo(MARGINE, this.y - altezza, LARGHEZZA, altezza, SFONDO);
-    let yr = this.y - 6 - 8;
+    // la prima riga di testo: il suo baseline è quello delle celle
+    const base = this.y - sopra - 9;
+    let yr = base;
     for (const rn of righeNome) {
-      this.testo(rn, MARGINE + 6, yr, { corpo: 8.5, f: this.grassetto });
-      yr -= 10.5;
+      this.testo(rn, MARGINE, yr, { corpo: 9.2, f: this.grassetto });
+      yr -= 12;
     }
     if (codice) {
-      this.testo(`Cod. ${codice}`, MARGINE + 6, yr + 1.5, { corpo: 7, colore: GRIGIO_CHIARO });
-      yr -= 9.5;
+      this.testo(`Cod. ${codice}`, MARGINE, yr + 2, {
+        corpo: 6.8,
+        colore: GRIGIO_CHIARO,
+      });
+      yr -= 10;
     }
     if (riferimento) {
       const et = "Riferimento: ";
-      this.testo(et, MARGINE + 6, yr + 1, { corpo: 8, colore: GRIGIO });
-      this.testo(riferimento, MARGINE + 6 + this.larghezza(et, 8), yr + 1, {
+      this.testo(et, MARGINE, yr + 2, { corpo: 8, colore: GRIGIO });
+      this.testo(riferimento, MARGINE + this.larghezza(et, 8), yr + 2, {
         corpo: 8,
         f: this.grassetto,
+        colore: ROSSO,
       });
-      yr -= 11;
+      yr -= 12;
     }
-    for (const rd of righeDesc) {
-      this.testo(rd, MARGINE + 6, yr + 1, { corpo: 7.5, f: this.corsivo, colore: GRIGIO });
-      yr -= 9;
+    if (righeDesc.length > 0) {
+      yr -= 3;
+      for (const rd of righeDesc) {
+        this.testo(rd, MARGINE + RIENTRO, yr + 2, {
+          corpo: 8,
+          f: this.corsivo,
+          colore: GRIGIO,
+        });
+        yr -= 10.5;
+      }
     }
-    let x = MARGINE + 6 + lNome + 6;
+    let x = MARGINE + lNome + 8;
     for (const c of celle) {
-      this.testo(c.valore, x, this.y - 6 - 8, {
-        corpo: 8.5,
-        f: c.f,
-        colore: c.colore,
+      this.testo(c.valore, x, base, {
+        corpo: c.corpo ?? 8.5,
+        f: c.f ?? this.font,
+        colore: c.colore ?? GRIGIO,
         ...(c.destra ? { aDestraDi: x + c.l } : {}),
       });
-      x += c.l + 6;
+      x += c.l + 8;
     }
     this.y -= altezza;
     this.linea(MARGINE, this.y, A4[0] - MARGINE, this.y, LINEA, 0.4);
@@ -348,41 +501,45 @@ class Foglio {
     const totale = pagine.length;
     const riga = rigaCartaIntestata();
     pagine.forEach((p, i) => {
-      const yLinea = MARGINE + PIEDE - 14;
+      const yLinea = PIEDE_LINEA;
       p.drawLine({
         start: { x: MARGINE, y: yLinea },
         end: { x: A4[0] - MARGINE, y: yLinea },
         thickness: 0.5,
         color: LINEA,
       });
-      const corpo = 6.8;
-      const s = san(riga);
-      // la riga aziendale sta a sinistra; se è lunga si accorcia da destra
-      const maxL = LARGHEZZA - 70;
-      let testoRiga = s;
-      while (this.font.widthOfTextAtSize(testoRiga, corpo) > maxL && testoRiga.length > 3)
-        testoRiga = testoRiga.slice(0, -4) + "...";
-      p.drawText(testoRiga, {
+      // il piccolo accento rosso anche in fondo: chiude la pagina
+      p.drawLine({
+        start: { x: MARGINE, y: yLinea },
+        end: { x: MARGINE + 18, y: yLinea },
+        thickness: 1.2,
+        color: ROSSO,
+      });
+      const corpo = 6.6;
+      const num = `Pagina ${i + 1} di ${totale}`;
+      const lNum = this.font.widthOfTextAtSize(num, corpo);
+      // la riga aziendale ha tutta la larghezza per sé, così non si
+      // accorcia mai (l'«accorcia» resta come rete di sicurezza); sotto,
+      // la nota a sinistra e il numero di pagina a destra
+      p.drawText(accorcia(riga, this.font, corpo, LARGHEZZA), {
         x: MARGINE,
         y: yLinea - 11,
         size: corpo,
         font: this.font,
         color: GRIGIO_CHIARO,
       });
-      const num = `Pagina ${i + 1} di ${totale}`;
       p.drawText(num, {
-        x: A4[0] - MARGINE - this.font.widthOfTextAtSize(num, corpo),
-        y: yLinea - 11,
+        x: A4[0] - MARGINE - lNum,
+        y: yLinea - 21,
         size: corpo,
         font: this.font,
-        color: GRIGIO_CHIARO,
+        color: GRIGIO,
       });
       if (nota) {
-        const sn = san(nota);
-        p.drawText(sn, {
+        p.drawText(accorcia(nota, this.corsivo, 6.4, LARGHEZZA - lNum - 16), {
           x: MARGINE,
           y: yLinea - 21,
-          size: 6.5,
+          size: 6.4,
           font: this.corsivo,
           color: GRIGIO_CHIARO,
         });
@@ -459,27 +616,34 @@ export async function generaPreventivoVociPdf(
 
   // colonne: Servizio | Q.tà — il codice sta sotto al nome, la
   // descrizione si prende quasi tutto il foglio
-  const lQta = 36;
-  const lNome = LARGHEZZA - lQta - 18;
-  for (const sez of d.sezioni) {
-    f.titoloSezione(sez.titolo);
+  const lQta = 40;
+  const lNome = LARGHEZZA - lQta - 8;
+  d.sezioni.forEach((sez, n) => {
+    f.titoloSezione(sez.titolo, n + 1);
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       { nome: "Q.tà", l: lQta, destra: true },
     ]);
-    sez.righe.forEach((r, i) =>
+    for (const r of sez.righe)
       f.rigaTabella(
         r.nome,
         r.descrizione,
         lNome,
-        [{ valore: r.quantita, l: lQta, destra: true }],
-        i % 2 === 1,
+        [
+          {
+            valore: r.quantita,
+            l: lQta,
+            destra: true,
+            f: f.grassetto,
+            colore: SCURO,
+            corpo: 10,
+          },
+        ],
         r.codice,
         r.riferimento,
-      ),
-    );
-    f.y -= 14;
-  }
+      );
+    f.y -= 24;
+  });
 
   return await f.chiudi(
     "Scheda d'ordine per l'archivio del cliente: descrive i servizi dell'offerta, senza la parte economica.",
@@ -500,22 +664,24 @@ export async function generaPreventivoPdf(
   // circa due terzi del foglio.
   // Niente colonna IVA sulle righe (19/09/2026, richiesta dell'utente):
   // l'IVA si legge nel riepilogo in fondo, e il testo respira.
+  // «Prezzo netto» è l'intestazione più larga: la sua colonna la contiene
+  // per intero, così i nomi delle colonne non si toccano fra loro.
   const C = [
     { chiave: "quantita", nome: "Q.tà", l: 22, destra: true },
-    { chiave: "prezzo", nome: "Prezzo netto", l: 54, destra: true },
-    { chiave: "sconto", nome: "Sconto", l: 32, destra: true },
-    { chiave: "subtot", nome: "Subtotale", l: 60, destra: true },
+    { chiave: "prezzo", nome: "Prezzo netto", l: 62, destra: true },
+    { chiave: "sconto", nome: "Sconto", l: 34, destra: true },
+    { chiave: "subtot", nome: "Subtotale", l: 64, destra: true },
   ] as const;
   const fisse = C.reduce((t, c) => t + c.l, 0);
-  const lNome = LARGHEZZA - fisse - (C.length + 1) * 6 - 6;
+  const lNome = LARGHEZZA - fisse - C.length * 8;
 
-  for (const sez of d.sezioni) {
-    f.titoloSezione(sez.titolo);
+  d.sezioni.forEach((sez, n) => {
+    f.titoloSezione(sez.titolo, n + 1);
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       ...C.map((c) => ({ nome: c.nome, l: c.l, destra: c.destra })),
     ]);
-    sez.righe.forEach((r, i) =>
+    for (const r of sez.righe)
       f.rigaTabella(
         r.nome,
         r.descrizione,
@@ -523,82 +689,105 @@ export async function generaPreventivoPdf(
         [
           { valore: r.quantita, l: C[0].l, destra: true },
           { valore: r.prezzo, l: C[1].l, destra: true },
-          { valore: r.sconto, l: C[2].l, destra: true, colore: VERDE },
-          { valore: r.subtot, l: C[3].l, destra: true, f: f.grassetto },
+          // lo sconto è verde solo quando c'è: il «-» resta un grigio leggero
+          {
+            valore: r.sconto,
+            l: C[2].l,
+            destra: true,
+            colore: /\d/.test(r.sconto) ? VERDE : GRIGIO_CHIARO,
+          },
+          // il subtotale è la voce più forte della riga
+          {
+            valore: r.subtot,
+            l: C[3].l,
+            destra: true,
+            f: f.grassetto,
+            colore: SCURO,
+            corpo: 10,
+          },
         ],
-        i % 2 === 1,
         r.codice,
         r.riferimento,
-      ),
-    );
-    f.y -= 14;
-  }
+      );
+    f.y -= 24;
+  });
 
-  // ── il riepilogo: un riquadro a destra, il totale in fascia rossa ──────
-  const boxW = 300;
-  const boxX = A4[0] - MARGINE - boxW;
+  // ── IL RIEPILOGO: a tutta larghezza come le tabelle sopra, la modalità
+  // a sinistra e le cifre a destra su righe eleganti; il totale grande in
+  // rosso su bianco, sottolineato da un filetto rosso spesso da margine a
+  // margine ──────────────────────────────────────────────────────────────
+  const destra = A4[0] - MARGINE;
   const righeBox = d.riepilogo.length;
-  const boxH = 18 + 18 + righeBox * 16 + 8;
-  f.serve(boxH + 44 + 30);
-  f.titoloSezione("Riepilogo costi");
+  const passo = 18;
+  const hTitolo = 36;
+  const hTabella = 16 + righeBox * passo;
+  // (il 14 della cifra: vedi il totale qui sotto, misurato e nero)
+  const hTotale = 14 + 14 + 8 + 3;
+  const hNota = 18 + 20;
+  // tutto il riepilogo si tiene su una pagina sola: o ci sta, o va a capo
+  f.serve(hTitolo + hTabella + hTotale + hNota);
+  f.titoloSezione("Riepilogo costi", d.sezioni.length + 1);
   const top = f.y;
-  f.rettangolo(boxX, top - boxH, boxW, boxH, SFONDO);
-  // intestazione del riquadro
-  const R = [
-    { nome: "Modalità", l: 96, destra: false },
-    { nome: d.colImponibile, l: 78, destra: true },
-    { nome: "IVA", l: 48, destra: true },
-    { nome: "Totale", l: boxW - 96 - 78 - 48 - 30, destra: true },
+  const R: Colonna[] = [
+    { nome: "Modalità", l: LARGHEZZA - 120 - 70 - 90 - 8 * 3, destra: false },
+    { nome: d.colImponibile, l: 120, destra: true },
+    { nome: "IVA", l: 70, destra: true },
+    { nome: "Totale", l: 90, destra: true },
   ];
   {
-    let x = boxX + 8;
+    let x = MARGINE;
     for (const c of R) {
-      f.testo(c.nome, x, top - 13, {
-        corpo: 7,
-        f: f.grassetto,
+      f.etichetta(c.nome, x, top - 9, {
+        corpo: 6.4,
+        traccia: 0.8,
         colore: GRIGIO,
         ...(c.destra ? { aDestraDi: x + c.l } : {}),
       });
-      x += c.l + 6;
+      x += c.l + 8;
     }
-    f.linea(boxX + 8, top - 18, boxX + boxW - 8, top - 18, LINEA, 0.5);
+    f.linea(MARGINE, top - 15, destra, top - 15, LINEA_FORTE, 0.6);
   }
-  let yR = top - 31;
+  let yFondoRiga = top - 16;
   for (const riga of d.riepilogo) {
     const valori = [riga.modalita, riga.imponibile, riga.iva, riga.totale];
-    let x = boxX + 8;
+    let x = MARGINE;
     for (let i = 0; i < R.length; i++) {
-      f.testo(valori[i], x, yR, {
+      const ultima = i === R.length - 1;
+      f.testo(valori[i], x, yFondoRiga - passo + 6, {
         corpo: 8.5,
-        f: i === 3 ? f.grassetto : f.font,
+        f: ultima ? f.grassetto : f.font,
+        colore: ultima || i === 0 ? SCURO : GRIGIO,
         ...(R[i].destra ? { aDestraDi: x + R[i].l } : {}),
       });
-      x += R[i].l + 6;
+      x += R[i].l + 8;
     }
-    yR -= 16;
+    yFondoRiga -= passo;
+    f.linea(MARGINE, yFondoRiga, destra, yFondoRiga, LINEA, 0.4);
   }
-  f.y = top - boxH;
-  // la fascia rossa del totale, sotto al riquadro
-  const fasciaH = 26;
-  f.rettangolo(boxX, f.y - fasciaH, boxW, fasciaH, ROSSO);
-  f.testo("TOTALE DA PAGARE", boxX + 10, f.y - 17, {
-    corpo: 8.5,
-    f: f.grassetto,
-    colore: BIANCO,
+  // il totale: etichetta in maiuscoletto a sinistra e la cifra a destra.
+  // ⚠️ MISURATA E NERA (19/09/2026, richiesta dell'utente): prima era 22
+  // punti in rosso e gridava troppo. Resta la voce più forte del foglio,
+  // ma per peso e posizione, non per colore; il rosso resta nel filetto
+  // che la sottolinea, che è l'accento del marchio.
+  const yTot = yFondoRiga - 14 - 14;
+  f.etichetta("TOTALE DA PAGARE", MARGINE, yTot + 1, {
+    corpo: 7.5,
+    colore: SCURO,
   });
-  f.testo(d.totaleTxt, 0, f.y - 18, {
-    corpo: 13,
+  f.testo(d.totaleTxt, 0, yTot, {
+    corpo: 14,
     f: f.grassetto,
-    colore: BIANCO,
-    aDestraDi: boxX + boxW - 10,
+    colore: SCURO,
+    aDestraDi: destra,
   });
-  f.y -= fasciaH + 14;
-  f.testo(
-    "Prezzi in Euro, IVA esclusa: l'IVA è indicata nel riepilogo. I canoni sono da intendersi per il periodo indicato.",
-    MARGINE,
-    f.y,
-    { corpo: 7.5, colore: GRIGIO },
-  );
+  f.linea(MARGINE, yTot - 8, destra, yTot - 8, ROSSO, 1.6);
+  f.y = yTot - 8 - 3 - 18;
+  const nota =
+    "Prezzi in Euro, IVA esclusa: l'IVA è indicata nel riepilogo. I canoni sono da intendersi per il periodo indicato.";
+  for (const r of spezza(nota, f.corsivo, 7.5, LARGHEZZA)) {
+    f.testo(r, MARGINE, f.y, { corpo: 7.5, f: f.corsivo, colore: GRIGIO });
+    f.y -= 10;
+  }
 
   return await f.chiudi("Preventivo generato dal CRM Scalaweb.");
 }
