@@ -11,6 +11,7 @@
 // restano manuali. Risponde con una frase pronta da mostrare a video.
 import { RICORRENZE, RIC_LABELS } from "@/lib/preventivo-store";
 import type { PreventivoInviato } from "@/lib/archivio-preventivi-store";
+import { getContatto } from "@/lib/contatti-store";
 
 export async function archiviaClienteAccettato(
   p: PreventivoInviato,
@@ -51,6 +52,7 @@ export async function archiviaClienteAccettato(
           numero: numeroTxt,
           numeroVecchio: p.numeroVecchio || undefined,
           cliente: p.cliente,
+          clientePiva: getContatto(p.contattoId)?.partitaIva?.trim() || undefined,
           dataTxt: new Date(p.data).toLocaleDateString("it-IT"),
           scadenzaTxt: p.scadenza
             ? new Date(p.scadenza).toLocaleDateString("it-IT")

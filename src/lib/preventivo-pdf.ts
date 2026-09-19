@@ -40,6 +40,8 @@ export type PreventivoPdfDati = {
    *  cliente li conosce con quella, quindi si stampa accanto alla nuova. */
   numeroVecchio?: string;
   cliente?: string;
+  /** la partita IVA del cliente, dall'anagrafica dell'azienda (se c'è) */
+  clientePiva?: string;
   dataTxt: string;
   /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
   validitaTxt?: string;
@@ -387,6 +389,7 @@ function metaOfferta(d: {
   numero?: string;
   numeroVecchio?: string;
   cliente?: string;
+  clientePiva?: string;
   dataTxt: string;
   validitaTxt?: string;
 }): [string, string][] {
@@ -394,6 +397,8 @@ function metaOfferta(d: {
   if (d.numero) meta.push(["Offerta n.", d.numero]);
   if (d.numeroVecchio) meta.push(["Vostro riferimento", d.numeroVecchio]);
   if (d.cliente) meta.push(["Cliente", d.cliente]);
+  // la partita IVA del cliente, se è scritta nella sua anagrafica
+  if (d.clientePiva) meta.push(["P.IVA cliente", d.clientePiva]);
   meta.push(["Data", d.dataTxt]);
   // ⚠️ NIENTE «Esecuzione lavori entro il …» (08/09/2026, richiesta
   // dell'utente): al cliente, in fase di offerta, quella data non serve —
@@ -413,6 +418,7 @@ export type PreventivoVociDati = {
   /** anche qui: il cliente riconosce il preventivo dal numero di prima */
   numeroVecchio?: string;
   cliente?: string;
+  clientePiva?: string;
   dataTxt: string;
   /** «Offerta valida fino al …»: 15 giorni dall'emissione (regola di casa). */
   validitaTxt?: string;

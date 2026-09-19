@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { nomeFileOfferta } from "@/lib/preventivo-pdf";
 import { useRole } from "@/components/role-context";
 import { useSconti } from "@/lib/sconti-store";
-import { useContatti, addContatto } from "@/lib/contatti-store";
+import { useContatti, addContatto, getContatto } from "@/lib/contatti-store";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
@@ -222,6 +222,8 @@ export function PreventivoBuilder() {
             numero: n ? `PREV-${String(n).padStart(4, "0")}` : undefined,
             numeroVecchio: inArchivio.numeroVecchio || undefined,
             cliente: prev.cliente || undefined,
+            // la partita IVA del cliente, se sta nella sua anagrafica
+            clientePiva: getContatto(prev.clienteId)?.partitaIva?.trim() || undefined,
             dataTxt: new Date(inArchivio.data).toLocaleDateString("it-IT"),
             // regola di casa: ogni offerta vale 15 giorni dall'emissione
             validitaTxt: validitaOfferta(inArchivio.data).toLocaleDateString("it-IT"),
