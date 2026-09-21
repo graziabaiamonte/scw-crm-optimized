@@ -218,6 +218,37 @@ function PannelloParametri() {
 
   return (
     <section className="space-y-4">
+      {/* CONDIZIONI DI PAGAMENTO STANDARD (21/09/2026, richiesta
+          dell'utente): il testo di casa, quello che finisce in fondo al
+          preventivo quando il cliente non ne ha uno suo. Un preventivo non
+          si esporta finché non c'è, qui o sull'anagrafica dell'azienda. */}
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
+        <h2 className="text-sm font-semibold text-slate-800">
+          Condizioni di pagamento standard
+        </h2>
+        <p className="text-xs text-slate-500">
+          Modalità, tempi e clausole che chiudono il preventivo. Valgono per
+          tutti i clienti; se un&apos;azienda ha condizioni sue, si scrivono
+          nella sua anagrafica e vincono su queste. Sul singolo preventivo il
+          testo si può ancora correggere prima di salvarlo, e da quel momento
+          resta suo. Più righe: si va a capo dove vai a capo tu.
+        </p>
+        <textarea
+          defaultValue={imp.condizioniPagamentoStandard ?? ""}
+          onBlur={(e) =>
+            setImpostazione("condizioniPagamentoStandard", e.target.value.trim())
+          }
+          rows={4}
+          placeholder={
+            "Es. 50% all'ordine, saldo alla consegna. Bonifico a 30 giorni data fattura.\nCanoni: rata anticipata con addebito SDD.\nPrezzi IVA esclusa."
+          }
+          className="input w-full text-xs"
+        />
+        <p className="text-[11px] text-slate-400">
+          Si salva quando esci dal riquadro.
+        </p>
+      </div>
+
       <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="text-sm font-semibold text-slate-800">
           Parametri economici (Rendiconto clienti)

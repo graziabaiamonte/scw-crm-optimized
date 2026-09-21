@@ -664,6 +664,7 @@ const TABELLE: Tabella[] = [
       ["scadenza", "scadenza"],
       ["durataMesi", "durata_mesi"],
       ["senzaRaggruppamenti", "senza_raggruppamenti", false], // blocco 43
+      ["condizioniPagamento", "condizioni_pagamento"], // blocco 44
       ["data", "data"],
       ["inviatoAt", "inviato_at"],
       ["modificatoAt", "modificato_at"],

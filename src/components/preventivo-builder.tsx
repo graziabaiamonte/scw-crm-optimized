@@ -39,6 +39,7 @@ import {
   setScadenza,
   setDurataMesi,
   setSenzaRaggruppamenti,
+  setCondizioniPagamento,
   setIdArchivio,
   resetPreventivo,
   totaliPreventivo,
@@ -58,6 +59,7 @@ import {
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
 import { useNumeri } from "@/lib/progressivi-store";
+import { useImpostazioni } from "@/lib/impostazioni-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 import {
   archiviaPreventivo,
@@ -164,8 +166,35 @@ export function PreventivoBuilder() {
   const [pdfUnicoLavora, setPdfUnicoLavora] = useState(false);
   const [pdfUnicoErr, setPdfUnicoErr] = useState("");
 
+  // ── LE CONDIZIONI DI PAGAMENTO (21/09/2026) ──────────────────────────
+  // Da dove arriva il testo, in ordine: quello dell'azienda in anagrafica,
+  // altrimenti lo standard di casa. Quello che si vede nel riquadro è
+  // sempre il testo DEL PREVENTIVO: il precompilato lo riempie una volta,
+  // poi comanda quello che c'è scritto lì.
+  const impostazioni = useImpostazioni();
+  const daCliente = getContatto(prev.clienteId)?.condizioniPagamento?.trim() || "";
+  const daStandard = impostazioni.condizioniPagamentoStandard?.trim() || "";
+  const pagamentoTxt = prev.condizioniPagamento ?? "";
+  // Il precompilato scatta solo su un preventivo che NON ha ancora un suo
+  // testo (nulla, non stringa vuota): se l'hai svuotato apposta resta
+  // vuoto, e l'avviso rosso te lo ricorda. Cambiando preventivo il campo
+  // torna nullo e il precompilato riparte col cliente giusto.
+  useEffect(() => {
+    if (prev.condizioniPagamento != null) return;
+    const testo = daCliente || daStandard;
+    if (testo) setCondizioniPagamento(testo);
+  }, [prev.condizioniPagamento, daCliente, daStandard]);
+
   const scaricaPdfUnico = async () => {
     if (!inArchivio) return;
+    // senza le condizioni di pagamento non si esporta: il documento
+    // uscirebbe senza dire come e quando si paga
+    if (!pagamentoTxt.trim()) {
+      setPdfUnicoErr(
+        "Mancano le diciture di pagamento: mettile in Super Admin o sull'anagrafica dell'azienda.",
+      );
+      return;
+    }
     setPdfUnicoErr("");
     setPdfUnicoLavora(true);
     try {
@@ -267,6 +296,8 @@ export function PreventivoBuilder() {
               pct > 0 ? `Imponibile (sconto -${pctTxt}%)` : "Imponibile",
             riepilogo,
             totaleTxt: euro(totaliPreventivo(prev.righe, pct).totale),
+            // il riquadro «Pagamento» in fondo al documento
+            pagamentoTxt: pagamentoTxt.trim() || undefined,
           },
         }),
       });
@@ -307,6 +338,9 @@ export function PreventivoBuilder() {
     assegnatiA: assegnati,
     // come va impaginato il documento: viaggia col preventivo
     senzaRaggruppamenti: prev.senzaRaggruppamenti || undefined,
+    // le condizioni di pagamento sono fotografate qui: cambiare domani lo
+    // standard di casa non riscrive i preventivi già fatti
+    condizioniPagamento: pagamentoTxt.trim() || undefined,
   });
 
   // Salva senza inviare: il preventivo compare in elenco come BOZZA.
@@ -784,6 +818,55 @@ export function PreventivoBuilder() {
                 sempre stato, oppure tutte le voci di seguito e un totale
                 unico. È una scelta DI QUESTO preventivo: si salva con lui,
                 e per cambiarla si rimette la spunta e si risalva. */}
+            {/* IL PAGAMENTO (21/09/2026, richiesta dell'utente): il testo
+                che chiude il documento — modalità, tempi e clausole.
+                Arriva precompilato dall'anagrafica del cliente, o dallo
+                standard di Super Admin se il cliente non ne ha uno; qui si
+                corregge, e salvando diventa di QUESTO preventivo. Se non
+                c'è da nessuna parte, l'esportazione è bloccata. */}
+            <div className="w-full rounded-lg border border-slate-200 px-2.5 py-2">
+              <div className="mb-1 flex flex-wrap items-baseline gap-2">
+                <span className="text-[11px] font-medium text-slate-500">
+                  Condizioni di pagamento
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {daCliente
+                    ? "precompilate dall'anagrafica del cliente"
+                    : daStandard
+                      ? "precompilate dallo standard di Super Admin"
+                      : "scrivile qui: finiscono in fondo al documento"}
+                </span>
+                {daCliente && (
+                  <button
+                    type="button"
+                    onClick={() => setCondizioniPagamento(daCliente)}
+                    className="text-[11px] font-medium text-blue-600 hover:underline"
+                  >
+                    riprendi dal cliente
+                  </button>
+                )}
+              </div>
+              <textarea
+                value={pagamentoTxt}
+                onChange={(e) => setCondizioniPagamento(e.target.value)}
+                rows={3}
+                placeholder="Es. 50% all'ordine, saldo alla consegna. Bonifico a 30 giorni data fattura."
+                className="input w-full text-xs"
+              />
+              {/* MANCANO DA TUTTE LE PARTI (21/09/2026, richiesta
+                  dell'utente): l'avviso non dice «scrivile qui» ma manda a
+                  metterle dove restano — in Super Admin, o sull'azienda se
+                  quel cliente ha condizioni sue. Qui si può comunque
+                  correggerle per questo preventivo soltanto. */}
+              {!pagamentoTxt.trim() && (
+                <p className="mt-1 text-[11px] font-medium text-red-600">
+                  Mancano le diciture di pagamento: vanno messe in Super
+                  Admin come standard di casa, e sull&apos;anagrafica
+                  dell&apos;azienda se questo cliente ne ha di sue. Finché
+                  mancano, il documento non si esporta.
+                </p>
+              )}
+            </div>
             <fieldset className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5">
               <legend className="px-1 text-[11px] font-medium text-slate-500">
                 Nel documento
@@ -816,14 +899,25 @@ export function PreventivoBuilder() {
             {/* I pulsanti "Invia al cliente/capo/venditore" sono stati tolti
                 da qui: semmai l'invio si farà dall'elenco, scegliendo uno o
                 più preventivi. Il PDF invece resta. */}
-            <a
-              href="/stampa-preventivo"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              <FileDown className="h-4 w-4" /> Scarica PDF
-            </a>
+            {/* senza le diciture di pagamento la stampa è chiusa: il
+                documento uscirebbe senza dire come e quando si paga */}
+            {pagamentoTxt.trim() ? (
+              <a
+                href="/stampa-preventivo"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                <FileDown className="h-4 w-4" /> Scarica PDF
+              </a>
+            ) : (
+              <span
+                title="Mancano le diciture di pagamento: mettile in Super Admin o sull'anagrafica dell'azienda"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-400"
+              >
+                <FileDown className="h-4 w-4" /> Scarica PDF
+              </span>
+            )}
             {/* IL PDF UNICO: preventivo + contratto compilato in un file
                 solo (il contratto lo sceglie il Pagamento: canoni → Rateale).
                 Solo per preventivi SALVATI: servono numero e date. */}

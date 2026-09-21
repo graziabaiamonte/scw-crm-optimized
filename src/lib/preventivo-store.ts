@@ -134,6 +134,14 @@ export type Preventivo = {
    * si cambia risalvandolo.
    */
   senzaRaggruppamenti?: boolean;
+  /**
+   * CONDIZIONI DI PAGAMENTO (21/09/2026, richiesta dell'utente): il testo
+   * che va in fondo al documento. Arriva precompilato — prima si guarda
+   * l'anagrafica del cliente, poi lo standard di Super Admin — ma qui si
+   * può cambiare, e salvando diventa di QUESTO preventivo: cambiare domani
+   * lo standard non tocca i preventivi già fatti.
+   */
+  condizioniPagamento?: string;
   /** se presente si sta MODIFICANDO un preventivo già in archivio */
   idArchivio?: string;
 };
@@ -291,6 +299,17 @@ export function setDurataMesi(mesi: number | null) {
     durataMesi: mesi != null && mesi > 0 ? Math.round(mesi) : undefined,
   });
 }
+/**
+ * Il testo delle condizioni di pagamento, in fondo al documento.
+ *
+ * ⚠️ IL VUOTO SI SCRIVE, NON SI CANCELLA: qui si salva anche la stringa
+ * vuota. «Mai compilato» (nulla) e «svuotato apposta» ("") sono due cose
+ * diverse — solo sul primo scatta il precompilato dall'anagrafica o dallo
+ * standard, altrimenti il testo che hai tolto tornerebbe da solo.
+ */
+export function setCondizioniPagamento(testo: string) {
+  write({ ...read(), condizioniPagamento: testo });
+}
 /** Con o senza i raggruppamenti per pagamento nel documento finale. */
 export function setSenzaRaggruppamenti(senza: boolean) {
   write({ ...read(), senzaRaggruppamenti: senza || undefined });
@@ -329,6 +348,7 @@ export function caricaPreventivo(p: {
   data?: string;
   inviatoAt?: string;
   senzaRaggruppamenti?: boolean;
+  condizioniPagamento?: string;
 }) {
   write({
     righe: conChiave(p.righe),
@@ -338,6 +358,7 @@ export function caricaPreventivo(p: {
     durataMesi: p.durataMesi,
     // la scelta su come impaginarlo viaggia col preventivo
     senzaRaggruppamenti: p.senzaRaggruppamenti || undefined,
+    condizioniPagamento: p.condizioniPagamento || undefined,
     // un preventivo archiviato senza voce dell'anagrafica ma con una
     // percentuale era stato scontato a mano: si riapre così
     scontoId: p.scontoId ?? (p.scontoPct ? SCONTO_PERSONALIZZATO : ""),

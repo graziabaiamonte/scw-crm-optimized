@@ -55,12 +55,22 @@ export type PreventivoPdfDati = {
   colImponibile: string; // "Imponibile" o "Imponibile (sconto -10%)"
   riepilogo: RiepilogoPdf[];
   totaleTxt: string;
+  /**
+   * CONDIZIONI DI PAGAMENTO (21/09/2026, richiesta dell'utente): il testo
+   * in fondo al documento — modalità, tempi e clausole. Arriva già scritto
+   * da chi chiama (anagrafica del cliente o standard di casa, con la
+   * possibilità di correggerlo sul preventivo). Più righe: si va a capo
+   * dove c'è un «a capo» e dove la riga non ci sta.
+   */
+  pagamentoTxt?: string;
 };
 
 // ── colori della stampa ─────────────────────────────────────────────────
 const SCURO = rgb(0.07, 0.09, 0.14);
 const GRIGIO = rgb(0.42, 0.46, 0.53);
 const GRIGIO_CHIARO = rgb(0.6, 0.64, 0.7);
+/** il fondo chiarissimo del riquadro «Pagamento» */
+const SFONDO = rgb(0.968, 0.973, 0.98);
 /** il filetto sottile che separa le righe */
 const LINEA = rgb(0.86, 0.88, 0.91);
 /** il filetto un po' più deciso sotto le intestazioni delle colonne */
@@ -798,8 +808,17 @@ export async function generaPreventivoPdf(
   // (il 14 della cifra: vedi il totale qui sotto, misurato e nero)
   const hTotale = 14 + 14 + 8 + 3;
   const hNota = 18 + 20;
-  // tutto il riepilogo si tiene su una pagina sola: o ci sta, o va a capo
-  f.serve(hTitolo + hTabella + hTotale + hNota);
+  /**
+   * La CHIUSURA sta tutta insieme (21/09/2026): riepilogo, totale, riquadro
+   * del pagamento e nota. Prenotare solo il riepilogo lasciava il pagamento
+   * da solo sulla pagina dopo, con tre quarti di foglio bianco.
+   */
+  const pagamento = (d.pagamentoTxt ?? "").trim();
+  const righePag = pagamento
+    ? pagamento.split(/\n/).flatMap((r) => spezza(r, f.font, 8, LARGHEZZA - 24))
+    : [];
+  const hPagamento = pagamento ? 12 + 12 + righePag.length * 11 + 12 + 22 : 0;
+  f.serve(hTitolo + hTabella + hTotale + hPagamento + hNota);
   f.titoloSezione("Riepilogo costi", nSez + 1);
   const top = f.y;
   /**
@@ -870,6 +889,31 @@ export async function generaPreventivoPdf(
   });
   f.linea(MARGINE, yTot - 8, destra, yTot - 8, ROSSO, 1.6);
   f.y = yTot - 8 - 3 - 18;
+
+  /**
+   * IL PAGAMENTO (21/09/2026, richiesta dell'utente): modalità, tempi e
+   * clausole, in fondo al documento sotto al totale. Un riquadro chiaro
+   * con l'etichetta in maiuscoletto: si vede che è una cosa a sé, e non si
+   * confonde con la nota sui prezzi qui sotto.
+   */
+  if (pagamento) {
+    const hPag = hPagamento - 22;
+    f.serve(hPag + 24);
+    const topPag = f.y - 6;
+    f.rettangolo(MARGINE, topPag - hPag, LARGHEZZA, hPag, SFONDO);
+    f.rettangolo(MARGINE, topPag - hPag, 3, hPag, ROSSO);
+    f.etichetta("Pagamento", MARGINE + 12, topPag - 15, {
+      corpo: 7,
+      colore: GRIGIO,
+    });
+    let yPag = topPag - 15 - 14;
+    for (const r of righePag) {
+      f.testo(r, MARGINE + 12, yPag, { corpo: 8 });
+      yPag -= 11;
+    }
+    f.y = topPag - hPag - 16;
+  }
+
   const nota =
     "Prezzi in Euro, IVA esclusa: l'IVA è indicata nel riepilogo. I canoni sono da intendersi per il periodo indicato.";
   for (const r of spezza(nota, f.corsivo, 7.5, LARGHEZZA)) {

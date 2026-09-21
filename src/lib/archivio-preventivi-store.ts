@@ -81,6 +81,12 @@ export type PreventivoInviato = {
    * con lui e si cambia risalvandolo.
    */
   senzaRaggruppamenti?: boolean;
+  /**
+   * CONDIZIONI DI PAGAMENTO (21/09/2026): il testo in fondo al documento,
+   * fotografato al salvataggio. Cambiare lo standard di casa o le
+   * condizioni del cliente non riscrive i preventivi già fatti.
+   */
+  condizioniPagamento?: string;
   scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
   /** IL NUMERO DI PRIMA (02/09/2026, richiesta dell'utente): caricando i
    *  preventivi vecchi, quelli avevano già una loro numerazione, e il

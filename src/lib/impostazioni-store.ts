@@ -32,6 +32,14 @@ export type Impostazioni = {
   costoOrarioMedio?: number;
   /** €/h di costi fissi spalmati sulle ore (il "5" del Rendiconto). */
   costiFissiOrari?: number;
+  /**
+   * CONDIZIONI DI PAGAMENTO STANDARD (21/09/2026, richiesta dell'utente).
+   * Il testo di casa, quello che finisce in fondo al preventivo quando il
+   * cliente non ne ha uno suo. Nasce VUOTO apposta: lo si scrive la prima
+   * volta dal preventivo, col pulsante «salva come standard», così esce da
+   * un caso vero invece che a tavolino. Testo libero, anche su più righe.
+   */
+  condizioniPagamentoStandard?: string;
   // ── Soglie campagne (semafori della diagnosi KPI) ──
   /** CTR minimo accettabile (frazione: 0,01 = 1%). */
   ctrMinimo?: number;

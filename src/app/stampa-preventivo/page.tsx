@@ -46,6 +46,10 @@ export default function StampaPreventivoPage() {
    * un totale unico invece di uno per modalità.
    */
   const senza = !!(inviato ? inviato.senzaRaggruppamenti : bozza.senzaRaggruppamenti);
+  /** Le condizioni di pagamento, come sono state salvate sul preventivo. */
+  const pagamentoTxt = (
+    (inviato ? inviato.condizioniPagamento : bozza.condizioniPagamento) ?? ""
+  ).trim();
   /** I blocchi da stampare: uno per modalità, o uno solo senza titolo. */
   const blocchi = senza
     ? [{ chiave: "tutto", titolo: "", righe: prev.righe }]
@@ -245,6 +249,36 @@ export default function StampaPreventivoPage() {
           Totale da pagare: {euro(totaliPreventivo(prev.righe, pct).totale)}
         </div>
       </div>
+
+      {/* IL PAGAMENTO (21/09/2026): modalità, tempi e clausole, in fondo
+          al documento. Il testo arriva dal preventivo, che lo ha preso
+          dall'anagrafica del cliente o dallo standard di Super Admin. */}
+      {pagamentoTxt && (
+        <div
+          style={{
+            marginTop: 22,
+            padding: "10px 12px",
+            background: "#f8fafc",
+            borderLeft: "3px solid #e2000f",
+            fontSize: 12,
+            lineHeight: 1.5,
+            whiteSpace: "pre-wrap",
+          }}
+        >
+          <div
+            style={{
+              fontSize: 10,
+              letterSpacing: 1,
+              textTransform: "uppercase",
+              color: "#64748b",
+              marginBottom: 4,
+            }}
+          >
+            Pagamento
+          </div>
+          {pagamentoTxt}
+        </div>
+      )}
 
       <p style={{ marginTop: 28, fontSize: 11, color: "#94a3b8" }}>
         Prezzi in Euro. I canoni sono da intendersi per periodo indicato. Preventivo
