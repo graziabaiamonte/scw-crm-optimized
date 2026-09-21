@@ -125,6 +125,15 @@ export type Preventivo = {
   scontoPct?: number;
   inviatoA?: Destinazione;
   inviatoAt?: string;
+  /**
+   * SENZA I RAGGRUPPAMENTI PER PAGAMENTO (21/09/2026, richiesta dell'utente).
+   * Di norma il documento divide le voci in «Una tantum», «Canone annuale»…
+   * e il riepilogo fa un totale per ciascuno. Con questo acceso le voci
+   * escono tutte di seguito, nell'ordine del preventivo, e il riepilogo fa
+   * un totale unico. È una scelta DI QUESTO preventivo: si salva con lui e
+   * si cambia risalvandolo.
+   */
+  senzaRaggruppamenti?: boolean;
   /** se presente si sta MODIFICANDO un preventivo già in archivio */
   idArchivio?: string;
 };
@@ -282,6 +291,10 @@ export function setDurataMesi(mesi: number | null) {
     durataMesi: mesi != null && mesi > 0 ? Math.round(mesi) : undefined,
   });
 }
+/** Con o senza i raggruppamenti per pagamento nel documento finale. */
+export function setSenzaRaggruppamenti(senza: boolean) {
+  write({ ...read(), senzaRaggruppamenti: senza || undefined });
+}
 export function inviaA(dest: Destinazione, at: string) {
   write({ ...read(), inviatoA: dest, inviatoAt: at });
 }
@@ -315,6 +328,7 @@ export function caricaPreventivo(p: {
   destinazione?: Destinazione;
   data?: string;
   inviatoAt?: string;
+  senzaRaggruppamenti?: boolean;
 }) {
   write({
     righe: conChiave(p.righe),
@@ -322,6 +336,8 @@ export function caricaPreventivo(p: {
     clienteId: p.contattoId,
     scadenza: p.scadenza,
     durataMesi: p.durataMesi,
+    // la scelta su come impaginarlo viaggia col preventivo
+    senzaRaggruppamenti: p.senzaRaggruppamenti || undefined,
     // un preventivo archiviato senza voce dell'anagrafica ma con una
     // percentuale era stato scontato a mano: si riapre così
     scontoId: p.scontoId ?? (p.scontoPct ? SCONTO_PERSONALIZZATO : ""),

@@ -365,6 +365,11 @@ class Foglio {
   /**
    * Il titolo di una sezione: numero «01» piccolo in rosso, titolo grande
    * e leggero, un filetto sotto.
+   *
+   * ⚠️ UNA SEZIONE PUÒ NON AVERE TITOLO (21/09/2026, richiesta dell'utente:
+   * poter togliere «Una tantum», «Canone annuale» dal documento). Chi
+   * chiama passa il titolo vuoto e le voci scorrono di seguito, senza
+   * annuncio e senza numero: questo metodo non viene proprio chiamato.
    */
   titoloSezione(t: string, numero: number, quantoSotto = H_RIGA_MINIMA) {
     // si tiene insieme all'intestazione delle colonne e a quello che il
@@ -679,8 +684,13 @@ export async function generaPreventivoVociPdf(
   // descrizione si prende quasi tutto il foglio
   const lQta = 40;
   const lNome = LARGHEZZA - lQta - 8;
-  d.sezioni.forEach((sez, n) => {
-    f.titoloSezione(sez.titolo, n + 1, quantoTenereUnito(f, sez.righe, lNome));
+  let nSez = 0;
+  d.sezioni.forEach((sez) => {
+    const quanto = quantoTenereUnito(f, sez.righe, lNome);
+    // una sezione senza titolo non si annuncia: le sue voci vanno di
+    // seguito (vedi `titoloSezione` per il perché)
+    if (sez.titolo.trim()) f.titoloSezione(sez.titolo, ++nSez, quanto);
+    else f.serve(H_INTESTAZIONE + quanto);
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       { nome: "Q.tà", l: lQta, destra: true },
@@ -736,8 +746,11 @@ export async function generaPreventivoPdf(
   const fisse = C.reduce((t, c) => t + c.l, 0);
   const lNome = LARGHEZZA - fisse - C.length * 8;
 
-  d.sezioni.forEach((sez, n) => {
-    f.titoloSezione(sez.titolo, n + 1, quantoTenereUnito(f, sez.righe, lNome));
+  let nSez = 0;
+  d.sezioni.forEach((sez) => {
+    const quanto = quantoTenereUnito(f, sez.righe, lNome);
+    if (sez.titolo.trim()) f.titoloSezione(sez.titolo, ++nSez, quanto);
+    else f.serve(H_INTESTAZIONE + quanto);
     f.intestazioneTabella([
       { nome: "Servizio", l: lNome, destra: false },
       ...C.map((c) => ({ nome: c.nome, l: c.l, destra: c.destra })),
@@ -787,11 +800,21 @@ export async function generaPreventivoPdf(
   const hNota = 18 + 20;
   // tutto il riepilogo si tiene su una pagina sola: o ci sta, o va a capo
   f.serve(hTitolo + hTabella + hTotale + hNota);
-  f.titoloSezione("Riepilogo costi", d.sezioni.length + 1);
+  f.titoloSezione("Riepilogo costi", nSez + 1);
   const top = f.y;
+  /**
+   * LA COLONNA «MODALITÀ» SPARISCE QUANDO NON SERVE (21/09/2026): senza i
+   * raggruppamenti per pagamento il riepilogo è una riga sola — imponibile,
+   * IVA e totale — e una colonna con l'intestazione sopra il vuoto farebbe
+   * la figura del campo dimenticato. Chi chiama manda la modalità vuota.
+   */
+  const conModalita = d.riepilogo.some((r) => r.modalita.trim() !== "");
+  const lModalita = LARGHEZZA - 120 - 70 - 90 - 8 * 3;
   const R: Colonna[] = [
-    { nome: "Modalità", l: LARGHEZZA - 120 - 70 - 90 - 8 * 3, destra: false },
-    { nome: d.colImponibile, l: 120, destra: true },
+    ...(conModalita
+      ? [{ nome: "Modalità", l: lModalita, destra: false }]
+      : []),
+    { nome: d.colImponibile, l: conModalita ? 120 : 120 + lModalita, destra: true },
     { nome: "IVA", l: 70, destra: true },
     { nome: "Totale", l: 90, destra: true },
   ];
@@ -810,14 +833,18 @@ export async function generaPreventivoPdf(
   }
   let yFondoRiga = top - 16;
   for (const riga of d.riepilogo) {
-    const valori = [riga.modalita, riga.imponibile, riga.iva, riga.totale];
+    const valori = conModalita
+      ? [riga.modalita, riga.imponibile, riga.iva, riga.totale]
+      : [riga.imponibile, riga.iva, riga.totale];
     let x = MARGINE;
     for (let i = 0; i < R.length; i++) {
       const ultima = i === R.length - 1;
+      // scuri il totale e la modalità (quando c'è), grigie le altre cifre
+      const forte = ultima || (conModalita && i === 0);
       f.testo(valori[i], x, yFondoRiga - passo + 6, {
         corpo: 8.5,
         f: ultima ? f.grassetto : f.font,
-        colore: ultima || i === 0 ? SCURO : GRIGIO,
+        colore: forte ? SCURO : GRIGIO,
         ...(R[i].destra ? { aDestraDi: x + R[i].l } : {}),
       });
       x += R[i].l + 8;

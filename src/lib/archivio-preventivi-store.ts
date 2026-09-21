@@ -74,6 +74,13 @@ export type PreventivoInviato = {
    * lo stato è «Accettato NO». È il dato delle statistiche sui persi.
    */
   motivoPerdita?: string;
+  /**
+   * SENZA I RAGGRUPPAMENTI PER PAGAMENTO (21/09/2026, richiesta dell'utente):
+   * le voci escono tutte di seguito, senza «Una tantum»/«Canone annuale», e
+   * il riepilogo fa un totale unico. Scelta di QUESTO preventivo: si salva
+   * con lui e si cambia risalvandolo.
+   */
+  senzaRaggruppamenti?: boolean;
   scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
   /** IL NUMERO DI PRIMA (02/09/2026, richiesta dell'utente): caricando i
    *  preventivi vecchi, quelli avevano già una loro numerazione, e il

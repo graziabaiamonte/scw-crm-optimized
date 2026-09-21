@@ -39,6 +39,21 @@ export default function StampaPreventivoPage() {
   const prev = inviato
     ? { righe: inviato.righe, cliente: inviato.cliente }
     : bozza;
+  /**
+   * SENZA I RAGGRUPPAMENTI PER PAGAMENTO (21/09/2026, scelta di questo
+   * preventivo): niente titoli «Una tantum», «Canone annuale», le voci
+   * tutte di seguito nell'ordine in cui stanno nel preventivo, e in fondo
+   * un totale unico invece di uno per modalità.
+   */
+  const senza = !!(inviato ? inviato.senzaRaggruppamenti : bozza.senzaRaggruppamenti);
+  /** I blocchi da stampare: uno per modalità, o uno solo senza titolo. */
+  const blocchi = senza
+    ? [{ chiave: "tutto", titolo: "", righe: prev.righe }]
+    : ORDER.map((ric) => ({
+        chiave: ric,
+        titolo: RIC_LABEL[ric],
+        righe: prev.righe.filter((r) => r.ricorrenza === ric),
+      })).filter((b) => b.righe.length > 0);
   const pct = inviato ? (inviato.scontoPct ?? 0) : pctScontoFinale(bozza, sconti);
   const pctTxt = String(pct).replace(".", ",");
   const dataDoc = inviato ? new Date(inviato.data) : new Date();
@@ -120,14 +135,12 @@ export default function StampaPreventivoPage() {
       </div>
 
       {/* Dettaglio per ricorrenza */}
-      {ORDER.map((ric) => {
-        const righe = prev.righe.filter((r) => r.ricorrenza === ric);
-        if (righe.length === 0) return null;
+      {blocchi.map(({ chiave, titolo, righe }) => {
         return (
-          <div key={ric} style={{ marginBottom: 18 }}>
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>
-              {RIC_LABEL[ric]}
-            </div>
+          <div key={chiave} style={{ marginBottom: 18 }}>
+            {titolo && (
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>{titolo}</div>
+            )}
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
                 <tr style={{ background: "#f1f5f9", textAlign: "left" }}>
@@ -186,7 +199,9 @@ export default function StampaPreventivoPage() {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ background: "#f1f5f9" }}>
-              <th style={cellH}>Modalità</th>
+              {/* senza raggruppamenti la modalità non c'è: la colonna
+                  sparisce invece di restare vuota sotto al suo nome */}
+              {!senza && <th style={cellH}>Modalità</th>}
               <th style={{ ...cellH, textAlign: "right" }}>
                 Imponibile{pct > 0 ? ` (sconto -${pctTxt}%)` : ""}
               </th>
@@ -195,14 +210,18 @@ export default function StampaPreventivoPage() {
             </tr>
           </thead>
           <tbody>
-            {ORDER.filter((x) => tot[x] > 0).map((ric) => {
-              const t = totaliPreventivo(
-                prev.righe.filter((r) => r.ricorrenza === ric),
-                pct,
-              );
+            {(senza
+              ? [{ chiave: "tutto", etichetta: "", righe: prev.righe }]
+              : ORDER.filter((x) => tot[x] > 0).map((ric) => ({
+                  chiave: ric,
+                  etichetta: RIC_LABEL[ric],
+                  righe: prev.righe.filter((r) => r.ricorrenza === ric),
+                }))
+            ).map(({ chiave, etichetta, righe }) => {
+              const t = totaliPreventivo(righe, pct);
               return (
-                <tr key={ric}>
-                  <td style={cell}>{RIC_LABEL[ric]}</td>
+                <tr key={chiave}>
+                  {!senza && <td style={cell}>{etichetta}</td>}
                   <td style={{ ...cell, textAlign: "right" }}>
                     {euro(t.imponibile)}
                   </td>

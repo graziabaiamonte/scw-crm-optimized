@@ -38,6 +38,7 @@ import {
   setSconto,
   setScadenza,
   setDurataMesi,
+  setSenzaRaggruppamenti,
   setIdArchivio,
   resetPreventivo,
   totaliPreventivo,
@@ -170,7 +171,27 @@ export function PreventivoBuilder() {
     try {
       // Le tabelle del PDF: righe già FORMATTATE qui (stesse funzioni della
       // stampa), il server le disegna soltanto — niente conti doppi.
-      const sezioni = RICORRENZE.map((ric) => {
+      //
+      // SENZA RAGGRUPPAMENTI (21/09/2026, scelta di questo preventivo): una
+      // sezione sola, senza titolo, con tutte le voci nell'ordine in cui
+      // stanno nel preventivo. Il PDF, vedendo il titolo vuoto, non annuncia
+      // niente e le stampa di seguito.
+      const senza = !!prev.senzaRaggruppamenti;
+      const perPdf = (r: (typeof prev.righe)[number]) => ({
+        nome: r.nome,
+        descrizione: r.descrizione || undefined,
+        codice: r.codice,
+        // il codice di riferimento ha una riga sua nel PDF
+        riferimento: r.codiceRiferimento?.trim() || undefined,
+        quantita: String(r.quantita),
+        prezzo: r.prezzoNetto != null ? euro(r.prezzoNetto) : "-",
+        sconto: r.scontoPct ? `-${r.scontoPct}%` : "-",
+        iva: `${ivaDi(r)}%`,
+        subtot: r.prezzoNetto != null ? euro(imponibileRiga(r)) : "-",
+      });
+      const sezioni = senza
+        ? [{ titolo: "", righe: prev.righe.map(perPdf) }]
+        : RICORRENZE.map((ric) => {
         const righe = prev.righe.filter((r) => r.ricorrenza === ric);
         if (righe.length === 0) return null;
         return {
@@ -190,7 +211,19 @@ export function PreventivoBuilder() {
         };
       }).filter((s) => s !== null);
       const perRic = totaliPerRicorrenza(prev.righe);
-      const riepilogo = RICORRENZE.filter((x) => perRic[x] > 0).map((ric) => {
+      // senza raggruppamenti il riepilogo è una riga sola, senza modalità:
+      // imponibile, IVA e totale di tutto il preventivo
+      const tuttoIntero = totaliPreventivo(prev.righe, pct);
+      const riepilogo = senza
+        ? [
+            {
+              modalita: "",
+              imponibile: euro(tuttoIntero.imponibile),
+              iva: euro(tuttoIntero.iva),
+              totale: euro(tuttoIntero.totale),
+            },
+          ]
+        : RICORRENZE.filter((x) => perRic[x] > 0).map((ric) => {
         const t = totaliPreventivo(
           prev.righe.filter((r) => r.ricorrenza === ric),
           pct,
@@ -272,6 +305,8 @@ export function PreventivoBuilder() {
     scadenza: prev.scadenza,
     durataMesi: prev.durataMesi,
     assegnatiA: assegnati,
+    // come va impaginato il documento: viaggia col preventivo
+    senzaRaggruppamenti: prev.senzaRaggruppamenti || undefined,
   });
 
   // Salva senza inviare: il preventivo compare in elenco come BOZZA.
@@ -744,6 +779,40 @@ export function PreventivoBuilder() {
                 Salvato.
               </span>
             )}
+            {/* COME IMPAGINARE IL DOCUMENTO (21/09/2026, richiesta
+                dell'utente): con i raggruppamenti per pagamento, come è
+                sempre stato, oppure tutte le voci di seguito e un totale
+                unico. È una scelta DI QUESTO preventivo: si salva con lui,
+                e per cambiarla si rimette la spunta e si risalva. */}
+            <fieldset className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5">
+              <legend className="px-1 text-[11px] font-medium text-slate-500">
+                Nel documento
+              </legend>
+              {(
+                [
+                  [false, "Con raggruppamenti"],
+                  [true, "Senza raggruppamenti"],
+                ] as const
+              ).map(([senza, label]) => (
+                <label
+                  key={label}
+                  className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-700"
+                >
+                  <input
+                    type="radio"
+                    name="raggruppamenti"
+                    checked={!!prev.senzaRaggruppamenti === senza}
+                    onChange={() => setSenzaRaggruppamenti(senza)}
+                    className="h-3.5 w-3.5"
+                  />
+                  {label}
+                </label>
+              ))}
+              <span className="text-[11px] text-slate-400">
+                «Senza» toglie «Una tantum», «Canone annuale» e fa un totale
+                unico. Da salvare.
+              </span>
+            </fieldset>
             {/* I pulsanti "Invia al cliente/capo/venditore" sono stati tolti
                 da qui: semmai l'invio si farà dall'elenco, scegliendo uno o
                 più preventivi. Il PDF invece resta. */}

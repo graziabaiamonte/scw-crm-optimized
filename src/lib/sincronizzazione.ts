@@ -663,6 +663,7 @@ const TABELLE: Tabella[] = [
       ["scontoId", "sconto_id"],
       ["scadenza", "scadenza"],
       ["durataMesi", "durata_mesi"],
+      ["senzaRaggruppamenti", "senza_raggruppamenti", false], // blocco 43
       ["data", "data"],
       ["inviatoAt", "inviato_at"],
       ["modificatoAt", "modificato_at"],
