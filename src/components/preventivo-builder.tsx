@@ -103,6 +103,32 @@ export function PreventivoBuilder() {
   const contatti = useContatti();
 
   const vuoto = prev.righe.length === 0;
+  // UN RIFERIMENTO, UNA VOCE SOLA (21/09/2026, richiesta dell'utente).
+  // I riferimenti servono al cliente per capire, voce per voce, quale
+  // problema dell'analisi quel servizio risolve — e decidere se farlo o
+  // no. Lo stesso codice su due righe manda all'aria proprio quello. Qui
+  // non si blocca niente: si avvisa in rosso e si segnano le righe.
+  const rifDoppi = useMemo(() => {
+    const dove = new Map<string, { codice: string; voci: string[] }>();
+    for (const r of prev.righe) {
+      // lo stesso codice scritto due volte sulla stessa riga non è un
+      // doppione: la riga è una sola
+      const giaQui = new Set<string>();
+      for (const c of codiciRiferimento(r.codiceRiferimento)) {
+        const k = c.toUpperCase();
+        if (giaQui.has(k)) continue;
+        giaQui.add(k);
+        const v = dove.get(k) ?? { codice: c, voci: [] };
+        v.voci.push(r.nome || r.codice);
+        dove.set(k, v);
+      }
+    }
+    return [...dove.values()].filter((v) => v.voci.length > 1);
+  }, [prev.righe]);
+  const rifDoppiCodici = useMemo(
+    () => new Set(rifDoppi.map((v) => v.codice.toUpperCase())),
+    [rifDoppi],
+  );
   // SERVIZI CHE SI RIPETONO OGNI MESE: la durata non è un dettaglio, è il
   // numero di giri mensili che nasceranno per gli operativi. Se manca, va
   // detto qui e non scoperto dopo.
@@ -600,16 +626,35 @@ export function PreventivoBuilder() {
           Nessuna voce: aggiungila qui sotto con «+ Aggiungi nuova voce».
         </div>
       ) : (
-        <ul className="space-y-2">
-          {prev.righe.map((r) => (
-            <RigaVoce
-              key={r.id ?? r.codice}
-              r={r}
-              vedePrezzi={vedePrezzi}
-              sconti={sconti}
-            />
-          ))}
-        </ul>
+        <>
+          {rifDoppi.length > 0 && (
+            <div className="rounded-lg bg-red-50 px-3 py-2 text-[11px] text-red-700">
+              <p className="font-medium">
+                Lo stesso riferimento è su più voci: chi legge il preventivo
+                non capisce quale servizio risolve quale problema.
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {rifDoppi.map((d) => (
+                  <li key={d.codice}>
+                    <span className="font-mono font-medium">{d.codice}</span>{" "}
+                    su {d.voci.join(" · ")}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <ul className="space-y-2">
+            {prev.righe.map((r) => (
+              <RigaVoce
+                key={r.id ?? r.codice}
+                r={r}
+                vedePrezzi={vedePrezzi}
+                sconti={sconti}
+                rifDoppiCodici={rifDoppiCodici}
+              />
+            ))}
+          </ul>
+        </>
       )}
 
       {/* Inserimento voci: si CERCANO nell'anagrafica Prodotti/Servizi */}
@@ -1024,15 +1069,31 @@ export function PreventivoBuilder() {
 // ── Una voce del preventivo ─────────────────────────────────────────────
 // Come sulla carta: codice, nome, descrizione, quantità, prezzo netto,
 // sconto %, IVA e importo totale della riga.
+/** I riferimenti si scrivono a mano in un campo solo — «C-01, C-04» — e qui
+ *  si spezzano nei codici veri, per poterli contare uno per uno. */
+function codiciRiferimento(testo?: string): string[] {
+  return (testo ?? "")
+    .split(/[,;\n]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
 function RigaVoce({
   r,
   vedePrezzi,
   sconti,
+  rifDoppiCodici,
 }: {
   r: RigaPreventivo;
   vedePrezzi: boolean;
   sconti: { id: string; nome: string; percentuale: number }[];
+  /** i codici che compaiono su più di una voce: qui servono a tingere di
+   *  rosso le righe colpevoli, così si vede subito dove mettere mano */
+  rifDoppiCodici: Set<string>;
 }) {
+  const rifDoppio = codiciRiferimento(r.codiceRiferimento).some((c) =>
+    rifDoppiCodici.has(c.toUpperCase()),
+  );
   // I numeri si scrivono anche con la virgola.
   const num = (v: string) => {
     const n = Number(v.replace(",", "."));
@@ -1065,7 +1126,15 @@ function RigaVoce({
               })
             }
             placeholder="es. rif. cliente"
-            className="input font-mono text-xs"
+            title={
+              rifDoppio
+                ? "Questo riferimento sta anche su un'altra voce del preventivo"
+                : undefined
+            }
+            className={cn(
+              "input font-mono text-xs",
+              rifDoppio && "border-red-400 bg-red-50",
+            )}
           />
         </label>
         <label className="sm:col-span-4">
