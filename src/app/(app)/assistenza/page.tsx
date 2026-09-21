@@ -13,9 +13,12 @@ import {
   updateTicket,
   removeTicket,
   STATO_TICKET_LABELS,
+  AGENDA_LABELS,
   type Ticket,
   type StatoTicket,
+  type DestinazioneAgenda,
 } from "@/lib/tickets-store";
+import { mettiInAgenda, svuotaAgenda } from "@/lib/comunicazione-agenda";
 import { ScegliArgomento } from "@/components/scegli-argomento";
 import {
   ARGOMENTO_LABELS,
@@ -33,6 +36,13 @@ import { useGruppi } from "@/lib/gruppi-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { PRIORITA_LABELS, type Priorita } from "@/lib/lavori-store";
 import { cn } from "@/lib/utils";
+
+/** Una data ISO come la vuole il campo «datetime-local», in ora di casa. */
+function perInput(iso: string): string {
+  const d = new Date(iso);
+  const due = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}T${due(d.getHours())}:${due(d.getMinutes())}`;
+}
 
 // "Assegnato a": le notifiche vecchie avevano una persona sola.
 const assegnatiDi = (t: Ticket) =>
@@ -98,9 +108,29 @@ function PaginaAssistenza() {
               </span>
             )}
           </button>
+          {/* SI LEGGE TUTTA (21/09/2026, richiesta dell'utente): prima era
+              una riga sola tagliata a metà. Ora va a capo, conserva gli
+              «a capo» di chi l'ha scritta e si allarga quanto la colonna. */}
           {r.descrizione && (
-            <div className="max-w-xs truncate text-xs text-slate-400">
+            <div className="whitespace-pre-wrap text-xs leading-snug text-slate-500">
               {r.descrizione}
+            </div>
+          )}
+          {/* quando è anche in agenda lo si vede da qui */}
+          {r.quando && (
+            <div className="text-[11px] font-medium text-slate-400">
+              {r.agenda === "calendario"
+                ? "📅 in calendario"
+                : r.agenda === "compito"
+                  ? "✅ compito entro"
+                  : "🕑"}{" "}
+              {new Date(r.quando).toLocaleString("it-IT", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
             </div>
           )}
         </div>
@@ -237,7 +267,11 @@ function PaginaAssistenza() {
             setFormAperto(false);
             setSchedaId(r.id);
           }}
-          onElimina={(r) => removeTicket(r.id)}
+          onElimina={(r) => {
+            // quello che aveva messo in agenda se ne va con lei
+            svuotaAgenda(r.agendaIds, r.agenda);
+            removeTicket(r.id);
+          }}
           vuoto="Nessuna notifica. Tocca Crea per scriverne una."
         />
       )}
@@ -254,6 +288,7 @@ function FormNotifica({
   onDone: () => void;
 }) {
   const gruppi = useGruppi();
+  const team = useTeam();
   const chiSei = useChiSei();
   const inModifica = !!notifica;
   const [titolo, setTitolo] = useState(notifica?.titolo ?? "");
@@ -276,6 +311,15 @@ function FormNotifica({
   const [assegnati, setAssegnati] = useState<string[]>(
     notifica ? assegnatiDi(notifica) : [],
   );
+  // ── LA COMUNICAZIONE IN AGENDA (21/09/2026) ──────────────────────────
+  // Oltre alla campana, la si può mettere nel calendario di chi la riceve:
+  // come compito da fare entro quella data, o come appuntamento a quell'ora.
+  const [quando, setQuando] = useState(
+    notifica?.quando ? perInput(notifica.quando) : "",
+  );
+  const [agenda, setAgenda] = useState<DestinazioneAgenda | "">(
+    notifica?.agenda ?? "",
+  );
   const [errore, setErrore] = useState("");
 
   const salva = () => {
@@ -283,8 +327,41 @@ function FormNotifica({
       setErrore("Scrivi il titolo della notifica per salvare.");
       return;
     }
+    // in agenda ci va qualcosa solo se c'è una data e qualcuno che la riceva
+    if (agenda && !quando) {
+      setErrore("Scegli quando: senza una data non si può mettere in agenda.");
+      return;
+    }
+    if (agenda && assegnati.length === 0) {
+      setErrore(
+        "Scegli a chi mandarla: la metto nel calendario di chi la riceve.",
+      );
+      return;
+    }
     setErrore("");
+    const quandoIso = quando ? new Date(quando).toISOString() : undefined;
+    // si rifà da capo: via quello che c'era, poi si ricrea con i dati di
+    // adesso — così correggere una comunicazione non lascia doppioni
+    svuotaAgenda(notifica?.agendaIds, notifica?.agenda);
+    const agendaIds =
+      agenda && quandoIso
+        ? mettiInAgenda({
+            titolo: titolo.trim(),
+            descrizione: descrizione.trim() || undefined,
+            quando: quandoIso,
+            agenda,
+            assegnati,
+            gruppi,
+            team,
+            aziendaNome: argomento.aziendaNome,
+            chiId: chiSei?.id,
+            chiNome: chiSei?.nome,
+          })
+        : [];
     const dati = {
+      quando: quandoIso,
+      agenda: agenda || undefined,
+      agendaIds: agendaIds.length > 0 ? agendaIds : undefined,
       collegatoTipo: argomento.collegatoTipo,
       collegatoId: argomento.collegatoId,
       collegatoNome: argomento.collegatoNome,
@@ -390,17 +467,67 @@ function FormNotifica({
           <option value="bassa">🟢 Bassa</option>
         </select>
       </label>
-      <label className="block lg:col-span-3">
+      {/* DESCRIZIONE SU PIÙ RIGHE (21/09/2026, richiesta dell'utente):
+          era una riga sola e i testi lunghi non si leggevano. */}
+      <label className="block sm:col-span-2 lg:col-span-4">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Descrizione
         </span>
-        <input
+        <textarea
           value={descrizione}
           onChange={(e) => setDescrizione(e.target.value)}
+          rows={4}
           placeholder="Dettagli utili per chi la riceve…"
+          className="input w-full"
+        />
+      </label>
+
+      {/* QUANDO, E DOVE FINISCE (21/09/2026, richiesta dell'utente): la
+          comunicazione va sempre nella campana; con una data può anche
+          entrare nel calendario di chi la riceve — un compito da fare
+          entro quel giorno, o un appuntamento a quell'ora. */}
+      <label className="block sm:col-span-2">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Quando <span className="text-slate-400">· facoltativo</span>
+        </span>
+        <input
+          type="datetime-local"
+          value={quando}
+          onChange={(e) => setQuando(e.target.value)}
           className="input"
         />
       </label>
+      <fieldset className="block sm:col-span-2">
+        <legend className="mb-1 block text-xs font-medium text-slate-500">
+          Oltre alla campana
+        </legend>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 px-2.5 py-2">
+          {(
+            [
+              ["", "Solo notifica"],
+              ["compito", AGENDA_LABELS.compito],
+              ["calendario", AGENDA_LABELS.calendario],
+            ] as const
+          ).map(([valore, etichetta]) => (
+            <label
+              key={etichetta}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-700"
+            >
+              <input
+                type="radio"
+                name="agenda"
+                checked={agenda === valore}
+                onChange={() => setAgenda(valore)}
+                className="h-3.5 w-3.5"
+              />
+              {etichetta}
+            </label>
+          ))}
+        </div>
+        <span className="mt-1 block text-[11px] text-slate-400">
+          Finisce nel calendario di chi è in «Manda notifica a».
+        </span>
+      </fieldset>
       {/* Lo stato si cambia solo su una notifica che esiste già */}
       {inModifica && (
         <label className="block">

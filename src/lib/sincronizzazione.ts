@@ -1259,6 +1259,9 @@ const TABELLE: Tabella[] = [
       ["priorita", "priorita", "media"],
       ["assegnatiA", "assegnati_a", []],
       ["chiusoAt", "chiuso_at"],
+      ["quando", "quando"], // blocco 45
+      ["agenda", "agenda"], // blocco 45
+      ["agendaIds", "agenda_ids", []], // blocco 45
       ...FIRMA,
     ],
     figli: [

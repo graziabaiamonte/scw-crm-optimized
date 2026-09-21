@@ -70,7 +70,25 @@ export type Ticket = {
   creatoDaNome?: string;
   commenti?: CommentoTicket[]; // cronologia della gestione
   chiusoAt?: string; // quando è stato chiuso
+  /**
+   * LA COMUNICAZIONE PUÒ ANDARE IN AGENDA (21/09/2026, richiesta
+   * dell'utente). Oltre alla campana, la si può mettere nel calendario di
+   * chi la riceve: come COMPITO da fare entro quella data, o come
+   * APPUNTAMENTO a quell'ora. `quando` è la data scelta; `agenda` dice
+   * cosa farne; `agendaIds` sono le cose create, e servono a non fare
+   * doppioni quando la comunicazione si corregge e si risalva.
+   */
+  quando?: string; // ISO data+ora
+  agenda?: DestinazioneAgenda;
+  agendaIds?: string[];
   createdAt: string;
+};
+
+/** Dove finisce una comunicazione, oltre alla campana. */
+export type DestinazioneAgenda = "compito" | "calendario";
+export const AGENDA_LABELS: Record<DestinazioneAgenda, string> = {
+  compito: "Anche un compito",
+  calendario: "Anche in calendario",
 };
 
 const KEY = "crm-tickets";

@@ -90,6 +90,9 @@ export function addEvento(e: Omit<Evento, "id" | "createdAt" | "fatto">) {
       href: "/calendario",
     });
   }
+  // torna l'impegno appena creato: serve a chi deve ricordarsene l'id
+  // (le comunicazioni che vanno in agenda, 21/09/2026)
+  return item;
 }
 
 /** Modifica un impegno (usata dal calendario per spostarlo trascinandolo). */
