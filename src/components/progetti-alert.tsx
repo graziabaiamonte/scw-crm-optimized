@@ -21,8 +21,10 @@ import {
   ChevronDown,
   Trash2,
   CalendarRange,
+  Search,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
 import { useNumeri } from "@/lib/progressivi-store";
@@ -63,6 +65,11 @@ import {
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
+
+/** Dove il browser si ricorda quali clienti della sveglia sono aperti.
+ *  È una comodità di chi guarda, non un dato del CRM: resta su questo
+ *  computer e non va al database. */
+const CHIAVE_CLIENTI_APERTI = "crm-sveglia-clienti-aperti";
 
 const fmtScadenza = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
@@ -159,9 +166,28 @@ export function ProgettiAlert() {
   // quale canone è aperto sui suoi mesi
   const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
   // CLIENTI RICHIUDIBILI (31/08/2026, richiesta utente): con tante task si
-  // chiude a tendina il cliente su cui non si sta lavorando. Aperti di
-  // fabbrica; qui dentro stanno solo quelli chiusi a mano.
-  const [clientiChiusi, setClientiChiusi] = useState<string[]>([]);
+  // chiude a tendina il cliente su cui non si sta lavorando.
+  // APERTI SOLO SU RICHIESTA (23/09/2026, richiesta dell'utente): erano
+  // aperti di fabbrica, e con centocinquanta progetti aprire la sveglia
+  // voleva dire trovarsi davanti una muraglia. Ora si vedono i soli nomi
+  // dei clienti e si apre quello su cui si sta lavorando. Qui dentro
+  // stanno gli APERTI, non più i chiusi: la lista vuota = tutto chiuso.
+  const [clientiAperti, setClientiAperti] = useState<string[]>([]);
+  // ...e il CRM se li ricorda: riaprendo la sveglia, o tornando domani, il
+  // cliente su cui si stava lavorando è ancora aperto. Si legge dopo il
+  // montaggio perché sul server il localStorage non esiste.
+  useEffect(() => {
+    try {
+      const v: unknown = JSON.parse(leggiLocale(CHIAVE_CLIENTI_APERTI) || "[]");
+      if (Array.isArray(v)) setClientiAperti(v.map(String));
+    } catch {
+      // memoria illeggibile o negata: si parte con tutto chiuso, che è
+      // esattamente il comportamento voluto
+    }
+  }, []);
+  // RICERCA (23/09/2026, richiesta dell'utente): filtra per nome del
+  // cliente, numero di preventivo o nome del servizio.
+  const [cerca, setCerca] = useState("");
   // quali preventivi sono chiusi: chiave "cliente|idPreventivo"
   const [preventiviChiusi, setPreventiviChiusi] = useState<string[]>([]);
   const archivio = useArchivioPreventivi();
@@ -175,9 +201,13 @@ export function ProgettiAlert() {
       c.includes(chiave) ? c.filter((x) => x !== chiave) : [...c, chiave],
     );
   const chiudiApri = (cliente: string) =>
-    setClientiChiusi((c) =>
-      c.includes(cliente) ? c.filter((x) => x !== cliente) : [...c, cliente],
-    );
+    setClientiAperti((c) => {
+      const dopo = c.includes(cliente)
+        ? c.filter((x) => x !== cliente)
+        : [...c, cliente];
+      salvaLocale(CHIAVE_CLIENTI_APERTI, JSON.stringify(dopo));
+      return dopo;
+    });
 
   // Il segnale «aprimi su questo progetto» (dalla Dashboard): pannello
   // aperto, progetto espanso e — se è il mese di un canone — cappello
@@ -324,6 +354,33 @@ export function ProgettiAlert() {
   const consegnaPreventivo = (id: string): string | undefined =>
     id ? archivio.find((x) => x.id === id)?.scadenza : undefined;
 
+  // ── LA RICERCA (23/09/2026) ─────────────────────────────────────────
+  // Si cerca su tre cose: il nome del cliente, il numero del preventivo e
+  // il nome del servizio. Se combacia il CLIENTE resta tutto quello che ha
+  // sotto; se combacia solo un servizio, di quel cliente restano le sole
+  // righe che c'entrano. Mentre si cerca i clienti trovati sono APERTI,
+  // altrimenti si cercherebbe per poi trovarsi davanti dei titoli chiusi.
+  const filtro = cerca.trim().toLowerCase();
+  const combacia = (t?: string) => (t ?? "").toLowerCase().includes(filtro);
+  const visibili = !filtro
+    ? perCliente
+    : perCliente
+        .map((g) => {
+          if (combacia(g.cliente)) return g;
+          const preventivi = g.preventivi
+            .map((pv) => ({
+              id: pv.id,
+              lavori: combacia(etichettaPreventivo(pv.id))
+                ? pv.lavori
+                : pv.lavori.filter((l) => combacia(l.titolo)),
+            }))
+            .filter((pv) => pv.lavori.length > 0);
+          const lavori = preventivi.flatMap((pv) => pv.lavori);
+          return lavori.length ? { cliente: g.cliente, lavori, preventivi } : null;
+        })
+        .filter((g): g is (typeof perCliente)[number] => g !== null);
+  const quantiTrovati = visibili.reduce((n, g) => n + g.lavori.length, 0);
+
   // Le righe di un elenco di progetti: uguali ai due livelli (cliente solo,
   // oppure cliente ▸ preventivo), quindi si scrivono una volta sola.
   const righeDi = (lavori: Lavoro[]) =>
@@ -391,6 +448,39 @@ export function ProgettiAlert() {
               </button>
             </div>
 
+            {/* LA RICERCA, appiccicata in alto come il titolo: scorrendo
+                l'elenco resta lì, così non si deve risalire per cambiarla. */}
+            {progetti.length > 0 && (
+              <div className="sticky top-[41px] z-10 border-b border-slate-100 bg-white px-3 py-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={cerca}
+                    onChange={(e) => setCerca(e.target.value)}
+                    placeholder="Cerca un cliente, un preventivo o un servizio"
+                    className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-7 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:border-slate-300 focus:outline-none"
+                  />
+                  {cerca && (
+                    <button
+                      type="button"
+                      onClick={() => setCerca("")}
+                      aria-label="Pulisci la ricerca"
+                      className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-slate-400 hover:bg-slate-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                {filtro && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {quantiTrovati === 0
+                      ? "Nessun progetto trovato."
+                      : `${quantiTrovati} ${quantiTrovati === 1 ? "progetto trovato" : "progetti trovati"} su ${visibili.length} ${visibili.length === 1 ? "cliente" : "clienti"}.`}
+                  </p>
+                )}
+              </div>
+            )}
+
             {progetti.length === 0 ? (
               <p className="px-3 py-6 text-center text-sm text-slate-400">
                 Nessun progetto da fare. Arrivano qui quando un preventivo
@@ -398,8 +488,10 @@ export function ProgettiAlert() {
               </p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {perCliente.map((g) => {
-                  const chiuso = clientiChiusi.includes(g.cliente);
+                {visibili.map((g) => {
+                  // mentre si cerca si tiene aperto: il filtro ha già
+                  // ridotto la lista a quello che interessa
+                  const chiuso = !filtro && !clientiAperti.includes(g.cliente);
                   return (
                   <div key={g.cliente}>
                     <button
