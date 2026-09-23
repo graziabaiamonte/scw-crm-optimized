@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════
 -- BLOCCO 51 — PREVENTIVO MG CAR TRUCK: I RIFERIMENTI DELL ANALISI
--- (23/09/2026, richiesta dell utente)
+-- E VIA LA VOCE LINKEDIN (23/09/2026, richiesta dell utente)
 --
 -- Stessa cosa fatta su WallBang col blocco 46: ogni voce del preventivo
 -- porta i codici dei rilievi che risolve, presi dal «Verbale di
@@ -10,6 +10,11 @@
 --   PR-01..PR-20  Area 3 — Check-up privacy
 --   OR-01..OR-03  Area 4 — Organizzazione del lavoro e tutele
 --   QC-01..QC-08  Area 5 — Questioni aperte da chiarire
+--
+-- ⚠️ I CODICI SI SCRIVONO PER ESTESO, uno per uno, separati da virgola.
+-- Niente frecce e niente intervalli: il documento usa «PR-01 → PR-05» ma
+-- quel carattere, incollato in un editor web, si puo rovinare. Cosi non
+-- c e niente da interpretare, ne per il database ne per il cliente.
 --
 -- ⚠️ REGOLA: un codice sta su UNA voce sola, cosi il cliente legge la
 -- tabella e capisce quale servizio risolve quale rilievo. Dove lo stesso
@@ -26,7 +31,12 @@
 --   PR-06 riesame     → «Aggiornamenti e Verifica Annuale»: e il riesame
 --                       periodico, non l impianto documentale iniziale
 --
--- I codici a intervallo si scrivono come nel documento: «PR-01 → PR-05».
+-- ⚠️ VIA LA GESTIONE SOCIAL LINKEDIN (3.600 € a canone annuale), su
+-- richiesta dell utente. Era l unica voce senza riferimento: l analisi di
+-- MG non ha un area marketing, quel servizio nasceva fuori dal
+-- sopralluogo. Il preventivo passa da 11 a 10 voci, l imponibile da
+-- 19.263 a 15.663 €, e i canoni annuali da 4.465 a 865 €.
+-- La riga tolta e l ultima (ordine 10): le altre non si rinumerano.
 --
 -- ⚠️ RESTANO SENZA VOCE, e l utente deve decidere se va bene:
 --   PR-15, PR-16, PR-17 — archivi, misure fisiche e videosorveglianza.
@@ -40,24 +50,26 @@
 --   SG-01, SG-13 — «DA CHIARIRE» (linea Fastweb, informazioni vernici)
 --   QC-01..QC-08 — questioni aperte, non sono servizi
 --
--- ⚠️ La voce «Gestione Social Linkedin» non ha riferimento: l analisi di
--- MG non ha un area marketing, quel servizio nasce fuori dal sopralluogo.
---
 -- ⚠️ PRIMA DI LANCIARLO: chiudere o ricaricare il CRM su OGNI computer, e
 -- NON tenere aperto questo preventivo in modifica — il 22/09 una scheda
 -- rimasta aperta ha disfatto il lavoro fatto sul preventivo 56.
 --
--- Si tocca SOLO la colonna `codice_riferimento`: nomi, descrizioni
--- scritte a mano, prezzi e ordine delle righe non si sfiorano.
+-- A parte la riga tolta, si tocca SOLO la colonna `codice_riferimento`:
+-- nomi, descrizioni scritte a mano e prezzi non si sfiorano.
 -- ═══════════════════════════════════════════════════════════════════════
 
 -- ── 1. PRIMA: com e messo adesso ──────────────────────────────────────
-select ordine, codice, nome, codice_riferimento
+select ordine, codice, nome, prezzo_netto, codice_riferimento
   from public.preventivo_righe
  where preventivo_id = '66f47107-ad0a-4dae-9557-7da28b6744a1'
  order by ordine;
 
--- ── 2. I RIFERIMENTI, VOCE PER VOCE ───────────────────────────────────
+-- ── 2. VIA LA VOCE LINKEDIN ───────────────────────────────────────────
+delete from public.preventivo_righe
+ where preventivo_id = '66f47107-ad0a-4dae-9557-7da28b6744a1'
+   and codice = 'SWGSLS1';
+
+-- ── 3. I RIFERIMENTI, VOCE PER VOCE ───────────────────────────────────
 update public.preventivo_righe
    set codice_riferimento = case codice
          -- Area 2 · infrastruttura IT
@@ -65,21 +77,20 @@ update public.preventivo_righe
          when 'SWIDPR'       then 'IT-02, IT-06, IT-07, IT-10, IT-12, PR-07, PR-09'
          when 'SWISS1'       then 'IT-08, IT-13, IT-15'
          -- Area 3 · privacy
-         when 'SWPCYVERS2'   then 'PR-01 → PR-05, PR-10 → PR-12'
+         when 'SWPCYVERS2'   then 'PR-01, PR-02, PR-03, PR-04, PR-05, PR-10, PR-11, PR-12'
          when 'SWPCYELM'     then 'PR-13, PR-14'
          when 'SWPCYAGGVER1' then 'PR-06'
          -- Area 1 · sistemi e gestionali (con l Area 4 dove si tocca)
-         when 'SWGEST1'      then 'SG-02 → SG-05'
-         when 'SWGEST2'      then 'SG-06 → SG-10, OR-01'
+         when 'SWGEST1'      then 'SG-02, SG-03, SG-04, SG-05'
+         when 'SWGEST2'      then 'SG-06, SG-07, SG-08, SG-09, SG-10, OR-01'
          when 'SWGEST3'      then 'SG-11, SG-12, OR-02, OR-03'
          -- formazione
          when 'SWSFAI001'    then 'PR-18, PR-19'
-         -- «Gestione Social Linkedin» resta senza: fuori dall analisi
          else codice_riferimento end
  where preventivo_id = '66f47107-ad0a-4dae-9557-7da28b6744a1';
 
--- ── 3. DOPO: 11 righe, nessun codice ripetuto ─────────────────────────
-select ordine, codice_riferimento, nome
+-- ── 4. DOPO: 10 righe, tutte col loro riferimento, nessuno ripetuto ───
+select ordine, codice_riferimento, nome, prezzo_netto
   from public.preventivo_righe
  where preventivo_id = '66f47107-ad0a-4dae-9557-7da28b6744a1'
  order by ordine;
