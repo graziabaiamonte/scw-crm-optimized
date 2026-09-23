@@ -1103,18 +1103,18 @@ function RigaVoce({
   return (
     <li className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
       <div className="grid gap-2 sm:grid-cols-12">
-        <label className="sm:col-span-2">
-          <span className="mb-1 block text-[11px] font-medium text-slate-400">
-            Codice
-          </span>
-          <span className="block truncate rounded-lg bg-slate-100 px-2 py-2 font-mono text-xs text-slate-500">
-            {r.codice}
-          </span>
-        </label>
         {/* CODICE DI RIFERIMENTO (19/09/2026, richiesta dell'utente): un
             codice libero accanto a quello del prodotto, si scrive a mano e
-            finisce nel PDF sotto al codice. */}
-        <label className="sm:col-span-2">
+            finisce nel PDF sotto al codice.
+            PIÙ LARGO (23/09/2026, richiesta dell'utente): da quando ci
+            finiscono i codici dell'analisi ne porta anche quattro — «S-02,
+            S-03, S-04, M-04» — e in due colonne se ne leggeva solo
+            l'inizio. Le colonne che gli mancavano le ha date il codice del
+            prodotto, che è di sola lettura e non ha più una colonna sua:
+            sta in piccolo accanto all'etichetta del nome. Le due colonne
+            liberate vanno tutte al riferimento (da 2 a 4), così il nome
+            resta largo com'era e il riferimento raddoppia. */}
+        <label className="sm:col-span-4">
           <span className="mb-1 block text-[11px] font-medium text-slate-400">
             Codice di riferimento
           </span>
@@ -1129,17 +1129,30 @@ function RigaVoce({
             title={
               rifDoppio
                 ? "Questo riferimento sta anche su un'altra voce del preventivo"
-                : undefined
+                : r.codiceRiferimento || undefined
             }
             className={cn(
-              "input font-mono text-xs",
+              // ⚠️ I PUNTI ESCLAMATIVI SERVONO DAVVERO: `.input` sta in
+              // globals.css fuori dai layer e in Tailwind 4 batte le
+              // utility normali. Senza il !, `text-xs` non faceva niente
+              // e il campo scriveva a 14px invece che a 12 — ed è per
+              // questo che quattro codici non ci stavano. Col carattere
+              // giusto e due pixel di bordo in meno ci stanno anche su
+              // uno schermo da 1024.
+              "input px-2! font-mono text-xs!",
               rifDoppio && "border-red-400 bg-red-50",
             )}
           />
         </label>
         <label className="sm:col-span-4">
-          <span className="mb-1 block text-[11px] font-medium text-slate-400">
-            Nome prodotto
+          <span className="mb-1 flex items-baseline gap-2 text-[11px] font-medium text-slate-400">
+            <span className="shrink-0">Nome prodotto</span>
+            <span
+              className="min-w-0 flex-1 truncate text-right font-mono text-[10px] font-normal text-slate-400"
+              title={`Codice prodotto: ${r.codice}`}
+            >
+              {r.codice}
+            </span>
           </span>
           <input
             value={r.nome}
