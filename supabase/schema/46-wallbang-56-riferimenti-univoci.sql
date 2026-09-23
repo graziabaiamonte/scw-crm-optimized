@@ -31,12 +31,23 @@
 -- testualmente che si risolve con «gli interventi della Parte 1 per
 -- identita, protezione e centralizzazione dei dati».
 --
--- ⚠️ PRIMA DI LANCIARLO: chiudere o ricaricare il CRM su ogni computer,
--- e NON tenere aperto il preventivo 56 in modifica — un browser con la
--- copia vecchia la rimanderebbe su.
+-- ⚠️ 23/09 — IL BLOCCO 42 È STATO CANCELLATO DA UN BROWSER. Il 22/09
+-- alle 06:16 il preventivo 56 è stato risalvato da una copia vecchia:
+-- tutti i `codice_riferimento` sono tornati a NULL e le righe sono
+-- tornate nell ordine di prima. Per questo qui sotto si rifà ANCHE
+-- l ordine delle parti dell analisi, che il blocco 42 aveva sistemato:
+-- prima la tecnica, poi la privacy, poi sito ed e-commerce, poi il
+-- marketing.
 --
--- Si tocca SOLO la colonna `codice_riferimento`: descrizioni, prezzi e
--- ordine delle righe non si sfiorano.
+-- ⚠️ PRIMA DI LANCIARLO, SUL SERIO: chiudere o ricaricare il CRM su
+-- OGNI computer, e non tenere aperto il preventivo 56 in modifica. È
+-- esattamente cosi che si è perso il lavoro del blocco 42.
+--
+-- ⚠️ La chiave delle righe è (preventivo_id, ordine): per riordinarle si
+-- spostano prima tutte di 100, poi si assegna l ordine definitivo.
+--
+-- Si toccano SOLO `codice_riferimento` e `ordine`: descrizioni, nomi e
+-- prezzi non si sfiorano.
 -- ═══════════════════════════════════════════════════════════════════════
 
 -- ── 1. PRIMA: com e messo adesso ──────────────────────────────────────
@@ -69,7 +80,31 @@ update public.preventivo_righe
          else codice_riferimento end
  where preventivo_id = 'f6414ff7-09ba-48e2-aa04-b31382a54545';
 
--- ── 3. DOPO: 14 righe, nessun codice ripetuto ─────────────────────────
+-- ── 3. L ORDINE DELLE PARTI: prima tutte da parte, poi al posto giusto ─
+update public.preventivo_righe
+   set ordine = ordine + 100
+ where preventivo_id = 'f6414ff7-09ba-48e2-aa04-b31382a54545';
+
+update public.preventivo_righe
+   set ordine = case codice
+         when 'SWGWS2'       then 0
+         when 'SWGWS1'       then 1
+         when 'SWGWSLIC'     then 2
+         when 'SWPCYELM'     then 3
+         when 'SWPCYVERS1'   then 4
+         when 'SWPCYAGGVER1' then 5
+         when 'SWMSWS3'      then 6
+         when 'SWPRGECOS1'   then 7
+         when 'SWECOM1'      then 8
+         when 'SWECOM2'      then 9
+         when 'SWCGS1'       then 10
+         when 'SWCPMS1'      then 11
+         when 'SWGBPS1'      then 12
+         when 'SWVIDS2'      then 13
+         else ordine end
+ where preventivo_id = 'f6414ff7-09ba-48e2-aa04-b31382a54545';
+
+-- ── 4. DOPO: 14 righe, in ordine, nessun codice ripetuto ──────────────
 select ordine, codice_riferimento, nome
   from public.preventivo_righe
  where preventivo_id = 'f6414ff7-09ba-48e2-aa04-b31382a54545'
