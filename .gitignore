@@ -42,3 +42,6 @@ next-env.d.ts
 
 # dati aziendali: i backup del CRM restano SOLO su questo PC
 /dati-backup
+
+# esportazioni Word/Excel per l uso quotidiano: si rigenerano, non si versionano
+/esportazioni
