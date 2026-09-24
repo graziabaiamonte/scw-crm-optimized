@@ -109,6 +109,7 @@ import {
   removeSerieCompiti,
   prolungaSerieCompiti,
   contaSerieCompiti,
+  duplicaCompito,
   avvioCompleto,
   chiusuraCompleta,
   type Compito,
@@ -1350,6 +1351,131 @@ export default function CalendarioPage() {
           </div>
         </div>
       )}
+
+      {/* E lo stesso per un COMPITO (24/09/2026). */}
+      {duplicaEv?.compito && !duplicaEv.evento && !duplicaEv.step && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
+          onClick={() => setDuplicaEv(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-2xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <h3 className="min-w-0 text-sm font-semibold text-slate-900">
+                <Copy className="mr-1 inline h-4 w-4 text-slate-400" />
+                {duplicaEv.compito.titolo}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDuplicaEv(null)}
+                aria-label="Chiudi"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <DuplicaCompitoForm
+              compito={duplicaEv.compito}
+              onFatto={() => setDuplicaEv(null)}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Copia un compito su un'altra scadenza, e volendo su un'altra persona.
+ * La copia nasce da fare e con le check-list tutte da spuntare: il lavoro
+ * di quella di prima non si porta dietro.
+ */
+function DuplicaCompitoForm({
+  compito,
+  onFatto,
+}: {
+  compito: Compito;
+  onFatto: () => void;
+}) {
+  const team = useTeam();
+  const [entro, setEntro] = useState(
+    new Date(compito.entroData).toISOString().slice(0, 10),
+  );
+  const [chi, setChi] = useState(compito.assegnatoA ?? "");
+  const [errore, setErrore] = useState("");
+
+  return (
+    <div className="space-y-2.5">
+      <p className="text-xs text-slate-500">
+        Se ne fa una copia con un&apos;altra scadenza. Quella di adesso resta
+        dov&apos;è, e la copia nasce da fare.
+      </p>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Da fare entro
+        </span>
+        <input
+          type="date"
+          value={entro}
+          onChange={(ev) => {
+            setEntro(ev.target.value);
+            if (errore) setErrore("");
+          }}
+          className={cn("input text-sm", errore && "border-red-400")}
+          aria-label="Scadenza della copia"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          A chi
+        </span>
+        <select
+          value={chi}
+          onChange={(ev) => setChi(ev.target.value)}
+          className="input text-sm"
+          aria-label="A chi va la copia"
+        >
+          <option value="">— nessuno —</option>
+          {team.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nome}
+            </option>
+          ))}
+        </select>
+      </label>
+      {errore && <p className="text-xs font-medium text-red-600">{errore}</p>}
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onFatto}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!entro) {
+              setErrore("Scegli entro quando va fatta la copia.");
+              return;
+            }
+            const persona = team.find((p) => p.id === chi);
+            duplicaCompito(compito.id, {
+              // come fa il modulo del compito: la data del campo si legge
+              // così com'è, senza farle attraversare il fuso
+              entroData: new Date(entro).toISOString(),
+              assegnatoA: persona?.id,
+              assegnatoNome: persona?.nome,
+            });
+            onFatto();
+          }}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        >
+          Duplica
+        </button>
+      </div>
     </div>
   );
 }
@@ -2226,7 +2352,7 @@ function GrigliaOraria({
                           // giorno/orario. Vale per gli step dei progetti e
                           // — dal 24/09/2026 — anche per gli appuntamenti.
                           onContextMenu={(ev) => {
-                            if (!e.step && !e.evento) return;
+                            if (!e.step && !e.evento && !e.compito) return;
                             ev.preventDefault();
                             ev.stopPropagation();
                             setTrascina(null);
@@ -2541,7 +2667,7 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             {/* DUPLICA (24/09/2026): copia l'appuntamento su un altro
                 giorno. Col tasto destro sul blocco si fa lo stesso, ma qui
                 si vede senza doverlo sapere. */}
-            {e.evento && (
+            {(e.evento || e.compito) && (
               <button
                 type="button"
                 onClick={() => setDuplica((v) => !v)}
@@ -2656,6 +2782,15 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             <div className="rounded-lg border border-slate-200 bg-white p-2.5">
               <DuplicaAppuntamentoForm
                 evento={e.evento}
+                onFatto={() => setDuplica(false)}
+              />
+            </div>
+          )}
+
+          {duplica && !e.evento && e.compito && (
+            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+              <DuplicaCompitoForm
+                compito={e.compito}
                 onFatto={() => setDuplica(false)}
               />
             </div>

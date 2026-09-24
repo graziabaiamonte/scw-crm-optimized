@@ -118,6 +118,46 @@ export function addCompito(c: Omit<Compito, "id" | "createdAt" | "fatto">) {
   return item;
 }
 
+/**
+ * DUPLICA UN COMPITO su un'altra scadenza (24/09/2026, richiesta
+ * dell'utente: «tutto ciò che va a calendario si deve poter duplicare»,
+ * come già si fa con gli step dei progetti e con gli appuntamenti).
+ *
+ * La copia nasce DA FARE e pulita: niente ore effettive, niente data di
+ * conclusione, e le check-list ripartono tutte da spuntare — se no si
+ * porterebbe dietro il lavoro di quella di prima. Resta fuori dalla serie
+ * dell'originale, altrimenti cancellando la serie sparirebbe anche lei.
+ */
+export function duplicaCompito(
+  id: string,
+  dati: { entroData: string; assegnatoA?: string; assegnatoNome?: string },
+): Compito | null {
+  const orig = read().find((c) => c.id === id);
+  if (!orig) return null;
+  const pulisci = (voci?: VoceChecklist[]) =>
+    voci?.map((v) => ({ ...v, fatto: false }));
+  const {
+    id: _id,
+    createdAt: _createdAt,
+    fatto: _fatto,
+    conclusoAt: _conclusoAt,
+    oreEffettive: _oreEffettive,
+    serieId: _serieId,
+    serieCadenza: _serieCadenza,
+    serieSenzaFine: _serieSenzaFine,
+    ...resto
+  } = orig;
+  return addCompito({
+    ...resto,
+    entroData: dati.entroData,
+    assegnatoA: dati.assegnatoA ?? orig.assegnatoA,
+    assegnatoNome: dati.assegnatoNome ?? orig.assegnatoNome,
+    checklistAvvio: pulisci(orig.checklistAvvio),
+    checklistChiusura: pulisci(orig.checklistChiusura),
+    checklist: pulisci(orig.checklist),
+  });
+}
+
 export function updateCompito(id: string, patch: Partial<Compito>) {
   write(read().map((c) => (c.id === id ? { ...c, ...patch } : c)));
 }
