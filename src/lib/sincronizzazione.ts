@@ -587,6 +587,7 @@ const TABELLE: Tabella[] = [
       ["quando", "quando"],
       ["cliente", "cliente"],
       ["letta", "letta", false],
+      ["aggiornatoAt", "aggiornato_at"], // il timbro (blocco 56)
       ["createdAt", "creato_at"],
     ],
   },
@@ -1139,6 +1140,7 @@ const TABELLE: Tabella[] = [
       ["titolo", "titolo"],
       ["quando", "quando"],
       ["minuti", "minuti"], // quanto dura (blocco 52)
+      ["aggiornatoAt", "aggiornato_at"], // il timbro (blocco 56)
       ["collegatoTipo", "collegato_tipo"],
       ["collegatoId", "collegato_id"],
       ["collegatoNome", "collegato_nome"],
@@ -1235,6 +1237,7 @@ const TABELLE: Tabella[] = [
       ["serieId", "serie_id"],
       ["serieCadenza", "serie_cadenza"],
       ["serieSenzaFine", "serie_senza_fine", false],
+      ["aggiornatoAt", "aggiornato_at"], // il timbro (blocco 56)
       ...FIRMA,
     ],
     figli: [
@@ -2084,38 +2087,36 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * davvero nuove e salgono.
      */
     const cancellateAltrove: string[] = [];
-    const recuperate: string[] = [];
-    // 🩹 RECUPERO (18/09/2026): una riga NATA NEGLI ULTIMI GIORNI che sta
-    // qui con la ricevuta e nel database non c'è più, con ogni probabilità
-    // è una vittima del buco appena chiuso (vedi `avvisaScrittaQui` nella
-    // fusione), non una cancellazione voluta. Si tiene e si rimanda su:
-    // così il primo browser che la ha ancora la restituisce a tutti. Se
-    // per caso era stata tolta apposta, torna, e la si toglie di nuovo —
-    // meglio così che il contrario.
-    const GIORNI_RECUPERO = 3;
-    const sogliaRecupero = Date.now() - GIORNI_RECUPERO * 24 * 60 * 60 * 1000;
-    const nataDaPoco = (r: Record_) => {
-      const c = r.createdAt ?? r.creatoAt ?? r.creato_at;
-      const t = typeof c === "string" ? Date.parse(c) : NaN;
-      return Number.isFinite(t) && t >= sogliaRecupero;
-    };
+    /**
+     * 🪦 IL RECUPERO DEI TRE GIORNI È STATO TOLTO (24/09/2026).
+     *
+     * C'era una regola che RIMETTEVA SU di proposito qualunque riga
+     * presente qui, con la ricevuta, assente dal database e nata da meno
+     * di tre giorni: si presumeva vittima di un buco chiuso il 18/09, e
+     * il commento lo diceva chiaro — «se per caso era stata tolta
+     * apposta, torna, e la si toglie di nuovo».
+     *
+     * Ecco perché la mattina si ritrovavano compiti già eliminati: bastava
+     * un secondo computer che li avesse ancora in casa. Quel buco è chiuso
+     * da sei giorni, e adesso c'è il REGISTRO DELLE CANCELLAZIONI, che
+     * risolve la stessa cosa nel modo giusto: una riga tolta lascia la sua
+     * lapide e nessuno può più rimandarla su. La toppa ha fatto il suo
+     * tempo e faceva più danni di quanti ne evitasse.
+     *
+     * Resta in piedi il FRENO qui sotto, che è un'altra cosa: quello ferma
+     * le sparizioni di massa, che non sono cancellazioni ma guasti.
+     */
     let soloLocali = locali.filter((r) => {
       const id = String(r.id);
       if (idDb.has(id)) return false;
       if (confermate?.has(id)) {
-        if (nataDaPoco(r)) {
-          recuperate.push(id);
-          return true;
-        }
+        // c'è la ricevuta, quindi era arrivata su e ora non c'è più:
+        // qualcuno l'ha tolta apposta. Si lascia andare, non si rispinge.
         cancellateAltrove.push(id);
         return false;
       }
       return true;
     });
-    if (recuperate.length > 0)
-      console.warn(
-        `[sincronizzazione] ${t.tabella}: ${recuperate.length} righe recenti mancano dal database ma stanno qui — si tengono e si rimandano su`,
-      );
     // 🛑 LO STESSO FRENO ANCHE QUI (18/09/2026): se «cancellate altrove»
     // risultano venti righe e più, e sono mezza tabella, non è una pulizia
     // di un collega — è un elenco arrivato monco. Si tengono, e si

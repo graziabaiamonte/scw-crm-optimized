@@ -5,6 +5,7 @@
 // prendendo in carico una TASK nata dal preventivo (o a mano dal calendario).
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
+import { timbra } from "@/lib/timbro";
 import { addNotifica } from "@/lib/notifiche-store";
 import type { Argomento } from "@/lib/argomenti";
 import {
@@ -54,6 +55,9 @@ export type Compito = Argomento & {
   creatoDaId?: string;
   creatoDaNome?: string;
   createdAt: string;
+  /** Quando è stata cambiata l ultima volta: la mette write() da sé
+   *  (vedi timbro.ts). Serve a capire quale copia è la più fresca. */
+  aggiornatoAt?: string;
 };
 
 // Check-list di AVVIO completa? Finché non lo è, il CRM non fa procedere
@@ -91,9 +95,12 @@ function read(): Compito[] {
 }
 
 function write(next: Compito[]) {
-  cache = next;
+  // si timbra quello che è cambiato davvero, prima di sostituire la copia
+  // in memoria: `read()` qui dà ancora lo stato di un attimo fa
+  const timbrati = timbra(read(), next);
+  cache = timbrati;
   if (typeof window !== "undefined") {
-    salvaLocale(KEY, JSON.stringify(next));
+    salvaLocale(KEY, JSON.stringify(timbrati));
   }
   listeners.forEach((l) => l());
 }

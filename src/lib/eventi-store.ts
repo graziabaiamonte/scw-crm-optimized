@@ -12,6 +12,7 @@ import {
   type Cadenza,
 } from "@/lib/ricorrenze";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
+import { timbra } from "@/lib/timbro";
 import { addNotifica } from "@/lib/notifiche-store";
 
 export type Evento = Argomento & {
@@ -50,6 +51,9 @@ export type Evento = Argomento & {
   creatoDaNome?: string;
   fatto: boolean;
   createdAt: string;
+  /** Quando è stata cambiata l ultima volta: la mette write() da sé
+   *  (vedi timbro.ts). Serve a capire quale copia è la più fresca. */
+  aggiornatoAt?: string;
 };
 
 const KEY = "crm-eventi";
@@ -74,9 +78,12 @@ function read(): Evento[] {
 }
 
 function write(next: Evento[]) {
-  cache = next;
+  // si timbra quello che è cambiato davvero, prima di sostituire la copia
+  // in memoria: `read()` qui dà ancora lo stato di un attimo fa
+  const timbrati = timbra(read(), next);
+  cache = timbrati;
   if (typeof window !== "undefined") {
-    salvaLocale(KEY, JSON.stringify(next));
+    salvaLocale(KEY, JSON.stringify(timbrati));
   }
   listeners.forEach((l) => l());
 }

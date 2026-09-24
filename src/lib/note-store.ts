@@ -5,6 +5,7 @@
 // segna come letta. Diventerà una tabella `notes` + notifiche vere col DB.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
+import { timbra } from "@/lib/timbro";
 import { addNotifica } from "@/lib/notifiche-store";
 
 export type Nota = {
@@ -18,6 +19,9 @@ export type Nota = {
   cliente?: string; // riferimento facoltativo a un cliente
   letta: boolean;
   createdAt: string;
+  /** Quando è stata cambiata l ultima volta: la mette write() da sé
+   *  (vedi timbro.ts). Serve a capire quale copia è la più fresca. */
+  aggiornatoAt?: string;
 };
 
 const KEY = "crm-note";
@@ -42,9 +46,12 @@ function read(): Nota[] {
 }
 
 function write(next: Nota[]) {
-  cache = next;
+  // si timbra quello che è cambiato davvero, prima di sostituire la copia
+  // in memoria: `read()` qui dà ancora lo stato di un attimo fa
+  const timbrati = timbra(read(), next);
+  cache = timbrati;
   if (typeof window !== "undefined") {
-    salvaLocale(KEY, JSON.stringify(next));
+    salvaLocale(KEY, JSON.stringify(timbrati));
   }
   listeners.forEach((l) => l());
 }
