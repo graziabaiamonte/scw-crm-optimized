@@ -87,6 +87,7 @@ import {
   toggleEventoFatto,
   removeEvento,
   removeSerieEventi,
+  esciDaEvento,
   prolungaSerieEventi,
   contaSerieEventi,
   duplicaEvento,
@@ -197,6 +198,12 @@ type EventoCal = {
   telefono?: string; // chiamata rapida
   statoTask?: { stato: StatoLavoro; set: (s: StatoLavoro) => void };
   rimuovi?: () => void;
+  /** Cosa c'è scritto sul pulsante: «Elimina» di solito, ma su un impegno
+   *  condiviso con altri si esce soltanto dal proprio calendario e va
+   *  detto (24/09/2026). */
+  rimuoviEtichetta?: string;
+  /** Spiegazione sotto al pulsante, quando l'effetto non è ovvio. */
+  rimuoviNota?: string;
   /**
    * Fa parte di una ricorrenza. Serve alla domanda «solo questo o tutta la
    * serie?» quando si preme Elimina.
@@ -550,9 +557,28 @@ export default function CalendarioPage() {
         // si corregge dalla scheda: giorno, ora, titolo e note
         evento: e,
         modificabile: puoEliminare(e.creatoDaId),
-        rimuovi: puoEliminare(e.creatoDaId)
-          ? () => removeEvento(e.id)
-          : undefined,
+        // ESCE SOLO DAL MIO CALENDARIO (24/09/2026, richiesta dell'utente):
+        // se l'impegno è di più persone e io sono una di quelle, «Elimina»
+        // toglie me dai partecipanti e lascia l'impegno agli altri —
+        // saranno loro a toglierlo dal proprio, quando vorranno. Si
+        // cancella davvero solo quando non resta nessun altro, o quando
+        // non sono fra i partecipanti (allora vale il permesso di sempre).
+        ...(() => {
+          const invitati = e.personaIds ?? [];
+          const sonoDentro = !!chiSei && invitati.includes(chiSei.id);
+          const conAltri = invitati.length > 1;
+          if (conAltri && sonoDentro)
+            return {
+              rimuovi: () => esciDaEvento(e.id, chiSei!.id),
+              rimuoviEtichetta: "Togli dal mio calendario",
+              rimuoviNota: `Resta nel calendario degli altri ${invitati.length - 1}.`,
+            };
+          return {
+            rimuovi: puoEliminare(e.creatoDaId)
+              ? () => removeEvento(e.id)
+              : undefined,
+          };
+        })(),
         serie: e.serieId
           ? {
               quante: contaSerieEventi(e.serieId),
@@ -2690,12 +2716,18 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
                   if (e.serie && e.serie.quante > 1) setChiediSerie(true);
                   else e.rimuovi!();
                 }}
+                title={e.rimuoviNota}
                 className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 hover:bg-red-50 hover:text-red-600"
               >
-                <Trash2 className="h-3 w-3" /> Elimina
+                <Trash2 className="h-3 w-3" /> {e.rimuoviEtichetta ?? "Elimina"}
               </button>
             )}
           </div>
+          {e.rimuoviNota && (
+            <p className="-mt-1 text-right text-[11px] text-slate-400">
+              {e.rimuoviNota}
+            </p>
+          )}
 
           {/* SOLO QUESTO O TUTTA LA SERIE? (08/09/2026, «come fa Outlook»).
               Nessuna scorciatoia: chi cancella deve dire quale delle due

@@ -37,13 +37,28 @@ import {
 } from "@/lib/storage-sicuro";
 import { getProfiloVero } from "@/lib/accesso-store";
 import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
+import {
+  CHIAVE_LAPIDI,
+  lapidiDi,
+  segnaCancellate,
+} from "@/lib/lapidi-store";
 
-// le righe cancellate apposta e per sempre (vedi riparazioni.ts): qui si
-// ignorano sia nella copia locale sia in quella del database — e se una
-// copia risorta è già arrivata su, la fotografia la vede mancare
-// dall'elenco e la spinta la ricancella da sola
-const morteDi = (chiave: string): Set<string> =>
-  new Set(CANCELLATE_PER_SEMPRE[chiave] ?? []);
+// Le righe cancellate apposta e per sempre: qui si ignorano sia nella
+// copia locale sia in quella del database — e se una copia risorta è già
+// arrivata su, la fotografia la vede mancare dall'elenco e la spinta la
+// ricancella da sola.
+// Due sorgenti: le RIPARAZIONI a mano (riparazioni.ts, casi singoli messi
+// lì da noi) e il REGISTRO DELLE CANCELLAZIONI (lapidi-store.ts), che si
+// riempie da solo ogni volta che una cancellazione va a buon fine e si
+// sincronizza come tutto il resto (24/09/2026).
+const morteDi = (chiave: string): Set<string> => {
+  const aMano = CANCELLATE_PER_SEMPRE[chiave];
+  const lapidi = lapidiDi(chiave);
+  if (!aMano || aMano.length === 0) return lapidi;
+  const tutte = new Set(lapidi);
+  for (const id of aMano) tutte.add(id);
+  return tutte;
+};
 
 // ── COME SI TRADUCE UNO STORE IN UNA TABELLA ────────────────────────────
 // [campo dello store, colonna della tabella, riserva?]. La traduzione vale
@@ -600,6 +615,22 @@ const TABELLE: Tabella[] = [
       ["aggiuntoDaId", "aggiunto_da_id"],
       ["aggiuntoDaNome", "aggiunto_da_nome"],
       ["createdAt", "creato_at"],
+    ],
+  },
+  // 🪦 IL REGISTRO DELLE CANCELLAZIONI (24/09/2026). Viaggia come tutto il
+  // resto, così ogni computer impara quali righe sono morte e smette di
+  // rimandarle su. Va PRIMA delle altre nell'elenco: si vuole che scenda
+  // presto, prima che qualcuno provi a far risorgere qualcosa.
+  {
+    chiave: CHIAVE_LAPIDI,
+    tabella: "cancellati",
+    colonne: [
+      ...BASE,
+      ["chiave", "chiave"],
+      ["rigaId", "riga_id"],
+      ["quando", "quando"],
+      ["chiId", "chi_id"],
+      ["chiNome", "chi_nome"],
     ],
   },
   {
@@ -1780,6 +1811,20 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     operazioni += daCancellare.length;
     // cancellate davvero: non sono più in sospeso
     for (const id of daCancellare) volute.delete(id);
+    // 🪦 E QUI SI SCRIVE LA LAPIDE (24/09/2026). Il database ha confermato
+    // la cancellazione: da adesso questa riga è morta per tutti, e nessun
+    // browser che l'avesse ancora in casa potrà rimandarla su. Ci si
+    // arriva solo dopo il freno qui sopra, quindi una sparizione sospetta
+    // non diventa mai una lapide.
+    const chi = getProfiloVero();
+    const scritte = segnaCancellate(t.chiave, daCancellare, {
+      id: chi?.id,
+      nome: chi?.nome,
+    });
+    if (scritte > 0)
+      console.info(
+        `[sincronizzazione] ${t.tabella}: ${scritte} righe segnate come cancellate per sempre`,
+      );
   }
 
   // arrivati qui la spinta e' andata: la tabella esce dalla coda dei ritenta

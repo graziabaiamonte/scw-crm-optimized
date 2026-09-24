@@ -148,6 +148,44 @@ export function duplicaEvento(
   });
 }
 
+/**
+ * ESCE DALL'APPUNTAMENTO, SENZA TOGLIERLO AGLI ALTRI (24/09/2026,
+ * richiesta dell'utente).
+ *
+ * «Se una cosa la vedono in più persone e uno la elimina dal proprio
+ * calendario, che si elimini solo dal suo: saranno gli altri a toglierla
+ * dai loro». Quindi qui non si cancella niente — si toglie una persona
+ * dai partecipanti, e l'impegno resta a chi è rimasto.
+ *
+ * Se però non resta più nessuno, l'impegno non ha più un calendario in
+ * cui stare: allora si cancella davvero, e la cancellazione passa dalla
+ * strada normale (quindi lascia la sua lapide).
+ *
+ * Torna quanti partecipanti restano, o -1 se l'impegno non esiste.
+ */
+export function esciDaEvento(id: string, personaId: string): number {
+  const e = read().find((x) => x.id === id);
+  if (!e) return -1;
+  const ids = e.personaIds ?? [];
+  const posto = ids.indexOf(personaId);
+  if (posto < 0) return ids.length;
+  const restano = ids.filter((x) => x !== personaId);
+  if (restano.length === 0) {
+    removeEvento(id);
+    return 0;
+  }
+  const nomi = e.personaNomi ?? [];
+  updateEvento(id, {
+    personaIds: restano,
+    // i nomi sono la fotografia degli id, nello stesso ordine: si toglie
+    // quello nella stessa posizione, non quello che «somiglia»
+    personaNomi: nomi.length === ids.length
+      ? nomi.filter((_, i) => i !== posto)
+      : nomi,
+  });
+  return restano.length;
+}
+
 /** Modifica un impegno (usata dal calendario per spostarlo trascinandolo). */
 export function updateEvento(id: string, patch: Partial<Evento>) {
   write(read().map((e) => (e.id === id ? { ...e, ...patch } : e)));
