@@ -1092,6 +1092,7 @@ const TABELLE: Tabella[] = [
       ...BASE,
       ["titolo", "titolo"],
       ["quando", "quando"],
+      ["minuti", "minuti"], // quanto dura (blocco 52)
       ["collegatoTipo", "collegato_tipo"],
       ["collegatoId", "collegato_id"],
       ["collegatoNome", "collegato_nome"],

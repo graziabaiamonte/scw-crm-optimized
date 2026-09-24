@@ -33,6 +33,16 @@ export type Evento = Argomento & {
   serieCadenza?: string;
   /** vero = non ha una fine decisa: il CRM la tiene avanti nel tempo */
   serieSenzaFine?: boolean;
+  /**
+   * QUANTO DURA, in minuti (24/09/2026, segnalazione dell'utente).
+   * Prima un appuntamento era solo un istante: il calendario non sapendo
+   * quanto durasse lo disegnava sempre alto uguale, e una riunione di tre
+   * ore occupava lo spazio di mezz'ora. Ora la durata si sceglie nella
+   * scheda e si corregge trascinando il bordo di sotto del blocco, come
+   * si fa da sempre con gli step dei progetti.
+   * Senza indicazione vale un'ora: è quello che valevano tutti prima.
+   */
+  minuti?: number;
   personaIds?: string[]; // partecipanti (team)
   personaNomi?: string[];
   note?: string;
@@ -71,6 +81,17 @@ function write(next: Evento[]) {
   listeners.forEach((l) => l());
 }
 
+/** Quanto dura un appuntamento di fabbrica: un'ora, come gli step. */
+export const DURATA_EVENTO_DEFAULT = 60;
+
+/** La durata dell'appuntamento in minuti. Zero è un valore vero (un
+ *  promemoria senza spessore), quindi si guarda il tipo e non la verità. */
+export function durataEvento(e: { minuti?: number }): number {
+  return typeof e.minuti === "number" && e.minuti >= 0
+    ? e.minuti
+    : DURATA_EVENTO_DEFAULT;
+}
+
 export function addEvento(e: Omit<Evento, "id" | "createdAt" | "fatto">) {
   const item: Evento = {
     ...e,
@@ -93,6 +114,38 @@ export function addEvento(e: Omit<Evento, "id" | "createdAt" | "fatto">) {
   // torna l'impegno appena creato: serve a chi deve ricordarsene l'id
   // (le comunicazioni che vanno in agenda, 21/09/2026)
   return item;
+}
+
+/**
+ * DUPLICA UN APPUNTAMENTO su un altro giorno e orario (24/09/2026,
+ * richiesta dell'utente: «tutto ciò che va a calendario si deve poter
+ * duplicare», come già si fa col tasto destro sugli step dei progetti).
+ *
+ * La copia è un impegno nuovo di zecca: nasce da fare, fuori dalla serie
+ * di quello originale — se no cancellando la serie sparirebbe anche lei —
+ * e tiene titolo, partecipanti, argomento, note e durata. Torna la copia,
+ * così chi chiama può aprirla.
+ */
+export function duplicaEvento(
+  id: string,
+  dati: { quando: string; minuti?: number },
+): Evento | null {
+  const orig = read().find((e) => e.id === id);
+  if (!orig) return null;
+  const {
+    id: _id,
+    createdAt: _createdAt,
+    fatto: _fatto,
+    serieId: _serieId,
+    serieCadenza: _serieCadenza,
+    serieSenzaFine: _serieSenzaFine,
+    ...resto
+  } = orig;
+  return addEvento({
+    ...resto,
+    quando: dati.quando,
+    minuti: dati.minuti ?? orig.minuti,
+  });
 }
 
 /** Modifica un impegno (usata dal calendario per spostarlo trascinandolo). */

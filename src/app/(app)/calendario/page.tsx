@@ -89,6 +89,9 @@ import {
   removeSerieEventi,
   prolungaSerieEventi,
   contaSerieEventi,
+  duplicaEvento,
+  durataEvento,
+  DURATA_EVENTO_DEFAULT,
   type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
@@ -522,6 +525,12 @@ export default function CalendarioPage() {
         fatto: e.fatto,
         href: e.contattoId ? `/vendita/${e.contattoId}` : undefined,
         completa: () => toggleEventoFatto(e.id),
+        // QUANTO OCCUPA (24/09/2026): prima non lo sapeva nessuno e il
+        // blocco usciva sempre del minimo, tre ore o mezz'ora che fosse.
+        durataMin: durataEvento(e),
+        ridimensiona: puoEliminare(e.creatoDaId)
+          ? (minuti) => updateEvento(e.id, { minuti: aMezzOre(minuti) })
+          : undefined,
         dettaglio: e.note,
         creatoDaNome: e.creatoDaNome,
         // Si trascina in un altro giorno o a un altro orario.
@@ -1277,7 +1286,7 @@ export default function CalendarioPage() {
       )}
 
       {/* La finestrella del DUPLICA (tasto destro su uno step) */}
-      {duplicaEv?.step && (
+      {duplicaEv?.step && !duplicaEv.evento && (
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
           onClick={() => setDuplicaEv(null)}
@@ -1308,6 +1317,111 @@ export default function CalendarioPage() {
           </div>
         </div>
       )}
+
+      {/* Lo stesso, per un APPUNTAMENTO (24/09/2026, richiesta dell'utente:
+          «tutto ciò che va a calendario si deve poter duplicare»). */}
+      {duplicaEv?.evento && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
+          onClick={() => setDuplicaEv(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-2xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <h3 className="min-w-0 text-sm font-semibold text-slate-900">
+                <Copy className="mr-1 inline h-4 w-4 text-slate-400" />
+                {duplicaEv.evento.titolo}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDuplicaEv(null)}
+                aria-label="Chiudi"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <DuplicaAppuntamentoForm
+              evento={duplicaEv.evento}
+              onFatto={() => setDuplicaEv(null)}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Copia un appuntamento su un altro giorno e orario. La copia nasce da
+ * fare e fuori dalla serie dell'originale: se no, cancellando la serie
+ * sparirebbe anche lei. Titolo, partecipanti, argomento e note se li
+ * porta dietro; giorno, ora e durata si decidono qui.
+ */
+function DuplicaAppuntamentoForm({
+  evento,
+  onFatto,
+}: {
+  evento: Evento;
+  onFatto: () => void;
+}) {
+  const [quando, setQuando] = useState(
+    perInputLocale(new Date(evento.quando)),
+  );
+  const [minuti, setMinuti] = useState(durataEvento(evento));
+  const [errore, setErrore] = useState("");
+
+  return (
+    <div className="space-y-2.5">
+      <p className="text-xs text-slate-500">
+        Se ne fa una copia su un altro giorno o a un altro orario. Quella di
+        adesso resta dov&apos;è.
+      </p>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Giorno e ora della copia
+        </span>
+        <input
+          type="datetime-local"
+          value={quando}
+          onChange={(ev) => {
+            setQuando(ev.target.value);
+            if (errore) setErrore("");
+          }}
+          className={cn("input text-sm", errore && "border-red-400")}
+          aria-label="Giorno e ora della copia"
+        />
+      </label>
+      <ScegliDurata minuti={minuti} onCambia={setMinuti} />
+      {errore && <p className="text-xs font-medium text-red-600">{errore}</p>}
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onFatto}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!quando) {
+              setErrore("Scegli il giorno e l'ora della copia.");
+              return;
+            }
+            duplicaEvento(evento.id, {
+              quando: new Date(quando).toISOString(),
+              minuti,
+            });
+            onFatto();
+          }}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        >
+          Duplica
+        </button>
+      </div>
     </div>
   );
 }
@@ -2108,10 +2222,11 @@ function GrigliaOraria({
                             // lettura): il clic normale apre la scheda
                             if (!e.sposta) onApri(e);
                           }}
-                          // tasto destro stile Outlook: duplica lo step su
-                          // un altro giorno/orario (doppio lavoro)
+                          // tasto destro stile Outlook: duplica su un altro
+                          // giorno/orario. Vale per gli step dei progetti e
+                          // — dal 24/09/2026 — anche per gli appuntamenti.
                           onContextMenu={(ev) => {
-                            if (!e.step) return;
+                            if (!e.step && !e.evento) return;
                             ev.preventDefault();
                             ev.stopPropagation();
                             setTrascina(null);
@@ -2217,6 +2332,9 @@ function GrigliaOraria({
 function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
   const M = TIPO_META[e.tipo];
   const [modifica, setModifica] = useState(false);
+  // copia su un altro giorno: il tasto destro sul blocco fa lo stesso, ma
+  // dalla scheda si vede (24/09/2026)
+  const [duplica, setDuplica] = useState(false);
   // «solo questo o tutta la serie?»: aperta solo per le ricorrenze
   const [chiediSerie, setChiediSerie] = useState(false);
   const conOrario =
@@ -2420,6 +2538,23 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
                 ✏️ Modifica
               </button>
             )}
+            {/* DUPLICA (24/09/2026): copia l'appuntamento su un altro
+                giorno. Col tasto destro sul blocco si fa lo stesso, ma qui
+                si vede senza doverlo sapere. */}
+            {e.evento && (
+              <button
+                type="button"
+                onClick={() => setDuplica((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium",
+                  duplica
+                    ? "border-slate-900 bg-slate-900 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100",
+                )}
+              >
+                <Copy className="h-3 w-3" /> Duplica
+              </button>
+            )}
             {e.rimuovi && (
               <button
                 type="button"
@@ -2515,6 +2650,15 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
               evento={e.evento}
               onDone={() => setModifica(false)}
             />
+          )}
+
+          {duplica && e.evento && (
+            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+              <DuplicaAppuntamentoForm
+                evento={e.evento}
+                onFatto={() => setDuplica(false)}
+              />
+            </div>
           )}
 
           {/* IL DIARIO: tutte le modifiche fatte a questa cosa nel tempo,
@@ -2773,6 +2917,47 @@ function ModificaTaskForm({
   );
 }
 
+/**
+ * LE DURATE CHE SI SCELGONO A MANO (24/09/2026). Sono i tagli che
+ * servono davvero per un appuntamento; per tutto il resto c'è il bordo di
+ * sotto del blocco, che si trascina a mezz'ore come per gli step.
+ */
+const DURATE_APPUNTAMENTO = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
+
+/** La tendina «Durata», uguale nel modulo che crea e in quello che corregge. */
+function ScegliDurata({
+  minuti,
+  onCambia,
+}: {
+  minuti: number;
+  onCambia: (m: number) => void;
+}) {
+  // se un impegno ha una durata sua, presa trascinando, non va persa
+  const opzioni = DURATE_APPUNTAMENTO.includes(minuti)
+    ? DURATE_APPUNTAMENTO
+    : [...DURATE_APPUNTAMENTO, minuti].sort((a, b) => a - b);
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-medium text-slate-500">
+        Durata
+      </span>
+      <select
+        value={minuti}
+        onChange={(ev) => onCambia(Number(ev.target.value))}
+        className="input text-sm"
+        aria-label="Quanto dura l'appuntamento"
+      >
+        {opzioni.map((m) => (
+          <option key={m} value={m}>
+            {oreMinuti(m)}
+            {m === 240 ? " (mezza giornata)" : m === 480 ? " (giornata)" : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 // ── Form: nuovo appuntamento dal calendario ─────────────────────────────
 /**
  * CORREGGERE UN APPUNTAMENTO GIÀ FISSATO (11/09/2026).
@@ -2794,6 +2979,7 @@ function ModificaAppuntamentoForm({
   const chiSei = useChiSei();
   const [titolo, setTitolo] = useState(evento.titolo);
   const [quando, setQuando] = useState(perInputLocale(new Date(evento.quando)));
+  const [minuti, setMinuti] = useState(durataEvento(evento));
   const [note, setNote] = useState(evento.note ?? "");
   const [errore, setErrore] = useState("");
 
@@ -2811,6 +2997,7 @@ function ModificaAppuntamentoForm({
     updateEvento(evento.id, {
       titolo: titolo.trim(),
       quando: dopo.toISOString(),
+      minuti,
       note: note.trim() || undefined,
     });
     // lo spostamento si legge nel diario, come quando si trascina
@@ -2851,6 +3038,7 @@ function ModificaAppuntamentoForm({
           aria-label="Giorno e ora dell'appuntamento"
         />
       </label>
+      <ScegliDurata minuti={minuti} onCambia={setMinuti} />
       <textarea
         rows={2}
         value={note}
@@ -2895,6 +3083,7 @@ function NuovoAppuntamentoForm({
   const chiSei = useChiSei();
   const [titolo, setTitolo] = useState("");
   const [quando, setQuando] = useState(dataIniziale ?? "");
+  const [minuti, setMinuti] = useState(DURATA_EVENTO_DEFAULT);
   const [argomento, setArgomento] = useState<Argomento>({});
   const [persone, setPersone] = useState<string[]>(
     perPersona ? [perPersona.id] : [],
@@ -2931,6 +3120,7 @@ function NuovoAppuntamentoForm({
     addEvento({
       titolo: titolo.trim(),
       quando: giorno.toISOString(),
+      minuti,
       serieId,
       serieCadenza: serieId ? cadenza : undefined,
       serieSenzaFine: serieId && senzaFine ? true : undefined,
@@ -2995,6 +3185,12 @@ function NuovoAppuntamentoForm({
           />
           <AvvisoCampo testo={titolo.trim() && !quando ? errore : ""} />
         </label>
+      </div>
+      {/* QUANTO DURA (24/09/2026): decide quanto spazio si prende in
+          calendario. Si corregge anche dopo, trascinando il bordo di
+          sotto del blocco. */}
+      <div className="sm:w-1/2 sm:pr-1.5">
+        <ScegliDurata minuti={minuti} onCambia={setMinuti} />
       </div>
       {/* A cosa si riferisce: azienda, contatto, servizio, preventivo… */}
       <ScegliArgomento
