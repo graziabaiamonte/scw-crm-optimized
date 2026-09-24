@@ -197,13 +197,16 @@ type EventoCal = {
   link?: string; // allegato / brief
   telefono?: string; // chiamata rapida
   statoTask?: { stato: StatoLavoro; set: (s: StatoLavoro) => void };
+  /** Toglie la cosa a TUTTI. C'è solo per chi ne ha il permesso. */
   rimuovi?: () => void;
-  /** Cosa c'è scritto sul pulsante: «Elimina» di solito, ma su un impegno
-   *  condiviso con altri si esce soltanto dal proprio calendario e va
-   *  detto (24/09/2026). */
-  rimuoviEtichetta?: string;
-  /** Spiegazione sotto al pulsante, quando l'effetto non è ovvio. */
-  rimuoviNota?: string;
+  /**
+   * CONDIVISA CON ALTRI (24/09/2026): la toglie dal MIO calendario e
+   * basta, lasciandola a chi resta. Quando ci sono sia questa sia
+   * `rimuovi`, premendo il cestino il CRM chiede quale delle due.
+   */
+  soloDalMio?: () => void;
+  /** Quante altre persone ce l'hanno: serve a scrivere la domanda. */
+  altriQuanti?: number;
   /**
    * Fa parte di una ricorrenza. Serve alla domanda «solo questo o tutta la
    * serie?» quando si preme Elimina.
@@ -557,26 +560,31 @@ export default function CalendarioPage() {
         // si corregge dalla scheda: giorno, ora, titolo e note
         evento: e,
         modificabile: puoEliminare(e.creatoDaId),
-        // ESCE SOLO DAL MIO CALENDARIO (24/09/2026, richiesta dell'utente):
-        // se l'impegno è di più persone e io sono una di quelle, «Elimina»
-        // toglie me dai partecipanti e lascia l'impegno agli altri —
-        // saranno loro a toglierlo dal proprio, quando vorranno. Si
-        // cancella davvero solo quando non resta nessun altro, o quando
-        // non sono fra i partecipanti (allora vale il permesso di sempre).
+        // SOLO DAL MIO, O DA TUTTI? (24/09/2026, richiesta dell'utente).
+        // Se l'impegno è di più persone e io sono una di quelle, posso
+        // togliermelo dal calendario lasciandolo agli altri. Chi ne ha il
+        // permesso può anche toglierlo a tutti. Quando si può fare tutte
+        // e due le cose, il cestino CHIEDE quale delle due — sono cose
+        // molto diverse e non si indovinano.
+        // ⚠️ CHI È DENTRO PUÒ SEMPRE USCIRE, ANCHE SE È RIMASTO SOLO
+        // (24/09/2026, difetto segnalato dall'utente). Prima si richiedeva
+        // che i partecipanti fossero PIÙ DI UNO: così, quando uno usciva e
+        // restava un collega solo, quel collega — non essendo il creatore
+        // — si ritrovava senza cestino e non poteva togliersi l'impegno di
+        // dosso. È successo a Kristal, e l'ha dovuta togliere l'utente
+        // entrando nel calendario di lei. Ora basta esserci dentro; se non
+        // resta nessuno, `esciDaEvento` cancella l'impegno per davvero.
         ...(() => {
           const invitati = e.personaIds ?? [];
           const sonoDentro = !!chiSei && invitati.includes(chiSei.id);
-          const conAltri = invitati.length > 1;
-          if (conAltri && sonoDentro)
-            return {
-              rimuovi: () => esciDaEvento(e.id, chiSei!.id),
-              rimuoviEtichetta: "Togli dal mio calendario",
-              rimuoviNota: `Resta nel calendario degli altri ${invitati.length - 1}.`,
-            };
           return {
             rimuovi: puoEliminare(e.creatoDaId)
               ? () => removeEvento(e.id)
               : undefined,
+            soloDalMio: sonoDentro
+              ? () => esciDaEvento(e.id, chiSei!.id)
+              : undefined,
+            altriQuanti: sonoDentro ? invitati.length - 1 : undefined,
           };
         })(),
         serie: e.serieId
@@ -2489,6 +2497,11 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
   const [duplica, setDuplica] = useState(false);
   // «solo questo o tutta la serie?»: aperta solo per le ricorrenze
   const [chiediSerie, setChiediSerie] = useState(false);
+  // «solo dal mio calendario o da tutti?»: per gli impegni di più persone
+  const [chiediCondiviso, setChiediCondiviso] = useState(false);
+  // ce l'ho io e ce l'ha anche qualcun altro: solo allora la domanda ha
+  // senso — se resto solo io, togliermelo e cancellarlo sono la stessa cosa
+  const conAltri = !!e.soloDalMio && (e.altriQuanti ?? 0) > 0;
   const conOrario =
     e.data.getHours() !== 0 || e.data.getMinutes() !== 0;
 
@@ -2707,26 +2720,81 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
                 <Copy className="h-3 w-3" /> Duplica
               </button>
             )}
-            {e.rimuovi && (
+            {(e.rimuovi || e.soloDalMio) && (
               <button
                 type="button"
                 onClick={() => {
+                  // L'ho anch'io E ce l'hanno altri: sono due cose diverse,
+                  // si chiede quale.
+                  if (conAltri && e.rimuovi) setChiediCondiviso(true);
+                  // ce l'hanno altri ma io posso solo uscirne: esco
+                  else if (conAltri) e.soloDalMio!();
                   // Se si ripete, prima si chiede: cancellarne una sola o
                   // tutte quante non è la stessa cosa.
-                  if (e.serie && e.serie.quante > 1) setChiediSerie(true);
-                  else e.rimuovi!();
+                  else if (e.serie && e.serie.quante > 1) setChiediSerie(true);
+                  // resto solo io (o non sono fra i partecipanti): una via
+                  // sola, e uscendo per ultimo l'impegno si cancella
+                  else (e.rimuovi ?? e.soloDalMio)!();
                 }}
-                title={e.rimuoviNota}
                 className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-400 hover:bg-red-50 hover:text-red-600"
               >
-                <Trash2 className="h-3 w-3" /> {e.rimuoviEtichetta ?? "Elimina"}
+                <Trash2 className="h-3 w-3" />{" "}
+                {conAltri && !e.rimuovi ? "Togli dal mio calendario" : "Elimina"}
               </button>
             )}
           </div>
-          {e.rimuoviNota && (
-            <p className="-mt-1 text-right text-[11px] text-slate-400">
-              {e.rimuoviNota}
-            </p>
+
+          {/* SOLO DAL MIO O DA TUTTI? (24/09/2026, richiesta dell'utente).
+              Togliersi da una riunione e cancellarla a tutti i colleghi
+              sono due cose molto diverse: si chiede, non si indovina. */}
+          {chiediCondiviso && conAltri && e.rimuovi && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+              <p className="mb-2 text-xs text-amber-900">
+                {e.altriQuanti === 1 ? (
+                  <>
+                    Questo impegno ce l&apos;ha anche{" "}
+                    <b>un&apos;altra persona</b>.
+                  </>
+                ) : (
+                  <>
+                    Questo impegno ce l&apos;hanno anche{" "}
+                    <b>altre {e.altriQuanti} persone</b>.
+                  </>
+                )}{" "}
+                Lo tolgo solo a te o a tutti?
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChiediCondiviso(false);
+                    e.soloDalMio!();
+                  }}
+                  className="rounded-lg border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  Solo dal mio calendario
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChiediCondiviso(false);
+                    // se si ripete, resta da chiedere «questo o tutti»
+                    if (e.serie && e.serie.quante > 1) setChiediSerie(true);
+                    else e.rimuovi!();
+                  }}
+                  className="rounded-lg bg-red-600 px-2 py-1 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  A tutti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChiediCondiviso(false)}
+                  className="rounded-lg px-2 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100"
+                >
+                  Lascia stare
+                </button>
+              </div>
+            </div>
           )}
 
           {/* SOLO QUESTO O TUTTA LA SERIE? (08/09/2026, «come fa Outlook»).
