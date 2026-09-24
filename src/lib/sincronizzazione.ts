@@ -110,6 +110,18 @@ type Tabella = {
    *  (impostazioni→chiave, progressivi→registro) */
   pkColonna?: string;
   /**
+   * 🪦 QUI NON SI SCRIVONO LAPIDI (24/09/2026).
+   *
+   * Il registro delle cancellazioni serve alle cose che uno butta apposta
+   * e che non devono tornare. Certe tabelle però si svuotano DA SOLE — le
+   * notifiche tengono le ultime 200 e le più vecchie cadono dalla coda a
+   * ogni nuova — e per la spinta quella caduta è una cancellazione come
+   * un'altra. Senza questo interruttore il registro si riempirebbe di una
+   * lapide per ogni notifica, per sempre, e senza alcun motivo: se una
+   * notifica vecchia tornasse non farebbe male a nessuno.
+   */
+  senzaLapidi?: boolean;
+  /**
    * 🔗 CAMPI CHE PUNTANO A UN'ALTRA TABELLA (11/09/2026).
    *
    * Il database, quando si cancella un prodotto, toglie da sé il
@@ -636,6 +648,9 @@ const TABELLE: Tabella[] = [
   {
     chiave: "crm-notifiche",
     tabella: "notifiche",
+    // si tengono le ultime 200: le vecchie cadono da sole, non le cancella
+    // nessuno, e non meritano una lapide
+    senzaLapidi: true,
     colonne: [
       ...BASE,
       ["tipo", "tipo"],
@@ -1817,10 +1832,12 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // arriva solo dopo il freno qui sopra, quindi una sparizione sospetta
     // non diventa mai una lapide.
     const chi = getProfiloVero();
-    const scritte = segnaCancellate(t.chiave, daCancellare, {
-      id: chi?.id,
-      nome: chi?.nome,
-    });
+    const scritte = t.senzaLapidi
+      ? 0
+      : segnaCancellate(t.chiave, daCancellare, {
+          id: chi?.id,
+          nome: chi?.nome,
+        });
     if (scritte > 0)
       console.info(
         `[sincronizzazione] ${t.tabella}: ${scritte} righe segnate come cancellate per sempre`,
