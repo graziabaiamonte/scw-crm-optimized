@@ -39,7 +39,10 @@ export function PaginaLegale({
               {d.email}
             </a>
           </p>
-          <p className="mt-2 flex gap-4">
+          <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+            <Link className="underline" href="/informazioni">
+              Cos&apos;è il CRM
+            </Link>
             <Link className="underline" href="/privacy">
               Informativa privacy
             </Link>

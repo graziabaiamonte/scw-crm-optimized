@@ -166,16 +166,18 @@ export default function PaginaPrivacy() {
 
       <Capitolo n={8} titolo="Dati provenienti dagli account Google">
         <p>
-          Se un utente collega al CRM il proprio account Google (ad esempio
-          per vedere nel calendario del CRM i propri impegni), il CRM accede
-          soltanto ai dati strettamente necessari a quella funzione, e solo
-          con le autorizzazioni che l&apos;utente approva nella schermata di
-          consenso di Google.
+          Per preparare i report dei risultati, un utente del CRM può
+          collegare in <strong>sola lettura</strong> gli account Google che
+          Scalaweb gestisce per conto dei propri clienti — Google Analytics,
+          Google Search Console, Google Ads e Google Business Profile. Il CRM
+          accede soltanto alle statistiche necessarie ai report, e solo con le
+          autorizzazioni che l&apos;utente approva nella schermata di consenso
+          di Google. Non modifica niente negli account collegati.
         </p>
         <Elenco>
           <li>
-            I dati ricevuti dalle API di Google vengono usati solo per mostrare
-            all&apos;utente le sue informazioni dentro il CRM.
+            I dati ricevuti dalle API di Google vengono usati solo per comporre
+            e mostrare i report del cliente a cui appartengono.
           </li>
           <li>
             Non vengono venduti, non vengono usati per pubblicità e non vengono
@@ -187,8 +189,9 @@ export default function PaginaPrivacy() {
             di intelligenza artificiale generalisti.
           </li>
           <li>
-            Nessuna persona li legge, salvo con il consenso esplicito
-            dell&apos;utente, per motivi di sicurezza o di legge.
+            Li vedono solo il personale di Scalaweb che prepara il report e il
+            cliente a cui il report è destinato; nessun altro, salvo per
+            motivi di sicurezza o quando la legge lo richiede.
           </li>
         </Elenco>
         <p>

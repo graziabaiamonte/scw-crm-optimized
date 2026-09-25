@@ -29,6 +29,8 @@ const APERTE = [
   // raggiungibili da chiunque, senza login.
   "/privacy",
   "/termini",
+  // la pagina di presentazione: è la «home page» indicata a Google
+  "/informazioni",
 ];
 
 export async function proxy(request: NextRequest) {

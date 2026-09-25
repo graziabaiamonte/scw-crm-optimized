@@ -109,6 +109,19 @@ export default function PaginaLogin() {
         <p className="text-center text-xs text-slate-500">
           Email e password te le dà l&apos;amministratore del CRM.
         </p>
+        {/* per chi arriva da fuori (e per la verifica di Google Cloud):
+            cos'è l'app, privacy e termini, senza bisogno di entrare */}
+        <p className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+          <a className="hover:underline" href="/informazioni">
+            Cos&apos;è il CRM Scalaweb
+          </a>
+          <a className="hover:underline" href="/privacy">
+            Privacy
+          </a>
+          <a className="hover:underline" href="/termini">
+            Termini
+          </a>
+        </p>
       </form>
     </main>
   );
