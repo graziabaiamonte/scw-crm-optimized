@@ -79,7 +79,14 @@ import {
   puoSpostareConsegne,
   CHI_SPOSTA_CONSEGNE_DEFAULT,
 } from "@/lib/impostazioni-store";
-import { useNote, addNota, segnaLetta, removeNota } from "@/lib/note-store";
+import {
+  useNote,
+  addNota,
+  segnaLetta,
+  removeNota,
+  duplicaNota,
+  type Nota,
+} from "@/lib/note-store";
 import {
   useEventi,
   addEvento,
@@ -226,6 +233,7 @@ type EventoCal = {
   // dai giorni che si vedevano e spostarlo di una settimana era impossibile
   evento?: Evento;
   compito?: Compito; // compito originale (checklist, ore, blocco sequenziale)
+  nota?: Nota; // nota originale: serve a duplicarla
   // ── Step di progetto messi in calendario ──
   step?: { lavoro: Lavoro; step: StepProgetto; sezione: string };
   /** Quanto occupa in calendario (minuti). Senza indicazione, blocco corto. */
@@ -874,6 +882,7 @@ export default function CalendarioPage() {
           minute: "2-digit",
         })}${n.cliente ? ` · Cliente: ${n.cliente}` : ""}`,
         creatoDaNome: n.daNome,
+        nota: n,
         rimuovi: puoEliminare(n.daId) ? () => removeNota(n.id) : undefined,
       });
     });
@@ -1417,6 +1426,38 @@ export default function CalendarioPage() {
           </div>
         </div>
       )}
+
+      {/* E per una NOTA (25/09/2026): anche le note vanno a calendario. */}
+      {duplicaEv?.nota && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/30 p-4"
+          onClick={() => setDuplicaEv(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-xl bg-white p-4 shadow-2xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="mb-2 flex items-start justify-between gap-2">
+              <h3 className="min-w-0 text-sm font-semibold text-slate-900">
+                <Copy className="mr-1 inline h-4 w-4 text-slate-400" />
+                {duplicaEv.nota.testo.slice(0, 80)}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDuplicaEv(null)}
+                aria-label="Chiudi"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <DuplicaNotaForm
+              nota={duplicaEv.nota}
+              onFatto={() => setDuplicaEv(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1502,6 +1543,98 @@ function DuplicaCompitoForm({
               entroData: new Date(entro).toISOString(),
               assegnatoA: persona?.id,
               assegnatoNome: persona?.nome,
+            });
+            onFatto();
+          }}
+          className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+        >
+          Duplica
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Copia una nota su un altro giorno, e volendo a un'altra persona. La
+ * copia nasce da leggere: il destinatario la ritrova come una nota nuova.
+ */
+function DuplicaNotaForm({
+  nota,
+  onFatto,
+}: {
+  nota: Nota;
+  onFatto: () => void;
+}) {
+  const team = useTeam();
+  const origine = perInputLocale(new Date(nota.quando || nota.createdAt));
+  const [giorno, setGiorno] = useState(origine.slice(0, 10));
+  const [chi, setChi] = useState(nota.aId);
+  const [errore, setErrore] = useState("");
+
+  return (
+    <div className="space-y-2.5">
+      <p className="text-xs text-slate-500">
+        Se ne fa una copia su un altro giorno. Quella di adesso resta
+        dov&apos;è, e la copia arriva da leggere.
+      </p>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Giorno della copia
+        </span>
+        <input
+          type="date"
+          value={giorno}
+          onChange={(ev) => {
+            setGiorno(ev.target.value);
+            if (errore) setErrore("");
+          }}
+          className={cn("input text-sm", errore && "border-red-400")}
+          aria-label="Giorno della copia"
+        />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Per chi
+        </span>
+        <select
+          value={chi}
+          onChange={(ev) => setChi(ev.target.value)}
+          className="input text-sm"
+          aria-label="Per chi è la copia"
+        >
+          {!team.some((p) => p.id === nota.aId) && (
+            <option value={nota.aId}>{nota.aNome}</option>
+          )}
+          {team.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nome}
+            </option>
+          ))}
+        </select>
+      </label>
+      {errore && <p className="text-xs font-medium text-red-600">{errore}</p>}
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onFatto}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+        >
+          Annulla
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (!giorno) {
+              setErrore("Scegli il giorno della copia.");
+              return;
+            }
+            const persona = team.find((p) => p.id === chi);
+            duplicaNota(nota.id, {
+              // cambia il giorno, l'ora resta quella dell'originale
+              quando: new Date(giorno + origine.slice(10)).toISOString(),
+              aId: persona?.id ?? nota.aId,
+              aNome: persona?.nome ?? nota.aNome,
             });
             onFatto();
           }}
@@ -2386,7 +2519,7 @@ function GrigliaOraria({
                           // giorno/orario. Vale per gli step dei progetti e
                           // — dal 24/09/2026 — anche per gli appuntamenti.
                           onContextMenu={(ev) => {
-                            if (!e.step && !e.evento && !e.compito) return;
+                            if (!e.step && !e.evento && !e.compito && !e.nota) return;
                             ev.preventDefault();
                             ev.stopPropagation();
                             setTrascina(null);
@@ -2706,7 +2839,7 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             {/* DUPLICA (24/09/2026): copia l'appuntamento su un altro
                 giorno. Col tasto destro sul blocco si fa lo stesso, ma qui
                 si vede senza doverlo sapere. */}
-            {(e.evento || e.compito) && (
+            {(e.evento || e.compito || e.nota) && (
               <button
                 type="button"
                 onClick={() => setDuplica((v) => !v)}
@@ -2891,6 +3024,15 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             <div className="rounded-lg border border-slate-200 bg-white p-2.5">
               <DuplicaCompitoForm
                 compito={e.compito}
+                onFatto={() => setDuplica(false)}
+              />
+            </div>
+          )}
+
+          {duplica && e.nota && (
+            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+              <DuplicaNotaForm
+                nota={e.nota}
                 onFatto={() => setDuplica(false)}
               />
             </div>

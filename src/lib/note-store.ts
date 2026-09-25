@@ -76,6 +76,29 @@ export function addNota(n: Omit<Nota, "id" | "createdAt" | "letta">) {
   }
 }
 
+/**
+ * DUPLICA UNA NOTA su un altro giorno, e volendo a un'altra persona
+ * (25/09/2026: «tutto ciò che va a calendario si deve poter duplicare»).
+ * La copia nasce da leggere, e il destinatario ne riceve l'avviso come per
+ * una nota nuova. Il mittente resta quello dell'originale: è il suo testo.
+ */
+export function duplicaNota(
+  id: string,
+  dati: { quando: string; aId: string; aNome: string },
+) {
+  const orig = read().find((n) => n.id === id);
+  if (!orig) return;
+  addNota({
+    testo: orig.testo,
+    daId: orig.daId,
+    daNome: orig.daNome,
+    aId: dati.aId,
+    aNome: dati.aNome,
+    quando: dati.quando,
+    cliente: orig.cliente,
+  });
+}
+
 export function segnaLetta(id: string, letta = true) {
   write(read().map((n) => (n.id === id ? { ...n, letta } : n)));
 }

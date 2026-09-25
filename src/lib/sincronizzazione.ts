@@ -1553,6 +1553,47 @@ function firmaDi(t: Tabella, locale: Record_): string {
  */
 const CHIAVE_CONFERME = "crm-sync-confermato";
 
+/**
+ * 🧬 CON QUALI COLONNE È STATA SCRITTA LA RICEVUTA (25/09/2026).
+ *
+ * La firma di una riga contiene TUTTE le sue colonne, anche quelle vuote.
+ * Il 24/09 ne sono arrivate due nuove (il timbro, la durata): da quel
+ * momento nessuna riga combaciava più con la ricevuta scritta dal codice
+ * di prima, e ogni browser, alla prima apertura, si è creduto pieno di
+ * lavoro non salvato e ha rimandato su la SUA copia vecchia sopra tutto
+ * quello che era cambiato nel frattempo altrove. A Simone sono tornati
+ * indietro compiti spostati e annotati la mattina stessa.
+ *
+ * Ora accanto alla ricevuta si scrive l'elenco delle colonne di ogni
+ * tabella. Se quando la si rilegge le colonne non sono più quelle, le
+ * firme non si confrontano: sullo stesso id vince il database, come per
+ * chi non ha ricevuta. La ricevuta resta buona per l'altra domanda —
+ * «questa riga era già arrivata su?» — che guarda solo gli id.
+ */
+const CHIAVE_COLONNE_CONFERME = "crm-sync-confermato-colonne";
+
+function colonneDi(t: Tabella): string {
+  return JSON.stringify([
+    t.colonne.map(([, colonna]) => colonna),
+    ...(t.figli ?? []).map((f) => [f.tabella, f.colonne.map(([, c]) => c)]),
+  ]);
+}
+
+/** Le tabelle la cui ricevuta è stata scritta con le colonne di adesso. */
+function ricevuteConColonneGiuste(): Set<string> {
+  const giuste = new Set<string>();
+  try {
+    const salvate = JSON.parse(
+      leggiLocale(CHIAVE_COLONNE_CONFERME) || "{}",
+    ) as Record<string, string>;
+    for (const t of TABELLE)
+      if (salvate[t.chiave] === colonneDi(t)) giuste.add(t.chiave);
+  } catch {
+    // illeggibile: nessuna ricevuta vale per le firme, vince il database
+  }
+  return giuste;
+}
+
 function leggiConferme(): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
   try {
@@ -1582,11 +1623,15 @@ function salvaConferme() {
   timerConferme = setTimeout(() => {
     timerConferme = null;
     const out: Record<string, Record<string, string>> = {};
+    const colonne: Record<string, string> = {};
     fotografie.forEach((m, chiave) => {
       out[chiave] = Object.fromEntries(m);
+      const t = TABELLE.find((x) => x.chiave === chiave);
+      if (t) colonne[chiave] = colonneDi(t);
     });
-    // NON e' la chiave di nessuna tabella: non fa ripartire nessuna spinta
+    // NON sono chiavi di nessuna tabella: non fanno ripartire nessuna spinta
     salvaLocale(CHIAVE_CONFERME, JSON.stringify(out));
+    salvaLocale(CHIAVE_COLONNE_CONFERME, JSON.stringify(colonne));
   }, 1000);
 }
 
@@ -1910,6 +1955,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   // le ricevute dell'ultima volta: dicono cosa era gia' arrivato al
   // database prima che questo browser venisse chiuso
   const conferme = leggiConferme();
+  const firmeConfrontabili = ricevuteConColonneGiuste();
   // gli id di ogni archivio già passato, per i COLLEGAMENTI (vedi sotto):
   // si guarda l'elenco FUSO, così una riga che esiste solo qui — e che la
   // spinta porterà su fra un attimo — non viene scambiata per morta.
@@ -1983,7 +2029,13 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      */
     const confermate = conferme.get(t.chiave);
     const inSospeso = new Set<string>();
-    if (confermate) {
+    // ricevuta scritta con altre colonne: le firme non sono confrontabili
+    // (vedi CHIAVE_COLONNE_CONFERME) e non si decide niente con quelle
+    if (confermate && !firmeConfrontabili.has(t.chiave))
+      console.info(
+        `[sincronizzazione] ${t.tabella}: le colonne sono cambiate dall'ultima ricevuta — sullo stesso id vince il database`,
+      );
+    else if (confermate) {
       for (const r of locali) {
         const id = String(r.id ?? "");
         if (!id || !idDb.has(id)) continue;
@@ -2045,12 +2097,42 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * li rimonta `monta` dalle tabelle figlie. Sono gli unici che vale la
      * pena salvare quando una spinta è rimasta a metà.
      */
+    /**
+     * 🕐 FRA DUE COPIE VINCE LA PIÙ RECENTE (25/09/2026).
+     *
+     * La ricevuta da sola non basta: un browser rimasto indietro (una
+     * scheda aperta da ore, una spinta finita in errore) si crede con del
+     * lavoro non salvato e copre quello fresco di un collega. Così Kristal
+     * si è vista s-fare gli appuntamenti e «invio email Dione» è saltato
+     * di giorno.
+     *
+     * Ora, se ENTRAMBE le copie portano il timbro (vedi timbro.ts), decide
+     * il timbro: se quella del database è più recente vince lei, anche se
+     * qui la riga risulta «in sospeso». Se il timbro ce l'ha SOLO quella
+     * del database, vince lei: è stata toccata dopo il 24/09, e la copia
+     * di qui senza timbro è per forza di prima. Se il timbro ce l'ha solo
+     * quella di qui, o nessuna delle due, si ricade sulla regola di prima.
+     * A parità di ora tiene la copia di qui, come prima.
+     */
+    const piuFresca = (loc: Record_, db: Record_): "loc" | "db" | "?" => {
+      const tl = Date.parse(String(loc.aggiornatoAt ?? ""));
+      const td = Date.parse(String(db.aggiornatoAt ?? ""));
+      if (Number.isNaN(td)) return "?";
+      if (Number.isNaN(tl)) return "db";
+      return td > tl ? "db" : "loc";
+    };
     const colonneDellaRiga = new Set(t.colonne.map(([locale]) => locale));
     const fondi = (loc: Record_ | undefined, db: Record_): Record_ => {
       if (!loc) return db;
       if (governo) return db;
-      // scritta qui e mai salita: comanda questa, non quella del database
-      if (inSospeso.has(String(db.id))) return loc;
+      // scritta qui e mai salita: comanda questa, non quella del database —
+      // a meno che il timbro dica che quella del database è più fresca
+      if (inSospeso.has(String(db.id))) {
+        if (piuFresca(loc, db) !== "db") return loc;
+        console.info(
+          `[sincronizzazione] ${t.tabella}/${String(db.id)}: la copia del database è più recente di quella di qui — vince lei`,
+        );
+      }
       const out: Record_ = { ...db };
       let recuperato = false;
       for (const [chiave, valore] of Object.entries(loc)) {

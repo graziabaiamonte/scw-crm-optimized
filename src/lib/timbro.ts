@@ -24,10 +24,10 @@
  * un attimo prima e timbra QUELLE CAMBIATE con l'ora di adesso. Le altre
  * restano intatte, col loro timbro vecchio.
  *
- * ⚠️ IL TIMBRO NON DECIDE ANCORA NIENTE. Per ora si scrive e basta: la
- * regola «fra due copie vince la più recente» arriva dopo, quando le
- * righe avranno un timbro addosso. Metterla prima sarebbe inutile —
- * confronterebbe due caselle vuote.
+ * CHI LO USA. La fusione di `sincronizzazione.ts` (dal 25/09/2026): quando
+ * una riga risulta «scritta qui e non ancora salita» ma il database ne ha
+ * una copia con un timbro più recente, vince il database. Se una delle due
+ * copie non è timbrata si ricade sulla regola della ricevuta.
  *
  * ⚠️ PERCHÉ SI TIMBRA QUI E NON ALTROVE. `write()` è il collo di bottiglia
  * di ogni negozio: ci passano tutte le modifiche, e non se ne dimentica
