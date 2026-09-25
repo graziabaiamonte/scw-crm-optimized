@@ -13,6 +13,7 @@ import {
   Send,
   TrendingUp,
   ShieldCheck,
+  Landmark,
   type LucideIcon,
 } from "lucide-react";
 
@@ -109,6 +110,9 @@ const ASSISTENZA: NavItem = { href: "/assistenza", label: "Comunicazioni", icon:
 // elenco, tutti i contatti spalmati nel tempo. Nella scheda di un contatto
 // o di un'azienda resta la timeline di QUELLO soltanto.
 const VENDITE: NavItem = { href: "/vendite", label: "Vendite", icon: TrendingUp };
+// BANDI A FONDO PERDUTO (25/09/2026): i bandi aperti nelle nostre regioni,
+// letti dal registro del Ministero, per chi propone ai clienti.
+const BANDI: NavItem = { href: "/bandi", label: "Bandi", icon: Landmark };
 // Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
 const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
 
@@ -119,13 +123,13 @@ const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon:
 // livello deve poter entrare nel menù che li crea. I campi coi soldi
 // restano comunque nascosti a chi non deve vederli.
 const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
-  venditore: [OGGI, CONTATTI, AZIENDE, VENDITE, PREVENTIVI, REPORT, ASSISTENZA],
+  venditore: [OGGI, CONTATTI, AZIENDE, VENDITE, PREVENTIVI, BANDI, REPORT, ASSISTENZA],
   responsabile: [
-    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, REPORT,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, BANDI, REPORT,
     NEWSLETTER, ASSISTENZA,
   ],
   admin: [
-    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, REPORT,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, BANDI, REPORT,
     NEWSLETTER, ASSISTENZA, SUPER_ADMIN,
   ],
 };
@@ -155,6 +159,7 @@ export type SezioneCrm =
   | "newsletter"
   | "assistenza"
   | "vendite"
+  | "bandi"
   | "super-admin";
 
 export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
@@ -168,6 +173,7 @@ export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
   { key: "newsletter", nav: NEWSLETTER },
   { key: "assistenza", nav: ASSISTENZA },
   { key: "vendite", nav: VENDITE },
+  { key: "bandi", nav: BANDI },
   { key: "super-admin", nav: SUPER_ADMIN },
 ];
 
