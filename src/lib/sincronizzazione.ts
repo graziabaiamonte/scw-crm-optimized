@@ -1766,7 +1766,11 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   const base = visti?.size ?? foto.size;
   const troppe =
     daCancellare.length >= FRENO_MINIMO && daCancellare.length * 2 >= base;
-  const tuttoSparito = adesso.size === 0 && daCancellare.length > 0;
+  // …ma se la riga sparita è UNA SOLA, è l'ultima di una tabella quasi
+  // vuota che qualcuno ha tolto apposta (25/09/2026: cancellando l'unica
+  // nota del CRM scattava la fascia rossa). Una lettura fallita che costa
+  // una riga non vale il blocco di una cancellazione vera.
+  const tuttoSparito = adesso.size === 0 && daCancellare.length > 1;
   if (daCancellare.length > 0 && (troppe || tuttoSparito || storageBloccato())) {
     const dettaglio = `${t.tabella}: ${daCancellare.length} righe su ${base} sparite in un colpo da questo browser — cancellazione FERMATA, niente è stato tolto dal database. Ricarica la pagina.`;
     console.error("[sincronizzazione]", dettaglio);
