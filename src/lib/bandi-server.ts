@@ -99,15 +99,56 @@ const euro = (v: unknown): number | undefined => {
 
 const oggi = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * 🌉 IL PONTE (25/09/2026). incentivi.gov.it non accetta connessioni dai
+ * server di Amazon: né da Vercel, dove gira il CRM (anche spostando la
+ * funzione a Francoforte), né da Supabase — provati tutti e due, «Connect
+ * Timeout». Dai server di Cloudflare invece risponde. Si passa quindi da un
+ * Worker di Cloudflare (cloudflare/bandi-ponte.js) che restituisce la
+ * risposta del Ministero così com'è.
+ *
+ * Indirizzo e chiave stanno nelle variabili BANDI_PONTE_URL e
+ * BANDI_PONTE_CHIAVE (su Vercel e in .env.local). Senza, si prova la strada
+ * diretta: funziona dal PC dell'ufficio, non dal CRM online.
+ */
+function strada(parametri: Record<string, string>): { url: string; init: RequestInit } {
+  const ponte = process.env.BANDI_PONTE_URL;
+  const chiave = process.env.BANDI_PONTE_CHIAVE;
+  if (ponte && chiave)
+    return {
+      url: ponte,
+      init: {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${chiave}`,
+        },
+        body: JSON.stringify(parametri),
+      },
+    };
+  return {
+    url: SOLR,
+    init: {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ wt: "json", ...parametri }),
+    },
+  };
+}
+
 async function chiedi(parametri: Record<string, string>): Promise<Grezzo[]> {
-  const r = await fetch(SOLR, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ wt: "json", ...parametri }),
+  const { url, init } = strada(parametri);
+  const r = await fetch(url, {
+    ...init,
     cache: "no-store",
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(40_000),
   });
-  if (!r.ok) throw new Error(`incentivi.gov.it ha risposto ${r.status}`);
+  if (r.status === 401 && url !== SOLR)
+    throw new Error("il ponte di Cloudflare rifiuta la chiave: BANDI_PONTE_CHIAVE non coincide con PONTE_CHIAVE");
+  if (!r.ok) {
+    const dettaglio = await r.text().catch(() => "");
+    throw new Error(`risposta ${r.status}${dettaglio ? `: ${dettaglio.slice(0, 200)}` : ""}`);
+  }
   const j = (await r.json()) as { response?: { docs?: Grezzo[] } };
   if (!j.response?.docs) throw new Error("risposta di incentivi.gov.it non riconosciuta");
   return j.response.docs;
