@@ -3,6 +3,12 @@
   "regions": ["fra1"],
   "redirects": [
     {
+      "source": "/",
+      "has": [{ "type": "host", "value": "swcrm.vercel.app" }],
+      "destination": "https://crm.scalaweb.it/",
+      "permanent": false
+    },
+    {
       "source": "/:percorso*",
       "has": [{ "type": "host", "value": "swcrm.vercel.app" }],
       "destination": "https://crm.scalaweb.it/:percorso*",
