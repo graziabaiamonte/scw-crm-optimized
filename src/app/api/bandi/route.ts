@@ -9,6 +9,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { chiamanteAttivo } from "@/lib/guardia-api";
 import { bandiAperti } from "@/lib/bandi-server";
 
+// A FRANCOFORTE, NON IN AMERICA (25/09/2026). Dal CRM di prova, in Italia,
+// incentivi.gov.it rispondeva; da Vercel, che di suo fa girare le funzioni
+// negli Stati Uniti, la stessa chiamata finiva in «fetch failed». I siti
+// della pubblica amministrazione spesso non rispondono fuori dall'Europa.
+export const preferredRegion = "fra1";
+// l'elenco completo più le schede a gruppi: qualche secondo, non di più
+export const maxDuration = 60;
+
 export async function GET(request: NextRequest) {
   const chi = await chiamanteAttivo();
   if (!chi)
@@ -23,10 +31,17 @@ export async function GET(request: NextRequest) {
       lettiAt: new Date(letti).toISOString(),
     });
   } catch (e) {
+    // «fetch failed» da solo non dice niente: la causa vera (rete rifiutata,
+    // certificato, tempo scaduto…) sta un livello sotto
+    const causa =
+      e instanceof Error && e.cause
+        ? ` (${e.cause instanceof Error ? `${(e.cause as { code?: string }).code ?? ""} ${e.cause.message}`.trim() : String(e.cause)})`
+        : "";
+    console.error("[bandi]", e);
     return NextResponse.json(
       {
         ok: false,
-        errore: `Non riesco a leggere incentivi.gov.it: ${e instanceof Error ? e.message : String(e)}`,
+        errore: `Non riesco a leggere incentivi.gov.it: ${e instanceof Error ? e.message : String(e)}${causa}`,
       },
       { status: 502 },
     );
