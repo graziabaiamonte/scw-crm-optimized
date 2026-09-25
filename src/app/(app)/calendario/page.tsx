@@ -3,7 +3,13 @@
 // CALENDARIO — il centro operativo di ogni utente: appuntamenti, task,
 // scadenze dei progetti e note in un posto solo, con azioni dirette
 // (completa task, segna nota letta, nuova nota/task/appuntamento).
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import {
   ChevronLeft,
@@ -279,6 +285,193 @@ const perInputLocale = (d: Date) => {
 };
 // Tempi di realizzo selezionabili: mezz'ore fino a 12 ore.
 const DURATE_STEP = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
+
+/**
+ * 👁️ L'ANTEPRIMA AL PASSAGGIO DEL MOUSE (25/09/2026, richiesta dell'utente).
+ *
+ * «Quando si passa col mouse sopra un appuntamento o uno step deve uscire
+ * tutta la descrizione, senza doverci cliccare ogni volta.» Un'anteprima
+ * sola per tutta la pagina: ogni blocco del calendario (griglia a ore,
+ * banda dei compiti, vista mese) le dice «sono io» quando il mouse ci entra.
+ *
+ * Compare dopo un attimo — se no passando da un blocco all'altro sarebbe un
+ * lampeggiare continuo — e sparisce appena si esce o si prende il blocco per
+ * trascinarlo. Sui telefoni no: lì il mouse non c'è, e il tocco apre già la
+ * scheda.
+ */
+type StatoAnteprima = { e: EventoCal; x: number; y: number } | null;
+let statoAnteprima: StatoAnteprima = null;
+let attesaAnteprima: ReturnType<typeof setTimeout> | null = null;
+let puntoAnteprima = { x: 0, y: 0 };
+const ascoltaAnteprima = new Set<() => void>();
+const avvisaAnteprima = () => ascoltaAnteprima.forEach((l) => l());
+const RITARDO_ANTEPRIMA = 350;
+
+function nascondiAnteprima() {
+  if (attesaAnteprima) clearTimeout(attesaAnteprima);
+  attesaAnteprima = null;
+  if (statoAnteprima) {
+    statoAnteprima = null;
+    avvisaAnteprima();
+  }
+}
+
+/** I gestori da mettere su un blocco del calendario. */
+function passaggio(e: EventoCal) {
+  return {
+    onMouseEnter: (ev: React.MouseEvent) => {
+      // un tasto premuto = si sta trascinando qualcosa: niente anteprima
+      if (ev.buttons !== 0) return;
+      if (!window.matchMedia("(hover: hover)").matches) return;
+      puntoAnteprima = { x: ev.clientX, y: ev.clientY };
+      if (attesaAnteprima) clearTimeout(attesaAnteprima);
+      attesaAnteprima = setTimeout(() => {
+        attesaAnteprima = null;
+        statoAnteprima = { e, ...puntoAnteprima };
+        avvisaAnteprima();
+      }, RITARDO_ANTEPRIMA);
+    },
+    onMouseMove: (ev: React.MouseEvent) => {
+      puntoAnteprima = { x: ev.clientX, y: ev.clientY };
+      if (ev.buttons !== 0) return nascondiAnteprima();
+      if (statoAnteprima) {
+        statoAnteprima = { ...statoAnteprima, ...puntoAnteprima };
+        avvisaAnteprima();
+      }
+    },
+    onMouseLeave: nascondiAnteprima,
+    // in fase di cattura: non disturba il trascinamento del blocco
+    onPointerDownCapture: nascondiAnteprima,
+  };
+}
+
+function useAnteprima(): StatoAnteprima {
+  return useSyncExternalStore(
+    (l) => {
+      ascoltaAnteprima.add(l);
+      return () => {
+        ascoltaAnteprima.delete(l);
+      };
+    },
+    () => statoAnteprima,
+    () => null,
+  );
+}
+
+const fmtDurata = (min: number) => {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`;
+};
+
+/** La schedina che segue il mouse. Va messa una volta sola nella pagina. */
+function AnteprimaCalendario() {
+  const stato = useAnteprima();
+  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: -9999, top: -9999 });
+
+  // accanto al mouse, ma sempre dentro lo schermo
+  useEffect(() => {
+    if (!stato || !box.current) return;
+    const r = box.current.getBoundingClientRect();
+    const margine = 12;
+    let left = stato.x + 16;
+    let top = stato.y + 16;
+    if (left + r.width > window.innerWidth - margine)
+      left = Math.max(margine, stato.x - r.width - 16);
+    if (top + r.height > window.innerHeight - margine)
+      top = Math.max(margine, window.innerHeight - r.height - margine);
+    setPos({ left, top });
+  }, [stato]);
+
+  // la pagina che scorre sposta i blocchi da sotto il mouse
+  useEffect(() => {
+    if (!stato) return;
+    window.addEventListener("scroll", nascondiAnteprima, true);
+    return () => window.removeEventListener("scroll", nascondiAnteprima, true);
+  }, [stato]);
+
+  if (!stato) return null;
+  const { e } = stato;
+  const Icona = TIPO_META[e.tipo].icon;
+  const conOra = e.tipo !== "compito" && e.tipo !== "task";
+  const giorno = fmtGiorno(e.data);
+  const quando = `${giorno.charAt(0).toUpperCase()}${giorno.slice(1)}${
+    conOra ? ` · ${fmtOra(e.data)}` : ""
+  }${e.durataMin ? ` · ${fmtDurata(e.durataMin)}` : ""}`;
+  const persone = [...new Set(e.personeNomi ?? [])].filter(Boolean);
+  const righe: [string, string | undefined][] = [
+    ["Progetto", e.step?.lavoro.titolo],
+    ["Cliente", e.cliente],
+    ["Chi", persone.join(", ") || undefined],
+    ["Creato da", e.creatoDaNome],
+  ];
+
+  return (
+    <div
+      ref={box}
+      role="tooltip"
+      className="pointer-events-none fixed z-[60] w-80 max-w-[calc(100vw-24px)] rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl"
+      style={{ left: pos.left, top: pos.top }}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+            TIPO_META[e.tipo].badge,
+          )}
+        >
+          <Icona className="h-3 w-3" />
+          {TIPO_META[e.tipo].label}
+        </span>
+        {e.fatto && (
+          <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+            fatto
+          </span>
+        )}
+        {e.nonLetta && (
+          <span className="rounded-full bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700">
+            da leggere
+          </span>
+        )}
+      </div>
+      <p className="mt-1.5 text-sm font-semibold leading-snug text-slate-900">
+        {e.titolo}
+      </p>
+      <p className="mt-0.5 text-slate-500">{quando}</p>
+      {/* il sottotitolo degli appuntamenti è «Personale»: lo dice già l'etichetta */}
+      {e.sottotitolo && e.sottotitolo !== TIPO_META[e.tipo].label && (
+        <p className="mt-0.5 text-slate-500">{e.sottotitolo}</p>
+      )}
+
+      <dl className="mt-2 space-y-0.5">
+        {righe
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="flex gap-1.5">
+              <dt className="shrink-0 text-slate-400">{k}</dt>
+              <dd className="text-slate-700">{v}</dd>
+            </div>
+          ))}
+      </dl>
+
+      {e.dettaglio ? (
+        <p className="mt-2 max-h-60 overflow-hidden whitespace-pre-line border-t border-slate-100 pt-2 leading-relaxed text-slate-700">
+          {e.dettaglio}
+        </p>
+      ) : (
+        <p className="mt-2 border-t border-slate-100 pt-2 italic text-slate-400">
+          Nessuna descrizione.
+        </p>
+      )}
+      <p className="mt-2 text-[10px] text-slate-400">
+        {e.sposta
+          ? "Clic per aprire · trascina per spostarlo"
+          : "Clic per aprire la scheda"}
+      </p>
+    </div>
+  );
+}
 
 type Vista = "giorno" | "3giorni" | "settimana" | "mese";
 const VISTE: { key: Vista; label: string }[] = [
@@ -1306,6 +1499,9 @@ export default function CalendarioPage() {
         </>
       )}
 
+      {/* l'anteprima al passaggio del mouse (25/09/2026) */}
+      <AnteprimaCalendario />
+
       {/* Scheda evento (popup stile Outlook) — dati sempre freschi dallo store */}
       {(() => {
         // fra i visibili; se no fra tutti (aperta dall'indirizzo con un
@@ -2018,11 +2214,7 @@ function VistaMese({
                       setSopra(null);
                     }}
                     onClick={(k) => k.stopPropagation()}
-                    title={
-                      e.sposta
-                        ? "Trascinalo su un altro giorno, o cliccalo per aprirlo"
-                        : undefined
-                    }
+                    {...passaggio(e)}
                     className={cn(
                       "block w-full truncate rounded px-1 text-left text-[10px] leading-4 hover:opacity-80",
                       e.colore ? "text-white" : TIPO_META[e.tipo].badge,
@@ -2329,11 +2521,7 @@ function GrigliaOraria({
                           if (!e.sposta) onApri(e);
                         }}
                         onKeyDown={(k) => k.key === "Enter" && onApri(e)}
-                        title={
-                          e.sposta
-                            ? "Trascinalo in un altro giorno"
-                            : undefined
-                        }
+                        {...passaggio(e)}
                         className={cn(
                           "block w-full cursor-pointer truncate rounded px-1.5 py-0.5 text-left text-[10px] font-medium leading-4 hover:opacity-80",
                           e.colore ? "text-white" : TIPO_META[e.tipo].badge,
@@ -2541,11 +2729,7 @@ function GrigliaOraria({
                               togliDalCalendario(e.step.lavoro.id, e.step.step.id);
                             }
                           }}
-                          title={
-                            e.sposta
-                              ? "Trascina per spostarlo · tira il bordo di sotto per il tempo"
-                              : undefined
-                          }
+                          {...passaggio(e)}
                           className={cn(
                             "absolute z-10 overflow-hidden rounded-md px-1.5 py-0.5 text-left shadow-sm ring-1 ring-black/5 hover:opacity-90",
                             e.colore ? "text-white" : TIPO_META[e.tipo].badge,
