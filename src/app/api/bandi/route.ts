@@ -9,10 +9,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { chiamanteAttivo } from "@/lib/guardia-api";
 import { bandiAperti } from "@/lib/bandi-server";
 
-// A FRANCOFORTE, NON IN AMERICA (25/09/2026). Dal CRM di prova, in Italia,
-// incentivi.gov.it rispondeva; da Vercel, che di suo fa girare le funzioni
-// negli Stati Uniti, la stessa chiamata finiva in «fetch failed». I siti
-// della pubblica amministrazione spesso non rispondono fuori dall'Europa.
+// A FRANCOFORTE, NON IN AMERICA (25/09/2026). Sul piano gratuito di Vercel
+// questa impostazione per singola rotta viene IGNORATA (l'intestazione
+// x-vercel-id diceva «fra1::iad1»: entra a Francoforte, gira a Washington).
+// Quella che conta è `regions` in vercel.json, che sposta tutto il CRM a
+// Francoforte: così anche il ponte di Cloudflare viene eseguito in Europa
+// (da Washington il Ministero rispondeva 522). Qui resta come promemoria.
 export const preferredRegion = "fra1";
 // l'elenco completo più le schede a gruppi: qualche secondo, non di più
 export const maxDuration = 60;
