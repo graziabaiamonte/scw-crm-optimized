@@ -1,4 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["fra1"]
+  "regions": ["fra1"],
+  "redirects": [
+    {
+      "source": "/:percorso*",
+      "has": [{ "type": "host", "value": "swcrm.vercel.app" }],
+      "destination": "https://crm.scalaweb.it/:percorso*",
+      "permanent": false
+    }
+  ]
 }
