@@ -25,6 +25,10 @@ const APERTE = [
   // il suo link univoco senza account — fa da chiave il gettone segreto.
   "/piano-cliente",
   "/api/piano-cliente",
+  // Informativa privacy e termini (25/09/2026): Google Cloud li vuole
+  // raggiungibili da chiunque, senza login.
+  "/privacy",
+  "/termini",
 ];
 
 export async function proxy(request: NextRequest) {
