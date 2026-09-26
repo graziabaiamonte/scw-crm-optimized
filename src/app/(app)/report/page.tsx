@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   Megaphone,
+  Search,
   Trash2,
   X,
   Check,
@@ -77,27 +78,41 @@ const SENZA_TIPOLOGIA = "Senza tipologia";
 // LE VOCI FISSE DI MARKETING (23/08/2026): i Risultati Meta come report
 // standard — stanno sempre nel gruppo «Marketing» della cascata, si apre
 // la voce, si cambia cliente e mese e il report esce (con PDF).
-const VOCI_META: { vista: string; nome: string; sotto: string }[] = [
+type VoceFissa = { href: string; nome: string; sotto: string; google?: boolean };
+const VOCI_META: VoceFissa[] = [
   {
-    vista: "campagne",
+    href: "/report/meta?vista=campagne",
     nome: "Campagne Meta (sponsorizzate)",
     sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
   },
   {
-    vista: "organico",
+    href: "/report/meta?vista=organico",
     nome: "Pagina Facebook (organico)",
     sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
   },
   {
-    vista: "instagram",
+    href: "/report/meta?vista=instagram",
     nome: "Instagram",
     sotto: "Risultati Meta · dal vivo: scegli cliente e mese",
   },
   // la voce che unifica le tre: il report totale del cliente
   {
-    vista: "",
+    href: "/report/meta",
     nome: "Report Meta completo",
     sotto: "Campagne + Facebook + Instagram in un colpo solo",
+  },
+  // GOOGLE (26/09/2026): dall account Google centrale, stessa logica
+  {
+    href: "/report/google?vista=search-console",
+    nome: "Google Search Console",
+    sotto: "Risultati Google · ricerche, click, posizione: scegli cliente e mese",
+    google: true,
+  },
+  {
+    href: "/report/google?vista=ads",
+    nome: "Google Ads (campagne)",
+    sotto: "Risultati Google · dal vivo: scegli cliente e mese",
+    google: true,
   },
 ];
 
@@ -254,7 +269,7 @@ function GruppoTipologia({
 }: {
   tipologia: string;
   report: Report[];
-  vociMeta?: { vista: string; nome: string; sotto: string }[];
+  vociMeta?: VoceFissa[];
   chiSeiId?: string;
   onApri: (id: string) => void;
 }) {
@@ -286,10 +301,14 @@ function GruppoTipologia({
           {(vociMeta ?? []).map((v) => (
             <li key={v.nome}>
               <Link
-                href={v.vista ? `/report/meta?vista=${v.vista}` : "/report/meta"}
+                href={v.href}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
               >
-                <Megaphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                {v.google ? (
+                  <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                ) : (
+                  <Megaphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-blue-700">
                     {v.nome}

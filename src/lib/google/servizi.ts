@@ -128,7 +128,7 @@ async function provaSearchConsole(accesso: string): Promise<EsitoServizio> {
 // ── GOOGLE ADS: gli account pubblicitari raggiungibili ───────────────────
 // La versione dell'API cambia più volte l'anno e le vecchie si spengono:
 // si prova dalla più recente, e se una non esiste si scende.
-const VERSIONI_ADS = ["v23", "v22", "v21", "v20"];
+export const VERSIONI_ADS = ["v23", "v22", "v21", "v20"];
 
 /** Il nome di un account Google Ads (o perché non si riesce a leggerlo). */
 async function nomeAccountAds(
