@@ -176,6 +176,127 @@ const NOMI_AMBITI: Record<string, string> = {
   "https://www.googleapis.com/auth/business.manage": "Business Profile",
 };
 
+type EsitoServizioGoogle = {
+  ok: boolean;
+  risorse: { id: string; nome: string; dettaglio?: string }[];
+  errore?: string;
+  attivaApi?: string;
+  nota?: string;
+};
+
+const SERVIZI_GOOGLE: {
+  chiave: "analytics" | "searchConsole" | "ads" | "business";
+  nome: string;
+  cosa: string;
+}[] = [
+  { chiave: "analytics", nome: "Google Analytics", cosa: "proprietà" },
+  { chiave: "searchConsole", nome: "Search Console", cosa: "siti" },
+  { chiave: "ads", nome: "Google Ads", cosa: "account" },
+  { chiave: "business", nome: "Business Profile", cosa: "schede" },
+];
+
+/**
+ * «Prova i servizi»: per ognuno dei quattro servizi Google dice se funziona
+ * e cosa vede l'account centrale — o perché non va (API da attivare,
+ * approvazione in attesa…). Prima tappa dei report automatici di Google.
+ */
+function ProvaServiziGoogle() {
+  const [esito, setEsito] = useState<
+    | null
+    | "in-corso"
+    | { errore: string }
+    | Record<"analytics" | "searchConsole" | "ads" | "business", EsitoServizioGoogle>
+  >(null);
+
+  const prova = async () => {
+    setEsito("in-corso");
+    try {
+      const r = await fetch("/api/google/servizi", { cache: "no-store" });
+      const j = await r.json();
+      if (!j.ok) setEsito({ errore: j.errore ?? "Il controllo non è riuscito." });
+      else if (!j.collegato) setEsito({ errore: j.errore });
+      else setEsito(j);
+    } catch {
+      setEsito({ errore: "Il server del CRM non risponde." });
+    }
+  };
+
+  return (
+    <div className="space-y-2 border-t border-slate-100 pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-slate-500">
+          Cosa riesce a leggere l&apos;account centrale, servizio per servizio.
+        </p>
+        <button
+          type="button"
+          onClick={prova}
+          disabled={esito === "in-corso"}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+        >
+          {esito === "in-corso" ? "Provo i servizi…" : "Prova i servizi"}
+        </button>
+      </div>
+      {esito && esito !== "in-corso" && "errore" in esito && (
+        <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+          {esito.errore}
+        </p>
+      )}
+      {esito && esito !== "in-corso" && !("errore" in esito) && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {SERVIZI_GOOGLE.map((s) => {
+            const e = esito[s.chiave];
+            return (
+              <div
+                key={s.chiave}
+                className={cn(
+                  "space-y-1.5 rounded-lg border px-3 py-2 text-xs",
+                  e.ok
+                    ? "border-emerald-200 bg-emerald-50/60"
+                    : "border-red-200 bg-red-50/60",
+                )}
+              >
+                <p className="font-semibold text-slate-800">
+                  {e.ok ? "✓" : "✗"} {s.nome}
+                  {e.ok && (
+                    <span className="font-normal text-slate-500">
+                      {" "}
+                      · {e.risorse.length} {s.cosa}
+                    </span>
+                  )}
+                </p>
+                {e.errore && <p className="text-red-700">{e.errore}</p>}
+                {e.attivaApi && (
+                  <a
+                    href={e.attivaApi}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block font-medium text-red-800 underline"
+                  >
+                    Attiva l&apos;API su Google Cloud →
+                  </a>
+                )}
+                {e.nota && <p className="text-slate-500">{e.nota}</p>}
+                {e.risorse.length > 0 && (
+                  <ul className="max-h-40 space-y-0.5 overflow-y-auto text-slate-700">
+                    {e.risorse.map((x) => (
+                      <li key={x.id} className="truncate">
+                        {x.nome}
+                        {x.dettaglio && (
+                          <span className="text-slate-400"> · {x.dettaglio}</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PannelloGoogle() {
   const [stato, setStato] = useState<{
     caricato: boolean;
@@ -358,6 +479,8 @@ function PannelloGoogle() {
             )}
           </div>
         )}
+        {stato.collegato && <ProvaServiziGoogle />}
+
         {chiavi && chiavi !== "in-corso" && (
           <div
             className={cn(
