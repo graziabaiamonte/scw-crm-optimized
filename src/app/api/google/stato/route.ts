@@ -11,6 +11,7 @@ import {
   accessoGoogle,
   proprietarioAttivo,
   statoCollegamento,
+  verificaChiavi,
 } from "@/lib/google/oauth";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,15 @@ export async function GET(request: NextRequest) {
     process.env.GOOGLE_TOKEN_ENCRYPTION_KEY &&
     process.env.GOOGLE_REDIRECT_URI
   );
+
+  // GET ?chiavi=1 → solo il controllo delle chiavi (vedi verificaChiavi)
+  if (request.nextUrl.searchParams.get("chiavi") === "1") {
+    try {
+      return NextResponse.json({ ok: true, chiavi: await verificaChiavi() });
+    } catch (e) {
+      return NextResponse.json({ ok: false, errore: (e as Error).message }, { status: 500 });
+    }
+  }
 
   try {
     const stato = await statoCollegamento();

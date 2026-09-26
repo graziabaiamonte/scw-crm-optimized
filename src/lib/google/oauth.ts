@@ -69,6 +69,52 @@ export async function proprietarioAttivo(): Promise<boolean> {
   );
 }
 
+/**
+ * 🩺 LE CHIAVI SONO GIUSTE? (26/09/2026, dopo due «client secret is
+ * invalid» di fila). Si chiede a Google di scambiare un codice FINTO: se
+ * Client ID e secret sono validi Google risponde «invalid_grant» (il codice
+ * non vale, ma le chiavi sì); se sono sbagliati risponde «invalid_client».
+ * Non si salva niente e non si mostra il secret: solo se funziona, le ultime
+ * cifre del Client ID e se il secret ha la forma giusta.
+ */
+export async function verificaChiavi(): Promise<{
+  accettate: boolean;
+  dettaglio: string;
+  clientIdFinale?: string;
+  secretForma: "ok" | "strana" | "manca";
+  redirectUri?: string;
+}> {
+  const id = process.env.GOOGLE_CLIENT_ID?.trim();
+  const secret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+  const secretForma = !secret ? "manca" : secret.startsWith("GOCSPX-") ? "ok" : "strana";
+  const clientIdFinale = id ? `…${id.replace(".apps.googleusercontent.com", "").slice(-6)}` : undefined;
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI?.trim();
+  if (!id || !secret)
+    return { accettate: false, dettaglio: "Mancano Client ID o secret sul server.", clientIdFinale, secretForma, redirectUri };
+
+  const r = await fetch(INDIRIZZO_TOKEN, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code: "prova-delle-chiavi",
+      client_id: id,
+      client_secret: secret,
+      redirect_uri: redirectUri ?? "",
+      grant_type: "authorization_code",
+    }),
+  });
+  const j = await leggiRisposta(r);
+  if (j.error === "invalid_grant")
+    return { accettate: true, dettaglio: "Google accetta Client ID e secret.", clientIdFinale, secretForma, redirectUri };
+  return {
+    accettate: false,
+    dettaglio: `Google rifiuta le chiavi: ${j.error_description ?? j.error ?? r.status}`,
+    clientIdFinale,
+    secretForma,
+    redirectUri,
+  };
+}
+
 /** Com'è messo il collegamento: per la scheda di Super Admin. */
 export async function statoCollegamento(): Promise<{
   collegato: boolean;

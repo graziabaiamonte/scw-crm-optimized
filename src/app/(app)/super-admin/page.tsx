@@ -192,6 +192,30 @@ function PannelloGoogle() {
   const [ritorno, setRitorno] = useState<{ ok: boolean; testo?: string } | null>(
     null,
   );
+  // il controllo delle chiavi (Client ID + secret accettati da Google?)
+  const [chiavi, setChiavi] = useState<
+    | null
+    | "in-corso"
+    | {
+        accettate: boolean;
+        dettaglio: string;
+        clientIdFinale?: string;
+        secretForma: "ok" | "strana" | "manca";
+        redirectUri?: string;
+      }
+    | { errore: string }
+  >(null);
+
+  const controllaChiavi = async () => {
+    setChiavi("in-corso");
+    try {
+      const r = await fetch("/api/google/stato?chiavi=1", { cache: "no-store" });
+      const j = await r.json();
+      setChiavi(j.ok ? j.chiavi : { errore: j.errore ?? "Il controllo non è riuscito." });
+    } catch {
+      setChiavi({ errore: "Il server del CRM non risponde." });
+    }
+  };
 
   const carica = async (conProva = false) => {
     if (conProva) setProva("in-corso");
@@ -314,6 +338,14 @@ function PannelloGoogle() {
                 ? "Ricollega l'account Google centrale"
                 : "Collega l'account Google centrale"}
             </a>
+            <button
+              type="button"
+              onClick={controllaChiavi}
+              disabled={chiavi === "in-corso"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {chiavi === "in-corso" ? "Controllo…" : "Controlla le chiavi"}
+            </button>
             {stato.collegato && (
               <button
                 type="button"
@@ -323,6 +355,45 @@ function PannelloGoogle() {
               >
                 {prova === "in-corso" ? "Provo…" : "Prova il collegamento"}
               </button>
+            )}
+          </div>
+        )}
+        {chiavi && chiavi !== "in-corso" && (
+          <div
+            className={cn(
+              "space-y-0.5 rounded-lg px-3 py-2 text-xs",
+              "errore" in chiavi || !chiavi.accettate
+                ? "bg-red-50 text-red-700"
+                : "bg-emerald-50 text-emerald-800",
+            )}
+          >
+            {"errore" in chiavi ? (
+              <p>{chiavi.errore}</p>
+            ) : (
+              <>
+                <p>
+                  {chiavi.accettate ? "✓ " : ""}
+                  {chiavi.dettaglio}
+                </p>
+                <p>
+                  Client ID in uso: finisce con{" "}
+                  <code className="font-mono">{chiavi.clientIdFinale ?? "—"}</code>{" "}
+                  (confrontalo con Google Cloud › Client).
+                </p>
+                <p>
+                  Secret:{" "}
+                  {chiavi.secretForma === "ok"
+                    ? "ha la forma giusta (GOCSPX-…)"
+                    : chiavi.secretForma === "manca"
+                      ? "manca"
+                      : "NON inizia con GOCSPX-: probabilmente è stato incollato il valore sbagliato"}
+                  .
+                </p>
+                <p>
+                  Indirizzo di ritorno:{" "}
+                  <code className="font-mono">{chiavi.redirectUri ?? "manca"}</code>
+                </p>
+              </>
             )}
           </div>
         )}
