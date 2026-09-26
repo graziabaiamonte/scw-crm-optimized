@@ -83,6 +83,18 @@ type RisorseMeta = {
   pagine: { id: string; nome: string; instagram?: string }[];
 };
 let risorseMetaCache: RisorseMeta | null | undefined; // undefined = mai chiesto
+
+// Le risorse GOOGLE (26/09/2026): dall'account Google centrale di Super
+// Admin › Google, stessa logica di Meta — una chiamata per sessione.
+type RisorsaGoogle = { id: string; nome: string; dettaglio?: string };
+type ServizioGoogle = { ok: boolean; risorse: RisorsaGoogle[]; errore?: string };
+type RisorseGoogle = {
+  searchConsole: ServizioGoogle;
+  ads: ServizioGoogle;
+  analytics: ServizioGoogle;
+  business: ServizioGoogle;
+};
+let risorseGoogleCache: RisorseGoogle | null | undefined;
 const CANALI_REPORT: [string, string][] = [
   ["facebook", "Facebook"],
   ["instagram", "Instagram"],
@@ -128,6 +140,36 @@ function RiquadroReportAuto({
     };
   }, [metaAttiva]);
 
+  const googleAttivo = canali.includes("google");
+  const [google, setGoogle] = useState<RisorseGoogle | null | undefined>(
+    risorseGoogleCache,
+  );
+  useEffect(() => {
+    if (!googleAttivo || risorseGoogleCache !== undefined) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/google/servizi");
+        const j = await r.json();
+        risorseGoogleCache =
+          j.ok && j.collegato
+            ? {
+                searchConsole: j.searchConsole,
+                ads: j.ads,
+                analytics: j.analytics,
+                business: j.business,
+              }
+            : null;
+      } catch {
+        risorseGoogleCache = null;
+      }
+      if (vivo) setGoogle(risorseGoogleCache);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [googleAttivo]);
+
   const cambia = (canale: string, acceso: boolean) => {
     const nuovi = acceso
       ? [...canali.filter((x) => x !== canale), canale]
@@ -142,37 +184,67 @@ function RiquadroReportAuto({
       </span>
       <span className="mb-2 block text-[11px] text-slate-400">
         Quali numeri entrano nel report di questo cliente: si leggono da soli
-        dai collegamenti (Meta e Brevo già attivi; Google in arrivo).
+        dai collegamenti (Meta, Google e Brevo).
       </span>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {CANALI_REPORT.map(([chiave, nome]) => (
-          <label
-            key={chiave}
-            className={
-              chiave === "google"
-                ? "inline-flex items-center gap-1.5 text-slate-400"
-                : "inline-flex items-center gap-1.5"
-            }
-            title={
-              chiave === "google"
-                ? "Il collegamento a Google non è ancora attivo: la spunta si salva e partirà quando ci sarà"
-                : undefined
-            }
-          >
+          <label key={chiave} className="inline-flex items-center gap-1.5">
             <input
               type="checkbox"
               checked={canali.includes(chiave)}
               onChange={(e) => cambia(chiave, e.target.checked)}
             />
             {nome}
-            {chiave === "google" && (
-              <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-medium text-slate-500">
-                in arrivo
-              </span>
-            )}
           </label>
         ))}
       </div>
+
+      {/* l'aggancio alle risorse Google del cliente (26/09/2026) */}
+      {googleAttivo && (
+        <div className="mt-2 grid gap-2.5 border-t border-slate-200 pt-2 sm:grid-cols-2">
+          {google === undefined && (
+            <p className="text-[11px] text-slate-400 sm:col-span-2">
+              Leggo le risorse dall&apos;account Google centrale…
+            </p>
+          )}
+          {google === null && (
+            <p className="rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800 sm:col-span-2">
+              Il collegamento Google non risponde: si controlla da Super Admin
+              → Google.
+            </p>
+          )}
+          {google && (
+            <>
+              <TendinaGoogle
+                etichetta="Sito (Search Console)"
+                servizio={google.searchConsole}
+                valore={c.googleScSito}
+                onScegli={(r) => set({ googleScSito: r?.id })}
+              />
+              <TendinaGoogle
+                etichetta="Account Google Ads (campagne)"
+                servizio={google.ads}
+                valore={c.googleAdsCliente}
+                onScegli={(r) =>
+                  set({ googleAdsCliente: r?.id, googleAdsNome: r?.nome })
+                }
+              />
+              <TendinaGoogle
+                etichetta="Proprietà Google Analytics (sito)"
+                servizio={google.analytics}
+                valore={c.googleAnalyticsProprieta}
+                onScegli={(r) => set({ googleAnalyticsProprieta: r?.id })}
+              />
+              <TendinaGoogle
+                etichetta="Scheda Google Business Profile"
+                servizio={google.business}
+                valore={c.googleBusinessScheda}
+                onScegli={(r) => set({ googleBusinessScheda: r?.id })}
+              />
+            </>
+          )}
+        </div>
+      )}
 
       {/* l'aggancio alle risorse Meta del cliente */}
       {metaAttiva && (
@@ -241,6 +313,55 @@ function RiquadroReportAuto({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Una tendina per una risorsa Google. Se il servizio non funziona ancora
+ * (API da attivare, approvazione in attesa) lo dice al posto della tendina;
+ * se il valore salvato non è più fra quelli visibili, lo tiene lo stesso.
+ */
+function TendinaGoogle({
+  etichetta,
+  servizio,
+  valore,
+  onScegli,
+}: {
+  etichetta: string;
+  servizio: ServizioGoogle;
+  valore?: string;
+  onScegli: (r: RisorsaGoogle | undefined) => void;
+}) {
+  const perso = valore && !servizio.risorse.some((r) => r.id === valore);
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[11px] font-medium text-slate-500">
+        {etichetta}
+      </span>
+      {!servizio.ok ? (
+        <span className="block rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] text-slate-500">
+          Non ancora disponibile
+          {servizio.errore ? `: ${servizio.errore}` : "."}
+        </span>
+      ) : (
+        <select
+          value={valore ?? ""}
+          onChange={(e) =>
+            onScegli(servizio.risorse.find((r) => r.id === e.target.value))
+          }
+          className="input"
+        >
+          <option value="">— nessuno —</option>
+          {perso && <option value={valore}>{valore} (non più visibile)</option>}
+          {servizio.risorse.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.nome}
+              {r.dettaglio ? ` · ${r.dettaglio}` : ""}
+            </option>
+          ))}
+        </select>
+      )}
+    </label>
   );
 }
 

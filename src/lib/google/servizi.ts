@@ -130,6 +130,51 @@ async function provaSearchConsole(accesso: string): Promise<EsitoServizio> {
 // si prova dalla più recente, e se una non esiste si scende.
 const VERSIONI_ADS = ["v23", "v22", "v21", "v20"];
 
+/** Il nome di un account Google Ads (o perché non si riesce a leggerlo). */
+async function nomeAccountAds(
+  versione: string,
+  id: string,
+  accesso: string,
+  intestazioni: Record<string, string>,
+): Promise<{ nome?: string; chiuso?: boolean; errore?: string }> {
+  try {
+    const r = await fetch(
+      `https://googleads.googleapis.com/${versione}/customers/${id}/googleAds:search`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accesso}`,
+          "Content-Type": "application/json",
+          // senza gestore l'account si interroga «da sé»
+          "login-customer-id": intestazioni["login-customer-id"] ?? id,
+          ...(intestazioni["developer-token"]
+            ? { "developer-token": intestazioni["developer-token"] }
+            : {}),
+        },
+        body: JSON.stringify({
+          query: "SELECT customer.descriptive_name, customer.status FROM customer LIMIT 1",
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    const j = (await r.json().catch(() => ({}))) as {
+      results?: { customer?: { descriptiveName?: string; status?: string } }[];
+      error?: { message?: string; details?: unknown };
+    };
+    if (!r.ok) {
+      const testo = JSON.stringify(j.error ?? j);
+      if (/CUSTOMER_NOT_ENABLED|not yet enabled or has been deactivated/i.test(testo))
+        return { chiuso: true };
+      return { errore: /DEVELOPER_TOKEN/i.test(testo) ? "DEVELOPER_TOKEN" : j.error?.message ?? `HTTP ${r.status}` };
+    }
+    const c = j.results?.[0]?.customer;
+    return { nome: c?.descriptiveName, chiuso: c?.status === "CANCELED" };
+  } catch (e) {
+    return { errore: (e as Error).message };
+  }
+}
+
 async function provaAds(accesso: string): Promise<EsitoServizio> {
   const intestazioni: Record<string, string> = {};
   const tokenSviluppatore = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
@@ -145,15 +190,32 @@ async function provaAds(accesso: string): Promise<EsitoServizio> {
       intestazioni,
     );
     if (r.ok) {
-      const nomi =
-        (r.corpo as { resourceNames?: string[] }).resourceNames ?? [];
+      const ids = ((r.corpo as { resourceNames?: string[] }).resourceNames ?? []).map(
+        (n) => n.replace("customers/", ""),
+      );
+      // i NOMI degli account: una domanda per account. È anche la prova di
+      // cosa serve per leggere i dati veri (developer token sì o no).
+      const nomi = await Promise.all(
+        ids.map((id) => nomeAccountAds(v, id, accesso, intestazioni)),
+      );
+      const bloccati = nomi.filter((n) => n.errore);
+      const tokenRichiesto = bloccati.some((n) => /DEVELOPER_TOKEN/i.test(n.errore ?? ""));
       return {
         ok: true,
-        risorse: nomi.map((n) => {
-          const id = n.replace("customers/", "");
-          return { id, nome: id.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3") };
-        }),
-        nota: `API Google Ads ${v}${tokenSviluppatore ? "" : " — senza developer token"}. I nomi degli account si leggono nella tappa successiva.`,
+        risorse: ids.map((id, i) => ({
+          id,
+          nome: nomi[i].nome ?? id.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3"),
+          dettaglio: nomi[i].nome
+            ? id.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")
+            : nomi[i].chiuso
+              ? "account chiuso"
+              : undefined,
+        })),
+        nota: tokenRichiesto
+          ? "L'elenco si legge, ma per i NOMI e i NUMERI degli account Google Ads chiede il developer token (Google Ads › Strumenti › Centro API): va messo su Vercel come GOOGLE_ADS_DEVELOPER_TOKEN."
+          : bloccati.length > 0
+            ? `API ${v}: ${bloccati.length} account non leggibili (${bloccati[0].errore}).`
+            : `API Google Ads ${v}${tokenSviluppatore ? "" : ", senza developer token"}: nomi e dati leggibili.`,
       };
     }
     ultimo = r;

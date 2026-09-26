@@ -493,6 +493,12 @@ const TABELLE: Tabella[] = [
       ["metaPaginaId", "meta_pagina_id"],
       ["metaPaginaNome", "meta_pagina_nome"],
       ["metaInstagram", "meta_instagram"],
+      // 26/09/2026: aggancio alle risorse Google (blocco 60)
+      ["googleScSito", "google_sc_sito"],
+      ["googleAdsCliente", "google_ads_cliente"],
+      ["googleAdsNome", "google_ads_nome"],
+      ["googleAnalyticsProprieta", "google_analytics_proprieta"],
+      ["googleBusinessScheda", "google_business_scheda"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],

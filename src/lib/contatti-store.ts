@@ -182,6 +182,18 @@ export type Contatto = {
   metaPaginaId?: string;
   metaPaginaNome?: string; // fotografia leggibile
   metaInstagram?: string; // username IG collegato alla pagina
+  /**
+   * AGGANCIO ALLE RISORSE GOOGLE (26/09/2026): le tendine dal collegamento
+   * dell'account Google centrale (Super Admin › Google). Tutte e quattro
+   * insieme anche se oggi ne funzionano due, per non cambiare le colonne
+   * della tabella due volte (ogni cambio fa ripartire le ricevute della
+   * sincronizzazione, vedi `sincronizzazione.ts`).
+   */
+  googleScSito?: string; // Search Console: «https://…/» o «sc-domain:…»
+  googleAdsCliente?: string; // Google Ads: codice account, solo cifre
+  googleAdsNome?: string; // fotografia leggibile
+  googleAnalyticsProprieta?: string; // «properties/123…»
+  googleBusinessScheda?: string; // «locations/123…»
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;
