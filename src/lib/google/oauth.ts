@@ -39,7 +39,9 @@ const RIGA = "central";
 const INDIRIZZO_TOKEN = "https://oauth2.googleapis.com/token";
 
 function variabile(nome: string): string {
-  const v = process.env[nome];
+  // via spazi e «a capo» rimasti incollando su Vercel: un secret con uno
+  // spazio in fondo Google lo rifiuta come «invalid» (successo il 26/09)
+  const v = process.env[nome]?.trim();
   if (!v) throw new Error(`Manca la variabile ${nome}`);
   return v;
 }
