@@ -11,11 +11,14 @@
 // SOLO LATO SERVER: il client secret e il token non devono mai arrivare al
 // browser né finire nei log.
 //
-// PERCHÉ L'AUTORIZZAZIONE SI FA SOLO DAL CRM DI PROVA SUL COMPUTER: sul CRM
-// online le rotte /api/google/authorize e /callback rispondono «non
-// trovato», così nessuno da fuori può avviare un'autorizzazione. Si fa una
-// volta, insieme a chi ha l'account centrale, e poi non serve più.
+// CHI PUÒ AUTORIZZARE: l'autorizzazione si avvia dal CRM online, da Super
+// Admin › Google (deciso dall'utente il 26/09: lo zip di partenza la
+// voleva solo dal CRM di prova sul computer, perché allora il CRM stava su
+// vercel.app; ora sta su crm.scalaweb.it, dominio verificato). Le rotte
+// rispondono SOLO a chi è entrato, attivo, della Proprietà e con accesso
+// totale: a tutti gli altri, un rifiuto.
 import { createClient } from "@supabase/supabase-js";
+import { createClient as clienteSessione } from "@/lib/supabase/server";
 import { cifra, decifra } from "./token-crypto";
 
 /**
@@ -41,9 +44,47 @@ function variabile(nome: string): string {
   return v;
 }
 
-/** L'autorizzazione si avvia solo dal CRM di prova (npm run dev). */
-export function autorizzazionePermessa(): boolean {
-  return process.env.NODE_ENV === "development";
+/**
+ * Chi sta chiamando è della Proprietà, attivo e con accesso totale? Solo
+ * loro collegano l'account centrale e ne vedono lo stato.
+ */
+export async function proprietarioAttivo(): Promise<boolean> {
+  const supabase = await clienteSessione();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return false;
+  const { data } = await supabase
+    .from("utenti")
+    .select("ruolo, stato, accesso_totale")
+    .eq("auth_id", user.id)
+    .maybeSingle();
+  return (
+    !!data &&
+    data.stato === "attivo" &&
+    data.ruolo === "admin" &&
+    data.accesso_totale === true
+  );
+}
+
+/** Com'è messo il collegamento: per la scheda di Super Admin. */
+export async function statoCollegamento(): Promise<{
+  collegato: boolean;
+  dal?: string;
+  ambiti?: string[];
+}> {
+  const { data, error } = await database()
+    .from("google_oauth_tokens")
+    .select("scopes, updated_at")
+    .eq("id", RIGA)
+    .maybeSingle();
+  if (error) throw new Error(`Lettura dello stato fallita: ${error.message}`);
+  if (!data) return { collegato: false };
+  return {
+    collegato: true,
+    dal: data.updated_at as string,
+    ambiti: data.scopes as string[],
+  };
 }
 
 function database() {

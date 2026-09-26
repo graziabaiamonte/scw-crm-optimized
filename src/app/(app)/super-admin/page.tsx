@@ -3,7 +3,7 @@
 // SUPER ADMIN — pagina di amministrazione del CRM, riservata al capo.
 // Per ora un solo pannello: Utenti e Gruppi (chi accede al CRM e come si
 // raggruppa). Gli altri pannelli si aggiungono all'elenco TAB qui sotto.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ShieldCheck,
   UserPlus,
@@ -99,11 +99,20 @@ const TABS: Tab[] = [
   // Meta (Facebook/Instagram): i numeri delle campagne e della parte
   // organica per i report — stessa logica di gestione di SharePoint.
   { key: "meta", label: "Meta" },
+  // Google (26/09/2026): l'account centrale che legge Analytics, Search
+  // Console, Ads e Business Profile per i report — si collega da qui.
+  { key: "google", label: "Google" },
 ];
 
 export default function SuperAdminPage() {
   const { role } = useRole();
   const [tab, setTab] = useState("utenti");
+
+  // di ritorno da Google l'indirizzo dice quale scheda aprire (?tab=google)
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && TABS.some((x) => x.key === t)) setTab(t);
+  }, []);
 
   if (role !== "admin") {
     return (
@@ -150,7 +159,212 @@ export default function SuperAdminPage() {
       {tab === "parametri" && <PannelloParametri />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}
+      {tab === "google" && <PannelloGoogle />}
     </div>
+  );
+}
+
+// ── GOOGLE: L'ACCOUNT CENTRALE (26/09/2026) ─────────────────────────────
+// Un solo account Google dell'agenzia dà il permesso, una volta, e da lì il
+// CRM legge in sola lettura Analytics, Search Console, Ads e Business
+// Profile dei clienti per i report. Il permesso sta cifrato nel database
+// (blocco 59); qui si vede se c'è, si prova e si rifà quando serve.
+const NOMI_AMBITI: Record<string, string> = {
+  "https://www.googleapis.com/auth/analytics.readonly": "Google Analytics",
+  "https://www.googleapis.com/auth/webmasters.readonly": "Search Console",
+  "https://www.googleapis.com/auth/adwords": "Google Ads",
+  "https://www.googleapis.com/auth/business.manage": "Business Profile",
+};
+
+function PannelloGoogle() {
+  const [stato, setStato] = useState<{
+    caricato: boolean;
+    configurato?: boolean;
+    collegato?: boolean;
+    dal?: string;
+    ambiti?: string[];
+    errore?: string;
+  }>({ caricato: false });
+  const [prova, setProva] = useState<
+    null | "in-corso" | { ok: boolean; errore?: string }
+  >(null);
+  // l'esito del ritorno da Google, letto una volta dall'indirizzo
+  const [ritorno, setRitorno] = useState<{ ok: boolean; testo?: string } | null>(
+    null,
+  );
+
+  const carica = async (conProva = false) => {
+    if (conProva) setProva("in-corso");
+    try {
+      const r = await fetch(`/api/google/stato${conProva ? "?prova=1" : ""}`, {
+        cache: "no-store",
+      });
+      const j = await r.json();
+      setStato({
+        caricato: true,
+        configurato: j.configurato,
+        collegato: j.collegato,
+        dal: j.dal,
+        ambiti: j.ambiti,
+        errore: j.ok ? undefined : j.errore,
+      });
+      if (conProva) setProva(j.prova ?? { ok: false, errore: j.errore });
+    } catch {
+      setStato({ caricato: true, errore: "Il server del CRM non risponde." });
+      if (conProva) setProva(null);
+    }
+  };
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const g = q.get("google");
+    if (g) {
+      setRitorno({ ok: g === "ok", testo: q.get("messaggio") ?? undefined });
+      // via i parametri: ricaricando non si ripete l'avviso
+      window.history.replaceState(null, "", "/super-admin?tab=google");
+    }
+    void carica();
+  }, []);
+
+  return (
+    <section className="space-y-3">
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+        <KeyRound className="h-4 w-4" /> Account Google centrale
+      </h2>
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+        <p className="text-xs text-slate-500">
+          Serve ai <strong>report dei risultati</strong>: con un solo account
+          Google dell&apos;agenzia il CRM legge, in <strong>sola lettura</strong>
+          , i numeri di Google Analytics, Search Console, Google Ads e Business
+          Profile dei clienti. Il permesso si dà una volta sola e resta salvato,
+          cifrato.
+        </p>
+
+        {ritorno && (
+          <div
+            className={cn(
+              "rounded-lg px-3 py-2 text-xs",
+              ritorno.ok
+                ? "bg-emerald-50 text-emerald-800"
+                : "bg-red-50 text-red-700",
+            )}
+          >
+            {ritorno.ok
+              ? "✓ Account Google centrale collegato."
+              : `Collegamento non riuscito: ${ritorno.testo ?? "errore sconosciuto"}`}
+          </div>
+        )}
+
+        {!stato.caricato ? (
+          <p className="text-xs text-slate-400">Controllo il collegamento…</p>
+        ) : stato.errore ? (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
+            {stato.errore}
+          </p>
+        ) : !stato.configurato ? (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Mancano le chiavi di Google sul server (
+            <code className="font-mono">GOOGLE_CLIENT_ID</code>,{" "}
+            <code className="font-mono">GOOGLE_CLIENT_SECRET</code>,{" "}
+            <code className="font-mono">GOOGLE_TOKEN_ENCRYPTION_KEY</code>,{" "}
+            <code className="font-mono">GOOGLE_REDIRECT_URI</code>): vanno
+            messe nelle variabili di Vercel, non qui.
+          </p>
+        ) : stato.collegato ? (
+          <div className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <p>
+              ✓ <strong>Collegato</strong>
+              {stato.dal &&
+                ` dal ${new Date(stato.dal).toLocaleString("it-IT", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  year: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`}
+            </p>
+            {stato.ambiti && stato.ambiti.length > 0 && (
+              <p className="mt-1">
+                Permessi:{" "}
+                {stato.ambiti.map((a) => (
+                  <span
+                    key={a}
+                    className="mr-1 inline-block rounded bg-white px-1.5 py-0.5 font-medium"
+                  >
+                    {NOMI_AMBITI[a] ?? a}
+                  </span>
+                ))}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            Non ancora collegato.
+          </p>
+        )}
+
+        {stato.caricato && stato.configurato && (
+          <div className="flex flex-wrap gap-2">
+            {/* un link vero, non un fetch: si va su Google e si torna qui */}
+            <a
+              href="/api/google/authorize"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            >
+              {stato.collegato
+                ? "Ricollega l'account Google centrale"
+                : "Collega l'account Google centrale"}
+            </a>
+            {stato.collegato && (
+              <button
+                type="button"
+                onClick={() => carica(true)}
+                disabled={prova === "in-corso"}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {prova === "in-corso" ? "Provo…" : "Prova il collegamento"}
+              </button>
+            )}
+          </div>
+        )}
+        {prova && prova !== "in-corso" && (
+          <p
+            className={cn(
+              "rounded-lg px-3 py-2 text-xs",
+              prova.ok
+                ? "bg-emerald-50 text-emerald-800"
+                : "bg-red-50 text-red-700",
+            )}
+          >
+            {prova.ok
+              ? "✓ Google risponde: il permesso salvato funziona."
+              : `Google non accetta il permesso: ${prova.errore ?? ""}`}
+          </p>
+        )}
+
+        <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+          <p className="font-semibold text-slate-700">Come si collega:</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-4">
+            <li>
+              Premere il pulsante e accedere con l&apos;
+              <strong>account Google centrale</strong> dell&apos;agenzia.
+            </li>
+            <li>
+              Se Google avvisa che l&apos;app non è verificata: «Avanzate» →
+              «Vai a…».
+            </li>
+            <li>
+              <strong>Spuntare tutte le caselle</strong> dei permessi e
+              confermare: si torna qui da soli.
+            </li>
+          </ol>
+          <p className="mt-2 text-[11px] text-slate-400">
+            Va rifatto solo se il permesso viene revocato, se cambia la
+            password dell&apos;account centrale o se si aggiunge un servizio
+            Google.
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
 
