@@ -2458,9 +2458,13 @@ function GrigliaOraria({
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       <div className="overflow-x-auto">
-        {/* larghezza minima bassa: la settimana intera deve entrare senza
-            scorrere di lato accanto ai due pannelli */}
-        <div style={{ minWidth: giorni.length > 3 ? 700 : undefined }}>
+        {/* LARGA QUANTO SERVE AI GIORNI (28/09/2026). Prima era fissata a
+            700px, ma ogni giorno vuole almeno 110px: con la settimana (68 +
+            7×110 = 838) le colonne sporgevano di lato. Intestazione e banda
+            dei compiti sporgevano libere, la griglia delle ore no — e sul
+            telefono lo sfioramento spostava solo le ore. Ora le tre parti
+            hanno la stessa larghezza e scorrono insieme. */}
+        <div style={{ minWidth: 68 + giorni.length * 110 }}>
           {/* Intestazione giorni */}
           <div
             className="grid border-b border-slate-200"
@@ -2585,10 +2589,15 @@ function GrigliaOraria({
           )}
 
           {/* Alta quanto lo spazio che resta sotto le barre: con le ore basse
-              la giornata intera ci sta dentro e lo scroll non serve. */}
+              la giornata intera ci sta dentro e lo scroll non serve.
+              ⚠️ SOLO IN VERTICALE (28/09/2026): con overflow-y il browser
+              rende scorrevole anche il lato, e se qualcosa sporgeva di pochi
+              pixel, sul telefono lo sfioramento orizzontale spostava SOLO le
+              ore, lasciando ferme intestazione e banda dei compiti. Così il
+              gesto passa al contenitore di fuori e si muove tutto insieme. */}
           <div
             ref={scrollRef}
-            className="max-h-[calc(100dvh-16rem)] overflow-y-auto"
+            className="max-h-[calc(100dvh-16rem)] overflow-y-auto overflow-x-hidden"
           >
             <div
               ref={grigliaRef}
