@@ -621,6 +621,19 @@ const TABELLE: Tabella[] = [
       ["createdAt", "creato_at"],
     ],
   },
+  // ── GLI ARGOMENTI DEL PIANO EDITORIALE (29/09/2026, blocco 61) ─────────
+  // Stessa logica delle aree: si governano da Super Admin, nei piani si
+  // sceglie soltanto.
+  {
+    chiave: "crm-argomenti-piano",
+    tabella: "argomenti_piano",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["createdAt", "creato_at"],
+    ],
+  },
   {
     chiave: "crm-documenti",
     tabella: "documenti",

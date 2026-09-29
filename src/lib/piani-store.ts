@@ -19,7 +19,9 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
 // ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
-// Sono elenchi di partenza: si possono ampliare scrivendo un valore nuovo.
+// Sono elenchi di partenza. Gli ARGOMENTI dal 29/09/2026 si governano da
+// Super Admin (argomenti-piano-store, blocco 61): queste voci restano solo
+// come ripiego finché l'anagrafica non è arrivata dal database.
 export const ARGOMENTI = [
   "Tecnico",
   "Educativo",

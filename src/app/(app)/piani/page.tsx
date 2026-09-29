@@ -55,6 +55,7 @@ import {
   chiaveMese,
   type Lavoro,
 } from "@/lib/lavori-store";
+import { useArgomentiPiano } from "@/lib/argomenti-piano-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 import { addNotifica } from "@/lib/notifiche-store";
 
@@ -177,6 +178,24 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   const chiSei = useChiSei();
   // cosa è successo all'OK: quante righe sono finite in calendario
   const [esitoOk, setEsitoOk] = useState<string | null>(null);
+  // Le voci della tendina «Argomento» vengono dall'anagrafica di Super Admin
+  // (29/09/2026). Finché la copia non è arrivata dal database si ripiega
+  // sulle voci di partenza, così la tendina non resta mai vuota.
+  const anagraficaArgomenti = useArgomentiPiano();
+  const argomenti =
+    anagraficaArgomenti.length > 0
+      ? anagraficaArgomenti.map((a) => a.nome)
+      : ARGOMENTI;
+  // la tendina si allarga sulla voce più lunga (in anagrafica o già scritta
+  // su una riga): aggiungendo in Super Admin un argomento lungo, si legge
+  // per intero senza toccare il codice. Mai più stretta di prima (10.5rem).
+  const voceLunga = Math.max(
+    0,
+    ...argomenti.map((a) => a.length),
+    ...p.righe.map((r) => r.argomento?.length ?? 0),
+  );
+  // (una lettera media è circa 3/4 di uno zero, che è l'unità «ch»)
+  const larghezzaArgomento = `max(10.5rem, calc(${Math.ceil(voceLunga * 0.75)}ch + 2.5rem))`;
 
   // CHI VA AVVISATO quando il piano si chiude (accettato o da rivedere):
   // gli AMMINISTRATORI, gli OPERATIVI del giro — sono loro che si ritrovano
@@ -412,17 +431,19 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
       {/* LA TABELLA — colonne del file dell'utente, senza i doppioni. Scorre
           in orizzontale: la pagina non si allarga. */}
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[900px] text-[10px]">
+        {/* 29/09/2026: Argomento e Note più larghi, e i campi di testo
+            crescono col testo (field-sizing) invece di tagliarlo */}
+        <table className="w-full min-w-[1100px] text-[10px]">
           <thead className="bg-slate-50 text-[9px] uppercase tracking-wide text-slate-400">
             <tr>
               <th className="w-[68px] px-1.5 py-1 text-left font-medium">Giorno</th>
-              <th className="w-24 px-1.5 py-1 text-left font-medium">Argomento</th>
+              <th className="w-36 px-1.5 py-1 text-left font-medium">Argomento</th>
               <th className="px-1.5 py-1 text-left font-medium">Contenuto</th>
               <th className="w-32 px-1.5 py-1 text-left font-medium">Materiale</th>
               <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
               <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
               <th className="w-24 px-1.5 py-1 text-left font-medium">Stato</th>
-              <th className="w-32 px-1.5 py-1 text-left font-medium">Note</th>
+              <th className="w-56 px-1.5 py-1 text-left font-medium">Note</th>
               <th className="w-6 px-1 py-1" />
             </tr>
           </thead>
@@ -462,15 +483,28 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   )}
                 </td>
                 <td className="px-1.5 py-1">
-                  <input
-                    list="argomenti-piano"
+                  {/* le voci vengono da Super Admin › Argomenti piano; una
+                      voce scritta prima e poi tolta dall'anagrafica resta
+                      visibile su questa riga */}
+                  <select
                     value={r.argomento ?? ""}
                     onChange={(e) =>
                       set(r.id, { argomento: e.target.value || undefined })
                     }
-                    placeholder="—"
+                    title={r.argomento}
+                    style={{ minWidth: larghezzaArgomento }}
                     className="input px-1 py-0.5 text-[10px]"
-                  />
+                  >
+                    <option value="">—</option>
+                    {r.argomento && !argomenti.includes(r.argomento) && (
+                      <option value={r.argomento}>{r.argomento}</option>
+                    )}
+                    {argomenti.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td className="px-1.5 py-1">
                   {/* UN contenuto solo: le varianti per canale si aggiungono
@@ -482,7 +516,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     }
                     rows={2}
                     placeholder="Il testo del contenuto…"
-                    className="input resize-y px-1 py-0.5 text-[10px] leading-snug"
+                    className="input min-h-[3.2em] min-w-[15rem] resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
                   />
                 </td>
                 <td className="px-1.5 py-1">
@@ -503,7 +537,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onChange={(e) =>
                       set(r.id, { tipologia: e.target.value || undefined })
                     }
-                    className="input px-1 py-0.5 text-[10px]"
+                    className="input min-w-[7.5rem] px-1 py-0.5 text-[10px]"
                   >
                     <option value="">—</option>
                     {TIPOLOGIE_POST.map((t) => (
@@ -514,7 +548,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   </select>
                 </td>
                 <td className="px-1.5 py-1">
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex min-w-[9.5rem] flex-wrap gap-1">
                     {CANALI.map((c) => {
                       const on = (r.canali ?? []).includes(c);
                       return (
@@ -556,7 +590,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                       })
                     }
                     className={cn(
-                      "w-full rounded-full border-0 px-1.5 py-0.5 text-[9px] font-medium",
+                      "w-full min-w-[6.5rem] rounded-full border-0 px-1.5 py-0.5 text-[9px] font-medium",
                       STATO_RIGA_BADGE[r.stato],
                     )}
                   >
@@ -579,13 +613,16 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   )}
                 </td>
                 <td className="px-1.5 py-1">
-                  <input
+                  {/* va a capo e cresce col testo: prima era una riga sola
+                      e le note lunghe non si leggevano */}
+                  <textarea
                     value={r.note ?? ""}
                     onChange={(e) =>
                       set(r.id, { note: e.target.value || undefined })
                     }
+                    rows={2}
                     placeholder="note"
-                    className="input px-1 py-0.5 text-[10px]"
+                    className="input min-h-[3.2em] min-w-[13rem] resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
                   />
                   {/* Le note le scriviamo noi oppure ce le rimanda il
                       cliente: stessa colonna, il colore dice da chi arriva. */}
@@ -611,13 +648,6 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           </tbody>
         </table>
       </div>
-      {/* l'elenco degli argomenti è un suggerimento, non una gabbia: si può
-          scrivere un argomento nuovo */}
-      <datalist id="argomenti-piano">
-        {ARGOMENTI.map((a) => (
-          <option key={a} value={a} />
-        ))}
-      </datalist>
 
       {/* Le anteprime dei contenuti stanno DENTRO le righe (25/08/2026, su
           richiesta dell'utente): la galleria della cartella SharePoint si

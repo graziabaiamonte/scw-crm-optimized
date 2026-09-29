@@ -23,6 +23,13 @@ import {
   rinominaAreaOperativa,
   removeAreaOperativa,
 } from "@/lib/aree-operative-store";
+import {
+  useArgomentiPiano,
+  addArgomentoPiano,
+  rinominaArgomentoPiano,
+  removeArgomentoPiano,
+} from "@/lib/argomenti-piano-store";
+import { usePiani } from "@/lib/piani-store";
 import { usePersone } from "@/lib/persone-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -91,6 +98,9 @@ const TABS: Tab[] = [
   // (Privacy, Siti Web…) — dai Contatti e dalle Newsletter si sceglie
   // soltanto, i nomi si governano qui (decisione dell'utente).
   { key: "aree", label: "Aree operative" },
+  // Gli ARGOMENTI DEL PIANO EDITORIALE (29/09/2026): la tendina «Argomento»
+  // dei piani mensili non è più fissa nel codice, si governa da qui.
+  { key: "argomenti", label: "Argomenti piano" },
   { key: "parametri", label: "Parametri" },
   // Le tre schede Documenti/Contratti/Microsoft sono diventate UNA (sera
   // del rientro, richiesta dell'utente: «per non fare confusione»): il
@@ -156,6 +166,7 @@ export default function SuperAdminPage() {
       {tab === "utenti" && <PannelloUtenti />}
       {tab === "sconti" && <PannelloSconti />}
       {tab === "aree" && <PannelloAree />}
+      {tab === "argomenti" && <PannelloArgomenti />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}
@@ -2698,6 +2709,118 @@ function PannelloAree() {
             type="button"
             onClick={aggiungi}
             disabled={!nuova.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" /> Aggiungi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── ARGOMENTI DEL PIANO EDITORIALE ──────────────────────────────────────
+// La tendina «Argomento» delle righe dei piani mensili (29/09/2026): prima
+// era fissa nel codice, ora si governa qui. Nei piani si sceglie soltanto.
+// Le righe portano il NOME: rinominare o eliminare qui non riscrive le
+// righe già fatte (e nel piano la voce vecchia resta visibile).
+function PannelloArgomenti() {
+  const argomenti = useArgomentiPiano();
+  const piani = usePiani();
+  const [nuovo, setNuovo] = useState("");
+  // conferma di eliminazione IN PAGINA (regola di casa: niente finestrelle
+  // del browser): primo click arma, secondo click elimina
+  const [confermaId, setConfermaId] = useState<string | null>(null);
+
+  const righe = (nome: string) =>
+    piani.reduce(
+      (n, p) => n + p.righe.filter((r) => r.argomento === nome).length,
+      0,
+    );
+
+  const aggiungi = () => {
+    addArgomentoPiano(nuovo);
+    setNuovo("");
+  };
+
+  return (
+    <div className="max-w-2xl space-y-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+        <Tags className="h-4 w-4" /> Gli argomenti del piano editoriale
+      </p>
+      <p className="text-xs text-slate-500">
+        Sono le voci della tendina «Argomento» nelle righe dei piani mensili.
+        Le voci nuove si aggiungono qui e compaiono subito in tutti i piani.
+        Rinominare o eliminare una voce non cambia le righe già scritte.
+      </p>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        {argomenti.length === 0 && (
+          <p className="px-3 py-4 text-sm text-slate-400">
+            Nessun argomento ancora: crea il primo qui sotto.
+          </p>
+        )}
+        <ul className="divide-y divide-slate-100">
+          {argomenti.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 px-3 py-1.5">
+              <input
+                defaultValue={a.nome}
+                onBlur={(e) => {
+                  if (
+                    e.target.value.trim() &&
+                    e.target.value.trim() !== a.nome
+                  )
+                    rinominaArgomentoPiano(a.id, e.target.value);
+                }}
+                aria-label={`Nome dell'argomento ${a.nome}`}
+                className="input max-w-xs py-1 text-sm"
+              />
+              <span className="min-w-0 flex-1 truncate text-xs text-slate-400">
+                {righe(a.nome) === 1
+                  ? "usato in 1 riga"
+                  : `usato in ${righe(a.nome)} righe`}
+              </span>
+              {confermaId === a.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeArgomentoPiano(a.id);
+                    setConfermaId(null);
+                  }}
+                  className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Confermi? Le righe già scritte restano
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfermaId(a.id)}
+                  title="Elimina l'argomento"
+                  aria-label={`Elimina l'argomento ${a.nome}`}
+                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-2">
+          <input
+            value={nuovo}
+            onChange={(e) => setNuovo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              aggiungi();
+            }}
+            placeholder="Nuovo argomento: es. Dietro le quinte…"
+            className="input max-w-xs py-1 text-sm"
+          />
+          <button
+            type="button"
+            onClick={aggiungi}
+            disabled={!nuovo.trim()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" /> Aggiungi
