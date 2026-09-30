@@ -1338,10 +1338,13 @@ function RigaStep({
  *  titolo del progetto (che nasce dal nome della riga del preventivo). */
 /** I canoni che NON hanno un piano da far approvare (01/10/2026, decisione
  *  dell'utente): il GOOGLE BUSINESS PROFILE usa i post già approvati dal
- *  cliente nel piano del mese, quindi il giro si chiude spuntando gli step. */
+ *  cliente nel piano del mese, e il COMMUNITY MANAGER non ne ha bisogno —
+ *  il giro si chiude spuntando gli step. */
 function progettoSenzaPiano(l: Lavoro): boolean {
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
-  return /google\s+business\s+profile/i.test(s?.nome ?? l.titolo);
+  return /google\s+business\s+profile|community\s+manager/i.test(
+    s?.nome ?? l.titolo,
+  );
 }
 
 function progettoBlog(l: Lavoro): boolean {
