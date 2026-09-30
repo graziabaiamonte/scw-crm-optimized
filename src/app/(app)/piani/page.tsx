@@ -60,6 +60,8 @@ import {
   type StepProgetto,
 } from "@/lib/lavori-store";
 import { useArgomentiPiano } from "@/lib/argomenti-piano-store";
+import { useContatti } from "@/lib/contatti-store";
+import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 import { addNotifica } from "@/lib/notifiche-store";
 
@@ -392,15 +394,8 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         {/* IL LINK UNIVOCO (24/08/2026): il cliente risponde online, senza
             Excel — le risposte arrivano da sole nel piano */}
         <LinkCliente piano={p} />
-        <button
-          type="button"
-          onClick={() => segnaInviato(p.id)}
-          disabled={p.righe.length === 0}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
-        >
-          <Send className="h-3.5 w-3.5" />
-          {p.inviatoAt ? "Manda di nuovo" : "Manda al cliente"}
-        </button>
+        {/* 01/10/2026: prepara la mail e la apre in Outlook */}
+        <MandaAlCliente piano={p} blog={blog} />
         {p.stato !== "bozza" && (
           <>
             <button
@@ -1240,5 +1235,151 @@ function ScaricaExcel({ piano }: { piano: Piano }) {
           ? "Non sono riuscito: riprova"
           : "Scarica Excel"}
     </button>
+  );
+}
+
+// ── MANDA AL CLIENTE, DA OUTLOOK (01/10/2026) ───────────────────────────
+// Prima il pulsante segnava soltanto «mandato» e la mail si scriveva a
+// mano. Ora prepara la mail e la apre nel programma di posta (Outlook):
+// destinatario proposto, oggetto, testo col link al modulo online. Chi la
+// manda la rilegge e preme Invia — dall'indirizzo project@scalaweb.it,
+// che però il CRM NON può imporre: si sceglie in Outlook alla voce «Da».
+// Destinatario proposto: il REFERENTE del cliente se ha un'email, se no
+// l'email dell'azienda; si può sempre cambiare, qui o in Outlook.
+function MandaAlCliente({
+  piano: p,
+  blog,
+}: {
+  piano: Piano;
+  blog: boolean;
+}) {
+  const aziende = useContatti();
+  const persone = usePersone(p.clienteId);
+  const azienda = aziende.find((a) => a.id === p.clienteId);
+  const [aperto, setAperto] = useState(false);
+
+  // gli indirizzi possibili, il referente per primo
+  const stesso = (x?: string, y?: string) =>
+    !!x && !!y && x.trim().toLowerCase() === y.trim().toLowerCase();
+  const referente =
+    persone.find((x) => x.email && stesso(x.nome, azienda?.nome)) ??
+    persone.find((x) => x.email && /referente/i.test(x.ruolo ?? ""));
+  const scelte: { email: string; chi: string }[] = [];
+  const aggiungi = (email: string | undefined, chi: string) => {
+    const e = email?.trim();
+    if (e && !scelte.some((s) => stesso(s.email, e))) scelte.push({ email: e, chi });
+  };
+  if (referente) aggiungi(referente.email, `${referente.nome} (referente)`);
+  aggiungi(azienda?.email, "Email dell'azienda");
+  for (const x of persone)
+    aggiungi(x.email, x.ruolo ? `${x.nome} · ${x.ruolo}` : x.nome);
+
+  const [a, setA] = useState("");
+  const apri = () => {
+    setA(scelte[0]?.email ?? "");
+    setAperto(true);
+  };
+
+  const mese = etichettaMese(p.mese);
+  const oggetto = blog
+    ? `Piano del blog di ${mese} da approvare`
+    : `Piano di ${mese} da approvare`;
+
+  const manda = () => {
+    // il link al modulo online: se non c'è ancora, si crea adesso
+    let token = p.tokenCliente;
+    if (!token) {
+      token = crypto.randomUUID().replace(/-/g, "");
+      updatePiano(p.id, { tokenCliente: token });
+    }
+    const link = `${window.location.origin}/piano-cliente/${token}`;
+    const testo = [
+      "Buongiorno,",
+      "",
+      `le inviamo il ${blog ? "piano del blog" : "piano"} di ${mese} da approvare. Può vederlo e rispondere direttamente da qui:`,
+      link,
+      "",
+      "Per ogni riga può indicare SI o NO e lasciare una nota; se va bene tutto, basta «Approvo tutto il piano» in fondo.",
+      "Le chiediamo cortesemente di farci avere una risposta entro 5 giorni lavorativi. Trascorso quel termine il piano si intende approvato e le lavorazioni partono come indicato.",
+      "",
+      "Grazie e buona giornata,",
+      "il team Scalaweb",
+    ].join("\n");
+    window.location.href = `mailto:${encodeURIComponent(a.trim())}?subject=${encodeURIComponent(oggetto)}&body=${encodeURIComponent(testo)}`;
+    segnaInviato(p.id);
+    setAperto(false);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => (aperto ? setAperto(false) : apri())}
+        disabled={p.righe.length === 0}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+      >
+        <Send className="h-3.5 w-3.5" />
+        {p.inviatoAt ? "Manda di nuovo" : "Manda al cliente"}
+      </button>
+      {aperto && (
+        <div className="absolute left-0 top-full z-20 mt-1 w-[22rem] space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
+          <p className="text-xs font-semibold text-slate-800">
+            Manda il piano da Outlook
+          </p>
+          <label className="block">
+            <span className="mb-0.5 block text-[11px] text-slate-500">A</span>
+            <input
+              list={`indirizzi-${p.id}`}
+              value={a}
+              onChange={(e) => setA(e.target.value)}
+              placeholder="email del cliente"
+              className="input py-1 text-xs"
+            />
+            <datalist id={`indirizzi-${p.id}`}>
+              {scelte.map((s) => (
+                <option key={s.email} value={s.email}>
+                  {s.chi}
+                </option>
+              ))}
+            </datalist>
+          </label>
+          {scelte.length === 0 && (
+            <p className="text-[11px] text-amber-700">
+              Nella scheda del cliente non c&apos;è nessuna email: scrivila qui
+              o aggiungila in Outlook.
+            </p>
+          )}
+          <p className="text-[11px] text-slate-500">
+            Oggetto: <span className="text-slate-700">{oggetto}</span>
+            <br />
+            Nel testo c&apos;è il link al modulo online, dove il cliente
+            risponde.
+          </p>
+          <p className="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+            In Outlook, alla voce <strong>Da</strong>, scegli{" "}
+            <strong>project@scalaweb.it</strong> prima di inviare.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={manda}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              <Send className="h-3.5 w-3.5" /> Apri la mail in Outlook
+            </button>
+            <button
+              type="button"
+              onClick={() => setAperto(false)}
+              className="text-xs text-slate-500 hover:underline"
+            >
+              Annulla
+            </button>
+          </div>
+          <p className="text-[10px] text-slate-400">
+            Il piano risulta «mandato» appena si apre la mail.
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
