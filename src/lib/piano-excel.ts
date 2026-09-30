@@ -2,7 +2,7 @@
 // usa il PDF. Stessa tabella e stesso giro di approvazione, ma scrivibile:
 // il foglio è PROTETTO e restano libere solo le due colonne che riguardano
 // lui (OK e Note del cliente) più il riquadro finale «Approvo tutto il
-// piano» con osservazioni, data e firma. Serve finché non c'è il modulo
+// piano» con osservazioni (data e firma tolte il 01/10/2026). Serve finché non c'è il modulo
 // online (richiede il database).
 //
 // Gira SOLO lato server (`/api/piani/excel`): exceljs è pesante e in Node
@@ -247,17 +247,9 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   // riquadro libero: alto abbastanza per scriverci qualche riga
   f.getRow(oss).height = 60;
 
-  const firma = oss + 1;
-  f.getCell(`A${firma}`).value = "Data";
-  f.getCell(`A${firma}`).font = { size: 10, bold: true };
-  apri(f.getCell(`B${firma}`));
-  f.getCell(`C${firma}`).value = "Firma";
-  f.getCell(`C${firma}`).font = { size: 10, bold: true };
-  f.mergeCells(`D${firma}:H${firma}`);
-  apri(f.getCell(`D${firma}`));
-  f.getRow(firma).height = 24;
-
-  const piede = firma + 2;
+  // niente Data e Firma (01/10/2026, decisione dell'utente): come nel
+  // modulo online, basta la risposta
+  const piede = oss + 2;
   f.mergeCells(`A${piede}:H${piede}`);
   f.getCell(`A${piede}`).value =
     `Piano generato dal CRM Scalaweb il ${fmt(new Date().toISOString())} · ${p.righe.length} righe`;

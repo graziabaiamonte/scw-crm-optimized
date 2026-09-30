@@ -196,23 +196,12 @@ function StampaPiano() {
             </p>
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-6">
-          <div>
-            <span className="block text-[10px] text-slate-500">
-              Osservazioni generali
-            </span>
-            <div className="mt-1 h-12 border-b border-slate-400" />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <span className="block text-[10px] text-slate-500">Data</span>
-              <div className="mt-1 h-12 border-b border-slate-400" />
-            </div>
-            <div>
-              <span className="block text-[10px] text-slate-500">Firma</span>
-              <div className="mt-1 h-12 border-b border-slate-400" />
-            </div>
-          </div>
+        {/* niente Data e Firma (01/10/2026, decisione dell'utente) */}
+        <div className="mt-4">
+          <span className="block text-[10px] text-slate-500">
+            Osservazioni generali
+          </span>
+          <div className="mt-1 h-12 border-b border-slate-400" />
         </div>
       </div>
 
