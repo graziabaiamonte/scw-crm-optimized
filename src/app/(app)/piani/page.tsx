@@ -39,6 +39,8 @@ import {
   righeDaApprovare,
   pianoOk,
   pianoBlog,
+  pianoEmailMarketing,
+  pianoCampagnaPubblicitaria,
   ARGOMENTI,
   TIPOLOGIE_POST,
   CANALI,
@@ -185,6 +187,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // c'è il link all'articolo, e il contenuto è l'articolo intero — la
   // prima riga è il titolo, come nel foglio degli operativi.
   const blog = pianoBlog(p);
+  // dove la campagna vive su un portale esterno: lì serve il suo link
+  const emailMarketing = pianoEmailMarketing(p);
+  const campagnaPubblicitaria = pianoCampagnaPubblicitaria(p);
   const lavori = useLavori();
   const giro: Lavoro | undefined = lavori.find((l) => l.id === p.lavoroId);
   // LE MODIFICHE DOPO L'OK (01/10/2026): gli step duplicati in calendario
@@ -314,9 +319,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           {/* LA CAMPAGNA ESTERNA (27/08/2026): mail marketing/newsletter si
               fanno su Brevo o altri portali — qui si incolla il link della
               campagna, così anche riaprendo un piano salvato la si ritrova
-              con un click. Va bene qualsiasi indirizzo del portale. Sul
-              piano del blog non serve: ogni articolo ha il suo link. */}
-          {!blog && (
+              con un click. Va bene qualsiasi indirizzo del portale.
+              Dal 01/10/2026 compare SOLO sui piani di Email Marketing e
+              delle campagne pubblicitarie (Google Ads, Meta, LinkedIn):
+              sugli altri non serve e confondeva. */}
+          {(emailMarketing || campagnaPubblicitaria) && (
           <div className="mt-1 flex w-full max-w-md items-center gap-1.5">
             <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <input
@@ -329,7 +336,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 if (link !== v) e.target.value = link;
                 updatePiano(p.id, { linkCampagna: link || undefined });
               }}
-              placeholder="Campagna esterna: incolla il link (Brevo, Mailchimp…)"
+              placeholder={
+                emailMarketing
+                  ? "Campagna email: incolla il link (Brevo, Mailchimp…)"
+                  : "Campagna pubblicitaria: incolla il link (Google Ads, Meta, LinkedIn…)"
+              }
               className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700"
             />
             {p.linkCampagna && (

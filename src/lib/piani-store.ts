@@ -17,6 +17,7 @@
 // - solo le righe vere, non tutti i giorni del mese anche vuoti.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
+import { getServizioByCodice, eCampagna } from "@/lib/servizi-store";
 
 // ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
 // Sono elenchi di partenza. Gli ARGOMENTI dal 29/09/2026 si governano da
@@ -38,6 +39,22 @@ export const TIPOLOGIE_POST = ["Immagine", "Reel", "Storie", "Carosello"];
 // Le regole stanno in piano-blog.ts (senza "use client"), perché le usa
 // anche l'Excel, che si costruisce sul server.
 export { eServizioBlog, pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
+
+// ── IL LINK DELLA CAMPAGNA FATTA FUORI (01/10/2026) ─────────────────────
+// Il campo «link della campagna» serve solo dove la campagna vive su un
+// portale esterno: l'EMAIL MARKETING (Brevo, Mailchimp del cliente) e le
+// CAMPAGNE PUBBLICITARIE (Google Ads, Meta, LinkedIn — contrassegno «È una
+// campagna» a catalogo). Sugli altri piani non compare.
+export function pianoEmailMarketing(p: Pick<Piano, "servizioNome">): boolean {
+  return /e-?mail\s+marketing|newsletter/i.test(p.servizioNome ?? "");
+}
+
+export function pianoCampagnaPubblicitaria(
+  p: Pick<Piano, "servizioNome" | "servizioCodice">,
+): boolean {
+  const s = p.servizioCodice ? getServizioByCodice(p.servizioCodice) : undefined;
+  return s ? eCampagna(s) : /campagna\s+pubblicitaria/i.test(p.servizioNome ?? "");
+}
 export const CANALI = [
   "Facebook",
   "Instagram",
