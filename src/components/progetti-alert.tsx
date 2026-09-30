@@ -884,7 +884,8 @@ function RigaProgetto({
               <CalendarRange className="h-3.5 w-3.5" />
               Apri il piano del blog
             </Link>
-          ) : (l.giriTotali != null || l.mese || progettoECampagna(l)) && (
+          ) : (l.giriTotali != null || l.mese || progettoECampagna(l)) &&
+            !progettoSenzaPiano(l) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
@@ -1335,6 +1336,14 @@ function RigaStep({
 
 /** Il progetto viene da uno «Sviluppo Blog»? Nome a catalogo, se no il
  *  titolo del progetto (che nasce dal nome della riga del preventivo). */
+/** I canoni che NON hanno un piano da far approvare (01/10/2026, decisione
+ *  dell'utente): il GOOGLE BUSINESS PROFILE usa i post già approvati dal
+ *  cliente nel piano del mese, quindi il giro si chiude spuntando gli step. */
+function progettoSenzaPiano(l: Lavoro): boolean {
+  const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
+  return /google\s+business\s+profile/i.test(s?.nome ?? l.titolo);
+}
+
 function progettoBlog(l: Lavoro): boolean {
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
   return eServizioBlog(s?.nome) || eServizioBlog(l.titolo);
