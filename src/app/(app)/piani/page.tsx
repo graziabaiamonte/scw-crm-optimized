@@ -38,6 +38,7 @@ import {
   segnaDaRivedere,
   righeDaApprovare,
   pianoOk,
+  pianoBlog,
   ARGOMENTI,
   TIPOLOGIE_POST,
   CANALI,
@@ -106,7 +107,12 @@ function Piani() {
     piani.find((p) => p.id === daAprire) ??
     (daGiro ? piani.find((p) => p.lavoroId === daGiro) : undefined);
 
-  if (aperto) return <TabellaPiano piano={aperto} />;
+  if (aperto)
+    return pianoBlog(aperto) ? (
+      <PianoBlog piano={aperto} />
+    ) : (
+      <TabellaPiano piano={aperto} />
+    );
 
   // ── ELENCO ────────────────────────────────────────────────────────────
   return (
@@ -146,6 +152,11 @@ function Piani() {
                   <span className="ml-1.5 font-normal text-slate-400">
                     {p.servizioNome}
                   </span>
+                  {pianoBlog(p) && (
+                    <span className="ml-1.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-medium text-violet-700">
+                      Blog
+                    </span>
+                  )}
                 </span>
                 <span className="font-medium text-slate-600">
                   {etichettaMese(p.mese)}
@@ -166,6 +177,47 @@ function Piani() {
             ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+// ── IL PIANO DEL BLOG (29/09/2026) ──────────────────────────────────────
+// Il piano dei servizi «Sviluppo Blog»: separato dal piano editoriale
+// social. Per ora c'è solo la porta: i campi li decide l'utente e
+// arrivano nel passo successivo.
+function PianoBlog({ piano: p }: { piano: Piano }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
+            <CalendarRange className="h-5 w-5" />
+            Piano del blog
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 text-xs font-medium",
+                STATO_PIANO_BADGE[p.stato],
+              )}
+            >
+              {STATO_PIANO_LABELS[p.stato]}
+            </span>
+          </h1>
+          <p className="text-sm text-slate-500">
+            {p.clienteNome} · {p.servizioNome}
+          </p>
+        </div>
+        <Link
+          href="/piani"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Torna all&apos;elenco
+        </Link>
+      </div>
+      <p className="rounded-xl border border-dashed border-violet-300 bg-violet-50 px-6 py-10 text-center text-sm text-violet-800">
+        Qui ci sarà la gestione del blog di questo cliente. I campi del piano
+        sono in preparazione.
+      </p>
     </div>
   );
 }
@@ -540,6 +592,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     className="input min-w-[7.5rem] px-1 py-0.5 text-[10px]"
                   >
                     <option value="">—</option>
+                    {/* una tipologia tolta (Blog, Video…) resta leggibile
+                        sulla riga che l'aveva già */}
+                    {r.tipologia && !TIPOLOGIE_POST.includes(r.tipologia) && (
+                      <option value={r.tipologia}>{r.tipologia}</option>
+                    )}
                     {TIPOLOGIE_POST.map((t) => (
                       <option key={t} value={t}>
                         {t}

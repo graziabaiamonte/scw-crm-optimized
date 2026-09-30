@@ -33,6 +33,8 @@ import {
   DatiCampagnaBox,
   progettoECampagna,
 } from "@/components/dati-campagna";
+import { eServizioBlog } from "@/lib/piani-store";
+import { getServizioByCodice } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
@@ -871,7 +873,18 @@ function RigaProgetto({
           {/* IL PIANO EDITORIALE: la tabella sta in una pagina sua, qui c'è
               la porta. Dal 28/08/2026 il piano non blocca più niente: è uno
               strumento, non un cancello. */}
-          {(l.giriTotali != null || l.mese || progettoECampagna(l)) && (
+          {/* IL PIANO DEL BLOG (29/09/2026): gli «Sviluppo Blog» sono una
+              tantum, ma hanno un piano tutto loro — stessa porta, pagina
+              diversa. Il nome si legge dal catalogo, poi dal titolo. */}
+          {progettoBlog(l) ? (
+            <Link
+              href={`/piani?lavoro=${l.id}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+            >
+              <CalendarRange className="h-3.5 w-3.5" />
+              Apri il piano del blog
+            </Link>
+          ) : (l.giriTotali != null || l.mese || progettoECampagna(l)) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
@@ -1318,4 +1331,11 @@ function RigaStep({
       )}
     </li>
   );
+}
+
+/** Il progetto viene da uno «Sviluppo Blog»? Nome a catalogo, se no il
+ *  titolo del progetto (che nasce dal nome della riga del preventivo). */
+function progettoBlog(l: Lavoro): boolean {
+  const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
+  return eServizioBlog(s?.nome) || eServizioBlog(l.titolo);
 }
