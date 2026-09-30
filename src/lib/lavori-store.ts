@@ -784,22 +784,21 @@ export function generaTaskDaPreventivo(params: {
     // carico da solo: il progetto lo vedono i membri del gruppo (o la
     // Proprietà) e se lo prendono dalla Sveglia.
     const figure = servizio?.specializzazioni ?? [];
-    // Auto-assegnazione: UN operativo per ogni figura richiesta, scelto
-    // fra chi il progetto lo potrà VEDERE — se il prodotto è di un gruppo,
-    // solo fra i suoi membri (il referente può poi riassegnare).
+    // Auto-assegnazione: TUTTI gli operativi che hanno almeno una delle
+    // figure richieste e che il progetto lo potranno VEDERE — se il
+    // prodotto è di un gruppo, solo i suoi membri. Dal 01/10/2026 non più
+    // «uno per figura»: le Operative si smistano il lavoro da sole, quindi
+    // il progetto (e la sua notifica) arriva a tutte quelle che lo possono
+    // fare. La Privacy non la ha nessun operativo: resta alla Proprietà.
     const ammessi = servizio?.gruppoId && params.membriDelGruppo
       ? params.membriDelGruppo(servizio.gruppoId)
       : null;
-    const operatori: { id: string; nome: string }[] = [];
-    for (const figura of figure) {
-      const p = params.team.find(
-        (x) =>
-          x.ruolo === "operativo" &&
-          x.capabilities?.includes(figura) &&
-          (!ammessi || ammessi.includes(x.id)),
-      );
-      if (p && !operatori.some((o) => o.id === p.id)) operatori.push(p);
-    }
+    const operatori: { id: string; nome: string }[] = params.team.filter(
+      (x) =>
+        x.ruolo === "operativo" &&
+        figure.some((f) => x.capabilities?.includes(f)) &&
+        (!ammessi || ammessi.includes(x.id)),
+    );
     const oreUnitarie =
       riga.ore ?? (servizio ? (oreStimate(servizio) ?? undefined) : undefined);
     const pezzi = Math.max(1, Math.round(riga.quantita || 1));
