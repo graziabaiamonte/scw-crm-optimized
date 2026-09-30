@@ -222,6 +222,14 @@ export default function PaginaPianoCliente() {
             <span className="text-slate-400"> · obiettivo: {piano.obiettivo}</span>
           )}
         </p>
+        {/* la stessa regola del PDF e dell'Excel (01/10/2026) */}
+        {!bloccato && (
+          <p className="mt-1 text-[11px] text-slate-500">
+            Le chiediamo cortesemente di farci avere una risposta entro 5
+            giorni lavorativi. Trascorso quel termine il piano si intende
+            approvato e le lavorazioni partono come indicato.
+          </p>
+        )}
       </header>
 
       {bloccato ? (

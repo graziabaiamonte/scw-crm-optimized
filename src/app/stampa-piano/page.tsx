@@ -65,8 +65,9 @@ function StampaPiano() {
           {p.clienteNome}
         </p>
         <p className="mt-1 text-[11px] text-slate-500">
-          Le chiediamo cortesemente di farci avere una risposta: alla Sua
-          conferma le lavorazioni partono come indicato.
+          Le chiediamo cortesemente di farci avere una risposta entro 5
+          giorni lavorativi. Trascorso quel termine il piano si intende
+          approvato e le lavorazioni partono come indicato.
         </p>
       </header>
 
