@@ -11,6 +11,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Send } from "lucide-react";
+import { pianoBlog } from "@/lib/piano-blog";
+import { ArticoloBlog } from "@/components/articolo-blog";
 
 type RigaCliente = {
   id: string;
@@ -24,6 +26,7 @@ type RigaCliente = {
   hashtag?: string;
   tipologia?: string;
   canali: string[];
+  url?: string;
   approvata?: boolean;
   nota?: string;
 };
@@ -205,12 +208,16 @@ export default function PaginaPianoCliente() {
     return ok === true ? "SI" : ok === false ? "NO" : "";
   };
 
+  // IL PIANO DEL BLOG (30/09/2026): l'articolo (titolo in grassetto +
+  // testo) prende lo spazio di Tipo e Canali, al loro posto il link
+  const blog = pianoBlog({ servizioNome: piano.servizio });
+
   return (
     <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
       {/* ── testata: identica al PDF/Excel del piano ── */}
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          Piano
+          {blog ? "Piano del blog" : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {piano.cliente} · {piano.servizio}
@@ -239,24 +246,44 @@ export default function PaginaPianoCliente() {
       {/* ── LA TABELLA: stesse colonne e larghezze del PDF/Excel ── */}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] table-fixed border-collapse">
-          <colgroup>
-            <col style={{ width: "8%" }} />
-            <col style={{ width: "10%" }} />
-            <col style={{ width: "26%" }} />
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "8%" }} />
-            <col style={{ width: "10%" }} />
-            <col style={{ width: "4%" }} />
-            <col style={{ width: "23%" }} />
-          </colgroup>
+          {blog ? (
+            <colgroup>
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "42%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "9%" }} />
+              <col style={{ width: "5%" }} />
+              <col style={{ width: "17%" }} />
+            </colgroup>
+          ) : (
+            <colgroup>
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "26%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "8%" }} />
+              <col style={{ width: "10%" }} />
+              <col style={{ width: "4%" }} />
+              <col style={{ width: "23%" }} />
+            </colgroup>
+          )}
           <thead>
             <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
               <th className="border border-slate-300 px-1.5 py-1">Giorno</th>
               <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
-              <th className="border border-slate-300 px-1.5 py-1">Contenuto</th>
+              <th className="border border-slate-300 px-1.5 py-1">
+                {blog ? "Articolo" : "Contenuto"}
+              </th>
               <th className="border border-slate-300 px-1.5 py-1">Materiale</th>
-              <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
-              <th className="border border-slate-300 px-1.5 py-1">Canali</th>
+              {blog ? (
+                <th className="border border-slate-300 px-1.5 py-1">Link</th>
+              ) : (
+                <>
+                  <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
+                  <th className="border border-slate-300 px-1.5 py-1">Canali</th>
+                </>
+              )}
               <th className="border border-slate-300 px-1 py-1 text-center">
                 OK
               </th>
@@ -269,7 +296,7 @@ export default function PaginaPianoCliente() {
             {piano.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={8}
+                  colSpan={blog ? 7 : 8}
                   className="border border-slate-300 px-2 py-6 text-center text-slate-400"
                 >
                   Nessuna riga in questo piano.
@@ -285,7 +312,11 @@ export default function PaginaPianoCliente() {
                   {r.argomento ?? "—"}
                 </td>
                 <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
-                  {r.contenuto ?? "—"}
+                  {blog ? (
+                    <ArticoloBlog contenuto={r.contenuto} />
+                  ) : (
+                    (r.contenuto ?? "—")
+                  )}
                   {r.hashtag && (
                     <span className="mt-0.5 block text-[9px] text-blue-700">
                       {r.hashtag}
@@ -311,12 +342,31 @@ export default function PaginaPianoCliente() {
                       ))
                     : (r.nomeMedia ?? "—")}
                 </td>
-                <td className="border border-slate-300 px-1.5 py-1">
-                  {r.tipologia ?? "—"}
-                </td>
-                <td className="border border-slate-300 px-1.5 py-1">
-                  {r.canali.join(", ") || "—"}
-                </td>
+                {blog ? (
+                  <td className="break-all border border-slate-300 px-1.5 py-1 text-[10px]">
+                    {r.url ? (
+                      <a
+                        href={r.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-medium text-blue-700 underline"
+                      >
+                        apri l&apos;articolo
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                ) : (
+                  <>
+                    <td className="border border-slate-300 px-1.5 py-1">
+                      {r.tipologia ?? "—"}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1">
+                      {r.canali.join(", ") || "—"}
+                    </td>
+                  </>
+                )}
                 {/* la CELLA GIALLA dell'OK: tendina SI/NO come nell'Excel */}
                 <td className={`border border-slate-300 p-0 text-center ${GIALLA}`}>
                   <select

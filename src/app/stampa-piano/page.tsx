@@ -8,7 +8,8 @@
 // insieme, e lo spazio per scrivere le modifiche riga per riga.
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { usePiani, STATO_RIGA_LABELS } from "@/lib/piani-store";
+import { usePiani, pianoBlog, STATO_RIGA_LABELS } from "@/lib/piani-store";
+import { ArticoloBlog } from "@/components/articolo-blog";
 import { etichettaMese } from "@/lib/lavori-store";
 
 const fmt = (iso?: string) =>
@@ -41,6 +42,9 @@ function StampaPiano() {
         Piano non trovato. Aprilo dal CRM e premi «Scarica PDF».
       </main>
     );
+  // IL PIANO DEL BLOG (30/09/2026): al posto di Tipo e Canali c'è il link
+  // all'articolo, e l'articolo (titolo in grassetto + testo) ha più spazio
+  const blog = pianoBlog(p);
 
   return (
     <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
@@ -55,7 +59,7 @@ function StampaPiano() {
 
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          Piano
+          {blog ? "Piano del blog" : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {p.clienteNome} · {p.servizioNome}
@@ -77,24 +81,44 @@ function StampaPiano() {
       <table className="w-full table-fixed border-collapse">
         {/* Larghezze decise qui: al cliente serve SPAZIO per scrivere, quindi
             la colonna delle note è la seconda più larga dopo il contenuto. */}
-        <colgroup>
-          <col style={{ width: "8%" }} />
-          <col style={{ width: "10%" }} />
-          <col style={{ width: "26%" }} />
-          <col style={{ width: "11%" }} />
-          <col style={{ width: "8%" }} />
-          <col style={{ width: "10%" }} />
-          <col style={{ width: "4%" }} />
-          <col style={{ width: "23%" }} />
-        </colgroup>
+        {blog ? (
+          <colgroup>
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "9%" }} />
+            <col style={{ width: "42%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "9%" }} />
+            <col style={{ width: "4%" }} />
+            <col style={{ width: "18%" }} />
+          </colgroup>
+        ) : (
+          <colgroup>
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "26%" }} />
+            <col style={{ width: "11%" }} />
+            <col style={{ width: "8%" }} />
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "4%" }} />
+            <col style={{ width: "23%" }} />
+          </colgroup>
+        )}
         <thead>
           <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
             <th className="border border-slate-300 px-1.5 py-1">Giorno</th>
             <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
-            <th className="border border-slate-300 px-1.5 py-1">Contenuto</th>
+            <th className="border border-slate-300 px-1.5 py-1">
+              {blog ? "Articolo" : "Contenuto"}
+            </th>
             <th className="border border-slate-300 px-1.5 py-1">Materiale</th>
-            <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
-            <th className="border border-slate-300 px-1.5 py-1">Canali</th>
+            {blog ? (
+              <th className="border border-slate-300 px-1.5 py-1">Link</th>
+            ) : (
+              <>
+                <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
+                <th className="border border-slate-300 px-1.5 py-1">Canali</th>
+              </>
+            )}
             <th className="border border-slate-300 px-1 py-1 text-center">
               OK
             </th>
@@ -107,7 +131,7 @@ function StampaPiano() {
           {p.righe.length === 0 && (
             <tr>
               <td
-                colSpan={8}
+                colSpan={blog ? 7 : 8}
                 className="border border-slate-300 px-2 py-6 text-center text-slate-400"
               >
                 Nessuna riga in questo piano.
@@ -123,7 +147,7 @@ function StampaPiano() {
                 {r.argomento ?? "—"}
               </td>
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
-                {r.contenuto ?? "—"}
+                {blog ? <ArticoloBlog contenuto={r.contenuto} /> : (r.contenuto ?? "—")}
               </td>
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
                 {r.nomeMedia ?? (r.linkMedia ? "collegato" : "—")}
@@ -133,12 +157,20 @@ function StampaPiano() {
                   </span>
                 )}
               </td>
-              <td className="border border-slate-300 px-1.5 py-1">
-                {r.tipologia ?? "—"}
-              </td>
-              <td className="border border-slate-300 px-1.5 py-1">
-                {(r.canali ?? []).join(", ") || "—"}
-              </td>
+              {blog ? (
+                <td className="border border-slate-300 px-1.5 py-1 break-all text-[9px]">
+                  {r.url ?? "—"}
+                </td>
+              ) : (
+                <>
+                  <td className="border border-slate-300 px-1.5 py-1">
+                    {r.tipologia ?? "—"}
+                  </td>
+                  <td className="border border-slate-300 px-1.5 py-1">
+                    {(r.canali ?? []).join(", ") || "—"}
+                  </td>
+                </>
+              )}
               {/* la casella da spuntare, una per riga */}
               <td className="border border-slate-300 px-1 py-1 text-center">
                 <span className="inline-block h-3.5 w-3.5 border border-slate-600" />

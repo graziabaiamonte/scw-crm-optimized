@@ -29,6 +29,7 @@ type RigaDb = {
   hashtag: string | null;
   tipologia: string | null;
   canali: string[] | null;
+  url: string | null;
   stato: string;
   approvata_dal_cliente: boolean | null;
   note_cliente: string | null;
@@ -76,7 +77,7 @@ export async function GET(
   const { data: righe } = await db
     .from("piano_righe")
     .select(
-      "id, ordine, data, argomento, contenuto, link_media, nome_media, media, hashtag, tipologia, canali, stato, approvata_dal_cliente, note_cliente",
+      "id, ordine, data, argomento, contenuto, link_media, nome_media, media, hashtag, tipologia, canali, url, stato, approvata_dal_cliente, note_cliente",
     )
     .eq("piano_id", piano.id)
     .order("ordine", { ascending: true });
@@ -109,6 +110,8 @@ export async function GET(
         hashtag: r.hashtag ?? undefined,
         tipologia: r.tipologia ?? undefined,
         canali: r.canali ?? [],
+        // il link all'articolo pubblicato (piano del blog, 30/09/2026)
+        url: r.url ?? undefined,
         approvata: r.approvata_dal_cliente ?? undefined,
         nota: r.note_cliente ?? undefined,
       })),

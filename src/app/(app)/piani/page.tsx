@@ -108,11 +108,7 @@ function Piani() {
     (daGiro ? piani.find((p) => p.lavoroId === daGiro) : undefined);
 
   if (aperto)
-    return pianoBlog(aperto) ? (
-      <PianoBlog piano={aperto} />
-    ) : (
-      <TabellaPiano piano={aperto} />
-    );
+    return <TabellaPiano piano={aperto} />;
 
   // ── ELENCO ────────────────────────────────────────────────────────────
   return (
@@ -181,49 +177,13 @@ function Piani() {
   );
 }
 
-// ── IL PIANO DEL BLOG (29/09/2026) ──────────────────────────────────────
-// Il piano dei servizi «Sviluppo Blog»: separato dal piano editoriale
-// social. Per ora c'è solo la porta: i campi li decide l'utente e
-// arrivano nel passo successivo.
-function PianoBlog({ piano: p }: { piano: Piano }) {
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-900">
-            <CalendarRange className="h-5 w-5" />
-            Piano del blog
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-xs font-medium",
-                STATO_PIANO_BADGE[p.stato],
-              )}
-            >
-              {STATO_PIANO_LABELS[p.stato]}
-            </span>
-          </h1>
-          <p className="text-sm text-slate-500">
-            {p.clienteNome} · {p.servizioNome}
-          </p>
-        </div>
-        <Link
-          href="/piani"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Torna all&apos;elenco
-        </Link>
-      </div>
-      <p className="rounded-xl border border-dashed border-violet-300 bg-violet-50 px-6 py-10 text-center text-sm text-violet-800">
-        Qui ci sarà la gestione del blog di questo cliente. I campi del piano
-        sono in preparazione.
-      </p>
-    </div>
-  );
-}
-
 // ── LA TABELLA DEL PIANO ────────────────────────────────────────────────
 function TabellaPiano({ piano: p }: { piano: Piano }) {
+  // IL PIANO DEL BLOG (30/09/2026): stessa tabella e stesso giro
+  // (cliente, ok online, Excel, PDF), ma al posto di Tipologia e Canali
+  // c'è il link all'articolo, e il contenuto è l'articolo intero — la
+  // prima riga è il titolo, come nel foglio degli operativi.
+  const blog = pianoBlog(p);
   const lavori = useLavori();
   const giro: Lavoro | undefined = lavori.find((l) => l.id === p.lavoroId);
   const [noteCliente, setNoteCliente] = useState(p.noteCliente ?? "");
@@ -315,7 +275,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 lavora e non più il CRM, «Piano di settembre» dichiarava una
                 cosa che nessuno aveva stabilito. Cliente e servizio stanno
                 qui sotto e bastano a capire di quale piano si parla. */}
-            Piano
+            {blog ? "Piano del blog" : "Piano"}
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-xs font-medium",
@@ -341,7 +301,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           {/* LA CAMPAGNA ESTERNA (27/08/2026): mail marketing/newsletter si
               fanno su Brevo o altri portali — qui si incolla il link della
               campagna, così anche riaprendo un piano salvato la si ritrova
-              con un click. Va bene qualsiasi indirizzo del portale. */}
+              con un click. Va bene qualsiasi indirizzo del portale. Sul
+              piano del blog non serve: ogni articolo ha il suo link. */}
+          {!blog && (
           <div className="mt-1 flex w-full max-w-md items-center gap-1.5">
             <Link2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <input
@@ -369,6 +331,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
               </a>
             )}
           </div>
+          )}
         </div>
         <Link
           href="/piani"
@@ -490,10 +453,20 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             <tr>
               <th className="w-[68px] px-1.5 py-1 text-left font-medium">Giorno</th>
               <th className="w-36 px-1.5 py-1 text-left font-medium">Argomento</th>
-              <th className="px-1.5 py-1 text-left font-medium">Contenuto</th>
+              <th className="px-1.5 py-1 text-left font-medium">
+                {blog ? "Articolo" : "Contenuto"}
+              </th>
               <th className="w-32 px-1.5 py-1 text-left font-medium">Materiale</th>
-              <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
-              <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
+              {blog ? (
+                <th className="w-44 px-1.5 py-1 text-left font-medium">
+                  Link articolo
+                </th>
+              ) : (
+                <>
+                  <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
+                  <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
+                </>
+              )}
               <th className="w-24 px-1.5 py-1 text-left font-medium">Stato</th>
               <th className="w-56 px-1.5 py-1 text-left font-medium">Note</th>
               <th className="w-6 px-1 py-1" />
@@ -503,7 +476,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             {p.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={9}
+                  colSpan={blog ? 8 : 9}
                   className="px-3 py-8 text-center text-slate-400"
                 >
                   Piano vuoto: aggiungi la prima riga.
@@ -566,9 +539,18 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onChange={(e) =>
                       set(r.id, { contenuto: e.target.value || undefined })
                     }
-                    rows={2}
-                    placeholder="Il testo del contenuto…"
-                    className="input min-h-[3.2em] min-w-[15rem] resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
+                    rows={blog ? 6 : 2}
+                    placeholder={
+                      blog
+                        ? "Il titolo sulla prima riga, poi il testo dell'articolo…"
+                        : "Il testo del contenuto…"
+                    }
+                    className={cn(
+                      "input resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]",
+                      blog
+                        ? "max-h-[32rem] min-h-[9em] min-w-[26rem]"
+                        : "min-h-[3.2em] min-w-[15rem]",
+                    )}
                   />
                 </td>
                 <td className="px-1.5 py-1">
@@ -583,6 +565,31 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onCambia={(patch) => set(r.id, patch)}
                   />
                 </td>
+                {blog ? (
+                <td className="px-1.5 py-1">
+                  {/* dove sta l'articolo una volta pubblicato */}
+                  <input
+                    type="url"
+                    value={r.url ?? ""}
+                    onChange={(e) =>
+                      set(r.id, { url: e.target.value.trim() || undefined })
+                    }
+                    placeholder="https://…"
+                    className="input min-w-[10rem] px-1 py-0.5 text-[10px]"
+                  />
+                  {r.url && (
+                    <a
+                      href={r.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 hover:underline"
+                    >
+                      <ExternalLink className="h-3 w-3" /> apri
+                    </a>
+                  )}
+                </td>
+                ) : (
+                <>
                 <td className="px-1.5 py-1">
                   <select
                     value={r.tipologia ?? ""}
@@ -632,6 +639,8 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     })}
                   </div>
                 </td>
+                </>
+                )}
                 <td className="px-1.5 py-1">
                   <select
                     value={r.stato}

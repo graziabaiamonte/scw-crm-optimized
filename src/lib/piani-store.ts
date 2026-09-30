@@ -34,20 +34,10 @@ export const ARGOMENTI = [
 // sulle righe che le avevano già.
 export const TIPOLOGIE_POST = ["Immagine", "Reel", "Storie", "Carosello"];
 
-// ── IL PIANO DEL BLOG (29/09/2026) ──────────────────────────────────────
-// Quando fra i servizi accettati c'è uno «Sviluppo Blog» (oggi Sviluppo
-// Blog Seo S1 e S2, domani altri) il progetto ha la porta per un piano
-// SUO, separato dal piano editoriale social. Si riconosce dal NOME del
-// servizio, così vale per tutti gli «Sviluppo Blog» senza elencare codici
-// e senza colonne nuove nel database.
-export function eServizioBlog(nome?: string): boolean {
-  return !!nome && /sviluppo\s+blog/i.test(nome);
-}
-
-/** Il piano è il piano del blog? (il servizioNome è il nome del servizio) */
-export function pianoBlog(p: Pick<Piano, "servizioNome">): boolean {
-  return eServizioBlog(p.servizioNome);
-}
+// ── IL PIANO DEL BLOG ─────────────────────────────────────────────────
+// Le regole stanno in piano-blog.ts (senza "use client"), perché le usa
+// anche l'Excel, che si costruisce sul server.
+export { eServizioBlog, pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
 export const CANALI = [
   "Facebook",
   "Instagram",

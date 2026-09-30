@@ -10,6 +10,7 @@
 // import) non sa fare.
 import ExcelJS from "exceljs";
 import type { Piano } from "@/lib/piani-store";
+import { pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
 
 /**
  * La parola per togliere la protezione, se un domani serve modificare il
@@ -75,10 +76,14 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
     pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1 },
   });
 
+  // IL PIANO DEL BLOG (30/09/2026): stesse otto colonne, ma l'articolo è
+  // lungo (titolo in grassetto + testo) e al posto dei canali c'è il link
+  // all'articolo pubblicato.
+  const blog = pianoBlog(p);
   f.columns = [
     { key: "giorno", width: 12 },
     { key: "argomento", width: 16 },
-    { key: "contenuto", width: 52 },
+    { key: "contenuto", width: blog ? 80 : 52 },
     { key: "materiale", width: 24 },
     { key: "tipo", width: 13 },
     { key: "canali", width: 18 },
@@ -89,7 +94,9 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   // ── TESTA: chi, cosa, e la regola della risposta ──────────────────────
   const titolo = f.getCell("A1");
   f.mergeCells("A1:H1");
-  titolo.value = `Piano di ${etichettaMese(p.mese)}`;
+  titolo.value = blog
+    ? `Piano del blog · ${etichettaMese(p.mese)}`
+    : `Piano di ${etichettaMese(p.mese)}`;
   titolo.font = { size: 14, bold: true };
 
   f.mergeCells("A2:H2");
@@ -125,10 +132,10 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   const teste = [
     "Giorno",
     "Argomento",
-    "Contenuto",
+    blog ? "Articolo" : "Contenuto",
     "Materiale",
     "Tipo",
-    "Canali",
+    blog ? "Link articolo" : "Canali",
     "OK",
     "Note del cliente",
   ];
@@ -159,8 +166,8 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
       riga.argomento ?? "—",
       riga.contenuto ?? "—",
       riga.linkMedia ? `${materiale}\n${riga.linkMedia}` : materiale,
-      riga.tipologia ?? "—",
-      (riga.canali ?? []).join(", ") || "—",
+      blog ? "Blog" : (riga.tipologia ?? "—"),
+      blog ? (riga.url ?? "—") : (riga.canali ?? []).join(", ") || "—",
       riga.approvataDalCliente ? "SI" : "",
       riga.noteCliente ?? "",
     ];
@@ -171,6 +178,16 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
       // TESTO SEMPRE VISIBILE: va a capo dentro la sua cella, così non
       // sparisce sotto quella accanto e non esce dalla colonna.
       c.alignment = { wrapText: true, vertical: "top" };
+    }
+    // l'articolo del blog: la prima riga (il titolo) in grassetto
+    if (blog && riga.contenuto) {
+      const { titolo, testo } = titoloEArticolo(riga.contenuto);
+      fila.getCell(3).value = {
+        richText: [
+          { text: titolo, font: { size: 11, bold: true } },
+          ...(testo ? [{ text: `\n${testo}`, font: { size: 10 } }] : []),
+        ],
+      };
     }
     // le due colonne del cliente: sbloccate, in giallo
     apri(fila.getCell(7));
