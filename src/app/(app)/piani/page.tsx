@@ -41,6 +41,7 @@ import {
   pianoBlog,
   pianoEmailMarketing,
   pianoCampagnaPubblicitaria,
+  assicuraSezioniCampagna,
   ARGOMENTI,
   TIPOLOGIE_POST,
   CANALI,
@@ -60,6 +61,14 @@ import {
   type StepProgetto,
 } from "@/lib/lavori-store";
 import { useArgomentiPiano } from "@/lib/argomenti-piano-store";
+import {
+  ImpostazioniCampagnaBox,
+  SezioniCampagnaGoogle,
+} from "@/components/piano-campagna-ui";
+import {
+  OBIETTIVI_ANNUNCIO,
+  pianoCampagnaGoogle,
+} from "@/lib/piano-campagna";
 import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
@@ -192,6 +201,20 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // dove la campagna vive su un portale esterno: lì serve il suo link
   const emailMarketing = pianoEmailMarketing(p);
   const campagnaPubblicitaria = pianoCampagnaPubblicitaria(p);
+  // LE CAMPAGNE (01/10/2026): Google ha le sezioni fisse dell'annuncio;
+  // Meta e LinkedIn la tabella degli annunci, con periodo e obiettivo
+  const campagnaGoogle = campagnaPubblicitaria && pianoCampagnaGoogle(p);
+  const campagnaSocial = campagnaPubblicitaria && !campagnaGoogle;
+  // i canali che hanno senso: Meta = Facebook e Instagram, LinkedIn = LinkedIn
+  const canaliPiano = campagnaSocial
+    ? /linkedin/i.test(p.servizioNome)
+      ? ["LinkedIn"]
+      : ["Facebook", "Instagram"]
+    : CANALI;
+  // le sezioni fisse della campagna Google si preparano da sole
+  useEffect(() => {
+    if (campagnaGoogle) assicuraSezioniCampagna(p.id);
+  }, [campagnaGoogle, p.id, p.righe.length]);
   const lavori = useLavori();
   const giro: Lavoro | undefined = lavori.find((l) => l.id === p.lavoroId);
   // LE MODIFICHE DOPO L'OK (01/10/2026): gli step duplicati in calendario
@@ -270,11 +293,17 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
     );
     setEsitoOk(
       [
-        esito.inCalendario > 0
-          ? `${esito.inCalendario} righe in calendario, ognuna nel suo giorno`
-          : "nessuna riga con data da mandare in calendario",
+        campagnaGoogle
+          ? esito.inCalendario > 0
+            ? "messa online e fine campagna in calendario"
+            : ""
+          : esito.inCalendario > 0
+            ? `${esito.inCalendario} righe in calendario, ognuna nel suo giorno`
+            : "nessuna riga con data da mandare in calendario",
         esito.senzaData > 0
-          ? `${esito.senzaData} senza data: si programmano a mano dal giro`
+          ? campagnaGoogle
+            ? "mancano le date della campagna: gli step si programmano a mano dal giro"
+            : `${esito.senzaData} senza data: si programmano a mano dal giro`
           : "",
       ]
         .filter(Boolean)
@@ -284,6 +313,85 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
 
   const set = (rigaId: string, patch: Partial<RigaPiano>) =>
     updateRigaPiano(p.id, rigaId, patch);
+
+  // LE CELLE STATO E NOTE (01/10/2026): uguali nella tabella dei contenuti
+  // e in quella delle sezioni della campagna Google.
+  const cellaStato = (r: RigaPiano) => (
+    <>
+        <select
+          value={r.stato}
+          onChange={(e) =>
+            set(r.id, {
+              stato: e.target.value as RigaPiano["stato"],
+              ...(e.target.value === "pubblicato"
+                ? { pubblicatoAt: new Date().toISOString() }
+                : {}),
+              ...(e.target.value === "programmato"
+                ? { programmatoAt: new Date().toISOString() }
+                : {}),
+            })
+          }
+          className={cn(
+            "w-full min-w-[6.5rem] rounded-full border-0 px-1.5 py-0.5 text-[9px] font-medium",
+            STATO_RIGA_BADGE[r.stato],
+          )}
+        >
+          {STATI_RIGA.map((s) => (
+            <option key={s} value={s}>
+              {STATO_RIGA_LABELS[s]}
+            </option>
+          ))}
+        </select>
+        {/* la spunta arrivata dal modulo online del cliente */}
+        {r.approvataDalCliente === true && (
+          <span className="mt-0.5 block text-[9px] font-medium text-emerald-700">
+            ✓ ok del cliente
+          </span>
+        )}
+        {r.approvataDalCliente === false && (
+          <span className="mt-0.5 block text-[9px] font-medium text-red-600">
+            ✗ no del cliente
+          </span>
+        )}
+        {(modifichePerRiga.get(r.id)?.length ?? 0) > 0 && (
+          <span
+            className="mt-0.5 block cursor-help text-[9px] font-medium text-violet-700"
+            title={(modifichePerRiga.get(r.id) ?? [])
+              .map(
+                (st) =>
+                  `${st.quando ? new Date(st.quando).toLocaleDateString("it-IT") : "senza data"} — ${[st.motivoTipo, st.motivo].filter(Boolean).join(" · ") || "senza motivo"}${st.fatto ? " (fatta)" : " (da fare)"}`,
+              )
+              .join("\n")}
+          >
+            ↻ {modifichePerRiga.get(r.id)!.length === 1
+              ? "1 modifica dopo l'ok"
+              : `${modifichePerRiga.get(r.id)!.length} modifiche dopo l'ok`}
+          </span>
+        )}
+    </>
+  );
+  const cellaNote = (r: RigaPiano) => (
+    <>
+        {/* va a capo e cresce col testo: prima era una riga sola
+            e le note lunghe non si leggevano */}
+        <textarea
+          value={r.note ?? ""}
+          onChange={(e) =>
+            set(r.id, { note: e.target.value || undefined })
+          }
+          rows={2}
+          placeholder="note"
+          className="input min-h-[3.2em] min-w-[13rem] resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
+        />
+        {/* Le note le scriviamo noi oppure ce le rimanda il
+            cliente: stessa colonna, il colore dice da chi arriva. */}
+        {r.noteCliente && (
+          <span className="mt-0.5 block rounded bg-amber-50 px-1 py-0.5 text-[9px] leading-snug text-amber-800">
+            Cliente: {r.noteCliente}
+          </span>
+        )}
+    </>
+  );
 
   return (
     <div className="space-y-3">
@@ -295,7 +403,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 lavora e non più il CRM, «Piano di settembre» dichiarava una
                 cosa che nessuno aveva stabilito. Cliente e servizio stanno
                 qui sotto e bastano a capire di quale piano si parla. */}
-            {blog ? "Piano del blog" : "Piano"}
+            {blog
+              ? "Piano del blog"
+              : campagnaPubblicitaria
+                ? "Piano della campagna"
+                : "Piano"}
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-xs font-medium",
@@ -371,13 +483,16 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           di avvio e le campagne non le hanno: il loro piano è senza gabbie). */}
       {/* AZIONI del giro col cliente */}
       <div className="flex flex-wrap items-center gap-2">
+        {!campagnaGoogle && (
         <button
           type="button"
           onClick={() => addRigaPiano(p.id)}
           className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
         >
-          <Plus className="h-3.5 w-3.5" /> Aggiungi riga
+          <Plus className="h-3.5 w-3.5" />{" "}
+          {campagnaSocial ? "Aggiungi annuncio" : "Aggiungi riga"}
         </button>
+        )}
         {/* Il PDF da mandare al cliente: stessa tabella, più le caselle da
             spuntare riga per riga e quella finale su tutto il piano. */}
         <a
@@ -456,24 +571,39 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         {!pianoOk(p) && righeDaApprovare(p) > 0 && (
           <span className="text-[11px] font-medium text-amber-700">
             {righeDaApprovare(p) === 1
-              ? "1 riga in attesa di ok"
-              : `${righeDaApprovare(p)} righe in attesa di ok`}
+              ? `1 ${campagnaGoogle ? "sezione" : "riga"} in attesa di ok`
+              : `${righeDaApprovare(p)} ${campagnaGoogle ? "sezioni" : "righe"} in attesa di ok`}
           </span>
         )}
       </div>
 
-      {/* LA TABELLA — colonne del file dell'utente, senza i doppioni. Scorre
-          in orizzontale: la pagina non si allarga. */}
+      {/* LE IMPOSTAZIONI DELLA CAMPAGNA (01/10/2026): Google, Meta, LinkedIn */}
+      {campagnaPubblicitaria && <ImpostazioniCampagnaBox piano={p} />}
+
+      {/* LA CAMPAGNA GOOGLE: una riga per sezione fissa dell'annuncio.
+          Altrimenti LA TABELLA — colonne del file dell'utente, senza i
+          doppioni; scorre in orizzontale, la pagina non si allarga. */}
+      {campagnaGoogle ? (
+        <SezioniCampagnaGoogle
+          piano={p}
+          cellaStato={cellaStato}
+          cellaNote={cellaNote}
+        />
+      ) : (
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         {/* 29/09/2026: Argomento e Note più larghi, e i campi di testo
             crescono col testo (field-sizing) invece di tagliarlo */}
         <table className="w-full min-w-[1100px] text-[10px]">
           <thead className="bg-slate-50 text-[9px] uppercase tracking-wide text-slate-400">
             <tr>
-              <th className="w-[68px] px-1.5 py-1 text-left font-medium">Giorno</th>
-              <th className="w-36 px-1.5 py-1 text-left font-medium">Argomento</th>
+              <th className="w-[68px] px-1.5 py-1 text-left font-medium">
+                {campagnaSocial ? "Periodo" : "Giorno"}
+              </th>
+              <th className="w-36 px-1.5 py-1 text-left font-medium">
+                {campagnaSocial ? "Obiettivo" : "Argomento"}
+              </th>
               <th className="px-1.5 py-1 text-left font-medium">
-                {blog ? "Articolo" : "Contenuto"}
+                {blog ? "Articolo" : campagnaSocial ? "Testo" : "Contenuto"}
               </th>
               <th className="w-32 px-1.5 py-1 text-left font-medium">Materiale</th>
               {blog ? (
@@ -482,7 +612,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 </th>
               ) : (
                 <>
-                  <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
+                  {!campagnaSocial && (
+                    <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
+                  )}
                   <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
                 </>
               )}
@@ -495,7 +627,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             {p.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={blog ? 8 : 9}
+                  colSpan={blog || campagnaSocial ? 8 : 9}
                   className="px-3 py-8 text-center text-slate-400"
                 >
                   Piano vuoto: aggiungi la prima riga.
@@ -518,18 +650,50 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     }
                     className="input px-1 py-0.5 text-[10px]"
                   />
-                  {r.data && (
-                    <span className="mt-0.5 block text-[10px] uppercase text-slate-400">
-                      {new Date(r.data).toLocaleDateString("it-IT", {
-                        weekday: "short",
-                      })}
-                    </span>
+                  {campagnaSocial ? (
+                    /* il periodo dell'annuncio: dal … al … (blocco 64) */
+                    <input
+                      type="date"
+                      value={perInput(r.dataFine)}
+                      min={perInput(r.data)}
+                      onChange={(e) =>
+                        set(r.id, {
+                          dataFine: e.target.value
+                            ? new Date(e.target.value).toISOString()
+                            : undefined,
+                        })
+                      }
+                      aria-label="Fine del periodo"
+                      title="Fine del periodo"
+                      className="input mt-0.5 px-1 py-0.5 text-[10px]"
+                    />
+                  ) : (
+                    r.data && (
+                      <span className="mt-0.5 block text-[10px] uppercase text-slate-400">
+                        {new Date(r.data).toLocaleDateString("it-IT", {
+                          weekday: "short",
+                        })}
+                      </span>
+                    )
                   )}
                 </td>
                 <td className="px-1.5 py-1">
                   {/* le voci vengono da Super Admin › Argomenti piano; una
                       voce scritta prima e poi tolta dall'anagrafica resta
                       visibile su questa riga */}
+                  {campagnaSocial ? (
+                    /* l'OBIETTIVO dell'annuncio: scrittura libera, con i
+                       suggerimenti più comuni */
+                    <input
+                      list="obiettivi-annuncio"
+                      value={r.argomento ?? ""}
+                      onChange={(e) =>
+                        set(r.id, { argomento: e.target.value || undefined })
+                      }
+                      placeholder="es. Follower"
+                      className="input min-w-[9rem] px-1 py-0.5 text-[10px]"
+                    />
+                  ) : (
                   <select
                     value={r.argomento ?? ""}
                     onChange={(e) =>
@@ -549,6 +713,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                       </option>
                     ))}
                   </select>
+                  )}
                 </td>
                 <td className="px-1.5 py-1">
                   {/* UN contenuto solo: le varianti per canale si aggiungono
@@ -558,15 +723,17 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onChange={(e) =>
                       set(r.id, { contenuto: e.target.value || undefined })
                     }
-                    rows={blog ? 6 : 2}
+                    rows={blog || campagnaSocial ? 6 : 2}
                     placeholder={
                       blog
                         ? "Il titolo sulla prima riga, poi il testo dell'articolo…"
-                        : "Il testo del contenuto…"
+                        : campagnaSocial
+                          ? "Il testo dell'annuncio…"
+                          : "Il testo del contenuto…"
                     }
                     className={cn(
                       "input resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]",
-                      blog
+                      blog || campagnaSocial
                         ? "max-h-[32rem] min-h-[9em] min-w-[26rem]"
                         : "min-h-[3.2em] min-w-[15rem]",
                     )}
@@ -609,6 +776,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 </td>
                 ) : (
                 <>
+                {!campagnaSocial && (
                 <td className="px-1.5 py-1">
                   <select
                     value={r.tipologia ?? ""}
@@ -630,9 +798,10 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     ))}
                   </select>
                 </td>
+                )}
                 <td className="px-1.5 py-1">
                   <div className="flex min-w-[9.5rem] flex-wrap gap-1">
-                    {CANALI.map((c) => {
+                    {canaliPiano.map((c) => {
                       const on = (r.canali ?? []).includes(c);
                       return (
                         <button
@@ -661,76 +830,10 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 </>
                 )}
                 <td className="px-1.5 py-1">
-                  <select
-                    value={r.stato}
-                    onChange={(e) =>
-                      set(r.id, {
-                        stato: e.target.value as RigaPiano["stato"],
-                        ...(e.target.value === "pubblicato"
-                          ? { pubblicatoAt: new Date().toISOString() }
-                          : {}),
-                        ...(e.target.value === "programmato"
-                          ? { programmatoAt: new Date().toISOString() }
-                          : {}),
-                      })
-                    }
-                    className={cn(
-                      "w-full min-w-[6.5rem] rounded-full border-0 px-1.5 py-0.5 text-[9px] font-medium",
-                      STATO_RIGA_BADGE[r.stato],
-                    )}
-                  >
-                    {STATI_RIGA.map((s) => (
-                      <option key={s} value={s}>
-                        {STATO_RIGA_LABELS[s]}
-                      </option>
-                    ))}
-                  </select>
-                  {/* la spunta arrivata dal modulo online del cliente */}
-                  {r.approvataDalCliente === true && (
-                    <span className="mt-0.5 block text-[9px] font-medium text-emerald-700">
-                      ✓ ok del cliente
-                    </span>
-                  )}
-                  {r.approvataDalCliente === false && (
-                    <span className="mt-0.5 block text-[9px] font-medium text-red-600">
-                      ✗ no del cliente
-                    </span>
-                  )}
-                  {(modifichePerRiga.get(r.id)?.length ?? 0) > 0 && (
-                    <span
-                      className="mt-0.5 block cursor-help text-[9px] font-medium text-violet-700"
-                      title={(modifichePerRiga.get(r.id) ?? [])
-                        .map(
-                          (st) =>
-                            `${st.quando ? new Date(st.quando).toLocaleDateString("it-IT") : "senza data"} — ${[st.motivoTipo, st.motivo].filter(Boolean).join(" · ") || "senza motivo"}${st.fatto ? " (fatta)" : " (da fare)"}`,
-                        )
-                        .join("\n")}
-                    >
-                      ↻ {modifichePerRiga.get(r.id)!.length === 1
-                        ? "1 modifica dopo l'ok"
-                        : `${modifichePerRiga.get(r.id)!.length} modifiche dopo l'ok`}
-                    </span>
-                  )}
+                  {cellaStato(r)}
                 </td>
                 <td className="px-1.5 py-1">
-                  {/* va a capo e cresce col testo: prima era una riga sola
-                      e le note lunghe non si leggevano */}
-                  <textarea
-                    value={r.note ?? ""}
-                    onChange={(e) =>
-                      set(r.id, { note: e.target.value || undefined })
-                    }
-                    rows={2}
-                    placeholder="note"
-                    className="input min-h-[3.2em] min-w-[13rem] resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
-                  />
-                  {/* Le note le scriviamo noi oppure ce le rimanda il
-                      cliente: stessa colonna, il colore dice da chi arriva. */}
-                  {r.noteCliente && (
-                    <span className="mt-0.5 block rounded bg-amber-50 px-1 py-0.5 text-[9px] leading-snug text-amber-800">
-                      Cliente: {r.noteCliente}
-                    </span>
-                  )}
+                  {cellaNote(r)}
                 </td>
                 <td className="px-1 py-1.5">
                   <button
@@ -747,7 +850,13 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             ))}
           </tbody>
         </table>
+        <datalist id="obiettivi-annuncio">
+          {OBIETTIVI_ANNUNCIO.map((o) => (
+            <option key={o} value={o} />
+          ))}
+        </datalist>
       </div>
+      )}
 
       {/* Le anteprime dei contenuti stanno DENTRO le righe (25/08/2026, su
           richiesta dell'utente): la galleria della cartella SharePoint si
@@ -1281,9 +1390,13 @@ function MandaAlCliente({
   };
 
   const mese = etichettaMese(p.mese);
+  // le campagne pubblicitarie non vanno per mese: si parla della campagna
+  const campagna = pianoCampagnaPubblicitaria(p);
   const oggetto = blog
     ? `Piano del blog di ${mese} da approvare`
-    : `Piano di ${mese} da approvare`;
+    : campagna
+      ? "Piano della campagna da approvare"
+      : `Piano di ${mese} da approvare`;
 
   const manda = () => {
     // il link al modulo online: se non c'è ancora, si crea adesso
@@ -1296,7 +1409,9 @@ function MandaAlCliente({
     const testo = [
       "Buongiorno,",
       "",
-      `le inviamo il ${blog ? "piano del blog" : "piano"} di ${mese} da approvare. Può vederlo e rispondere direttamente da qui:`,
+      campagna
+        ? "le inviamo il piano della campagna da approvare. Può vederlo e rispondere direttamente da qui:"
+        : `le inviamo il ${blog ? "piano del blog" : "piano"} di ${mese} da approvare. Può vederlo e rispondere direttamente da qui:`,
       link,
       "",
       "Per ogni riga può indicare SI o NO e lasciare una nota; se va bene tutto, basta «Approvo tutto il piano» in fondo.",

@@ -21,6 +21,7 @@ import type { DatiCampagna } from "@/lib/campagne";
 // per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
 // (senso unico: piani-store non importa questo file, nessun giro)
 import { pianoDiLavoro, updateRigaPiano } from "@/lib/piani-store";
+import { STEP_FINE_CAMPAGNA, STEP_MESSA_ONLINE } from "@/lib/piano-campagna";
 
 // Destinatario di un lavoro: un operativo (per specializzazione/area) oppure il
 // direttore (il capo può assegnare anche al direttore). "esterni" resta solo
@@ -507,13 +508,20 @@ export function aggiornaStep(
       daNome?: string;
     };
     const piano = pianoDiLavoro(lavoroId);
-    if (piano)
-      updateRigaPiano(piano.id, rigaId, {
-        stato: fatto ? "pubblicato" : "programmato",
-        pubblicatoAt: fatto ? new Date().toISOString() : undefined,
-        fattoDaId: fatto ? daId : undefined,
-        fattoDaNome: fatto ? daNome : undefined,
-      });
+    const timbro = {
+      stato: (fatto ? "pubblicato" : "programmato") as "pubblicato" | "programmato",
+      pubblicatoAt: fatto ? new Date().toISOString() : undefined,
+      fattoDaId: fatto ? daId : undefined,
+      fattoDaNome: fatto ? daNome : undefined,
+    };
+    // LA CAMPAGNA GOOGLE (01/10/2026): la messa online timbra TUTTE le
+    // sezioni; la fine campagna non timbra niente (non è una riga)
+    if (piano && rigaId.startsWith(`${STEP_MESSA_ONLINE}:`)) {
+      for (const r of piano.righe)
+        if (r.stato === "programmato" || r.stato === "pubblicato")
+          updateRigaPiano(piano.id, r.id, timbro);
+    } else if (piano && !rigaId.startsWith(`${STEP_FINE_CAMPAGNA}:`))
+      updateRigaPiano(piano.id, rigaId, timbro);
   }
 }
 

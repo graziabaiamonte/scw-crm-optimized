@@ -10,6 +10,14 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { usePiani, pianoBlog, STATO_RIGA_LABELS } from "@/lib/piani-store";
 import { ArticoloBlog } from "@/components/articolo-blog";
+import {
+  SEZIONI_CAMPAGNA_GOOGLE,
+  elementiDi,
+  periodoDi,
+  pianoCampagnaGoogle,
+  pianoCampagnaSocial,
+  riassuntoCampagna,
+} from "@/lib/piano-campagna";
 import { etichettaMese } from "@/lib/lavori-store";
 
 const fmt = (iso?: string) =>
@@ -45,6 +53,15 @@ function StampaPiano() {
   // IL PIANO DEL BLOG (30/09/2026): al posto di Tipo e Canali c'è il link
   // all'articolo, e l'articolo (titolo in grassetto + testo) ha più spazio
   const blog = pianoBlog(p);
+  // LE CAMPAGNE (01/10/2026): Google a sezioni, Meta/LinkedIn ad annunci
+  // col periodo; tutte con le impostazioni in testa
+  const google = pianoCampagnaGoogle(p);
+  const social = pianoCampagnaSocial(p);
+  const impostazioni = riassuntoCampagna(p.campagna, fmt);
+  const sezioniGoogle = SEZIONI_CAMPAGNA_GOOGLE.flatMap((sz) => {
+    const r = p.righe.find((x) => x.argomento === sz.nome);
+    return r ? [{ sz, r }] : [];
+  });
 
   return (
     <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
@@ -59,7 +76,11 @@ function StampaPiano() {
 
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          {blog ? "Piano del blog" : "Piano"}
+          {blog
+            ? "Piano del blog"
+            : google || social
+              ? "Piano della campagna"
+              : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {p.clienteNome}
@@ -79,14 +100,78 @@ function StampaPiano() {
         «Approvo tutto il piano» in fondo.
       </p>
 
+      {impostazioni.length > 0 && (
+        <div className="mb-3 break-inside-avoid rounded border border-slate-300 px-3 py-2">
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+            Impostazioni della campagna
+          </p>
+          <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
+            {impostazioni.map((i) => (
+              <div key={i.etichetta} className="contents">
+                <dt className="text-slate-500">{i.etichetta}</dt>
+                <dd className="break-words">{i.valore}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
+      {google ? (
+        /* LA CAMPAGNA GOOGLE: una riga per sezione dell'annuncio */
+        <table className="w-full table-fixed border-collapse">
+          <colgroup>
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "56%" }} />
+            <col style={{ width: "5%" }} />
+            <col style={{ width: "23%" }} />
+          </colgroup>
+          <thead>
+            <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
+              <th className="border border-slate-300 px-1.5 py-1">Sezione</th>
+              <th className="border border-slate-300 px-1.5 py-1">Elementi</th>
+              <th className="border border-slate-300 px-1 py-1 text-center">OK</th>
+              <th className="border border-slate-300 px-1.5 py-1">Note del cliente</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sezioniGoogle.map(({ sz, r }) => (
+              <tr key={r.id} className="break-inside-avoid align-top">
+                <td className="border border-slate-300 px-1.5 py-1 font-semibold">
+                  {sz.nome}
+                  <span className="block text-[9px] font-normal text-slate-500">
+                    {elementiDi(r.contenuto).length} elementi
+                  </span>
+                </td>
+                <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
+                  {elementiDi(r.contenuto).length > 0 ? (
+                    <ul>
+                      {elementiDi(r.contenuto).map((e, i) => (
+                        <li key={i}>{e}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="border border-slate-300 px-1 py-1 text-center">
+                  <span className="inline-block h-3.5 w-3.5 border border-slate-600" />
+                </td>
+                <td className="h-10 border border-slate-300 px-1.5 py-1 align-top text-slate-500">
+                  {r.noteCliente ?? ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
       <table className="w-full table-fixed border-collapse">
         {/* Larghezze decise qui: al cliente serve SPAZIO per scrivere, quindi
             la colonna delle note è la seconda più larga dopo il contenuto. */}
-        {blog ? (
+        {blog || social ? (
           <colgroup>
-            <col style={{ width: "8%" }} />
+            <col style={{ width: social ? "12%" : "8%" }} />
             <col style={{ width: "9%" }} />
-            <col style={{ width: "42%" }} />
+            <col style={{ width: social ? "38%" : "42%" }} />
             <col style={{ width: "10%" }} />
             <col style={{ width: "9%" }} />
             <col style={{ width: "4%" }} />
@@ -106,14 +191,20 @@ function StampaPiano() {
         )}
         <thead>
           <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
-            <th className="border border-slate-300 px-1.5 py-1">Giorno</th>
-            <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
             <th className="border border-slate-300 px-1.5 py-1">
-              {blog ? "Articolo" : "Contenuto"}
+              {social ? "Periodo" : "Giorno"}
+            </th>
+            <th className="border border-slate-300 px-1.5 py-1">
+              {social ? "Obiettivo" : "Argomento"}
+            </th>
+            <th className="border border-slate-300 px-1.5 py-1">
+              {blog ? "Articolo" : social ? "Testo" : "Contenuto"}
             </th>
             <th className="border border-slate-300 px-1.5 py-1">Materiale</th>
             {blog ? (
               <th className="border border-slate-300 px-1.5 py-1">Link</th>
+            ) : social ? (
+              <th className="border border-slate-300 px-1.5 py-1">Canali</th>
             ) : (
               <>
                 <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
@@ -132,7 +223,7 @@ function StampaPiano() {
           {p.righe.length === 0 && (
             <tr>
               <td
-                colSpan={blog ? 7 : 8}
+                colSpan={blog || social ? 7 : 8}
                 className="border border-slate-300 px-2 py-6 text-center text-slate-400"
               >
                 Nessuna riga in questo piano.
@@ -142,13 +233,19 @@ function StampaPiano() {
           {p.righe.map((r) => (
             <tr key={r.id} className="align-top">
               <td className="border border-slate-300 px-1.5 py-1 whitespace-nowrap">
-                {giornoDi(r.data)}
+                {social ? periodoDi(r.data, r.dataFine) : giornoDi(r.data)}
               </td>
               <td className="border border-slate-300 px-1.5 py-1">
                 {r.argomento ?? "—"}
               </td>
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
-                {blog ? <ArticoloBlog contenuto={r.contenuto} /> : (r.contenuto ?? "—")}
+                {blog ? (
+                  <ArticoloBlog contenuto={r.contenuto} />
+                ) : social ? (
+                  <span className="whitespace-pre-line">{r.contenuto ?? "—"}</span>
+                ) : (
+                  (r.contenuto ?? "—")
+                )}
               </td>
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
                 {r.nomeMedia ?? (r.linkMedia ? "collegato" : "—")}
@@ -161,6 +258,10 @@ function StampaPiano() {
               {blog ? (
                 <td className="border border-slate-300 px-1.5 py-1 break-all text-[9px]">
                   {r.url ?? "—"}
+                </td>
+              ) : social ? (
+                <td className="border border-slate-300 px-1.5 py-1">
+                  {(r.canali ?? []).join(", ") || "—"}
                 </td>
               ) : (
                 <>
@@ -184,6 +285,7 @@ function StampaPiano() {
           ))}
         </tbody>
       </table>
+      )}
 
       {/* APPROVAZIONE DI TUTTO IL PIANO */}
       <div className="mt-5 break-inside-avoid rounded border-2 border-slate-400 p-3">
@@ -192,8 +294,9 @@ function StampaPiano() {
           <div>
             <p className="text-sm font-semibold">Approvo tutto il piano</p>
             <p className="text-[10px] text-slate-600">
-              Spuntando questa casella si approvano tutte le righe qui sopra e
-              le lavorazioni possono partire.
+              {google || social
+                ? "Spuntando questa casella si approva tutto quello che c'è qui sopra e la campagna può partire."
+                : "Spuntando questa casella si approvano tutte le righe qui sopra e le lavorazioni possono partire."}
             </p>
           </div>
         </div>

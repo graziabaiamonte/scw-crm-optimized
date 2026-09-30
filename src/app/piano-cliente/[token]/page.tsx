@@ -13,10 +13,20 @@ import { useParams } from "next/navigation";
 import { Send } from "lucide-react";
 import { pianoBlog } from "@/lib/piano-blog";
 import { ArticoloBlog } from "@/components/articolo-blog";
+import {
+  SEZIONI_CAMPAGNA_GOOGLE,
+  elementiDi,
+  periodoDi,
+  pianoCampagnaGoogle,
+  pianoCampagnaSocial,
+  riassuntoCampagna,
+  type ImpostazioniCampagna,
+} from "@/lib/piano-campagna";
 
 type RigaCliente = {
   id: string;
   data?: string;
+  dataFine?: string;
   argomento?: string;
   contenuto?: string;
   linkMedia?: string;
@@ -36,6 +46,7 @@ type PianoCliente = {
   mese: string;
   stato: string;
   obiettivo?: string;
+  campagna?: ImpostazioniCampagna;
   osservazioni?: string;
   firma?: string;
   rispostaAt?: string;
@@ -208,13 +219,32 @@ export default function PaginaPianoCliente() {
   // IL PIANO DEL BLOG (30/09/2026): l'articolo (titolo in grassetto +
   // testo) prende lo spazio di Tipo e Canali, al loro posto il link
   const blog = pianoBlog({ servizioNome: piano.servizio });
+  // LE CAMPAGNE (01/10/2026): Google a sezioni (Sezione, Elementi, OK,
+  // Note), Meta/LinkedIn ad annunci col periodo; impostazioni in testa
+  const google = pianoCampagnaGoogle({ servizioNome: piano.servizio });
+  const social = pianoCampagnaSocial({ servizioNome: piano.servizio });
+  const impostazioni = riassuntoCampagna(piano.campagna, (iso) =>
+    new Date(iso).toLocaleDateString("it-IT"),
+  );
+  const ordineSezione = (nome?: string) =>
+    SEZIONI_CAMPAGNA_GOOGLE.findIndex((x) => x.nome === nome) + 1 || 99;
+  const righe = google
+    ? [...piano.righe].sort(
+        (a, b) => ordineSezione(a.argomento) - ordineSezione(b.argomento),
+      )
+    : piano.righe;
+  const colonne = google ? 4 : blog || social ? 7 : 8;
 
   return (
     <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
       {/* ── testata: identica al PDF/Excel del piano ── */}
       <header className="mb-4 border-b border-slate-300 pb-3">
         <h1 className="text-xl font-semibold">
-          {blog ? "Piano del blog" : "Piano"}
+          {blog
+            ? "Piano del blog"
+            : google || social
+              ? "Piano della campagna"
+              : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
           {piano.cliente}
@@ -248,14 +278,37 @@ export default function PaginaPianoCliente() {
         </p>
       )}
 
+      {impostazioni.length > 0 && (
+        <div className="mb-3 rounded border border-slate-300 px-3 py-2">
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-600">
+            Impostazioni della campagna
+          </p>
+          <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
+            {impostazioni.map((i) => (
+              <div key={i.etichetta} className="contents">
+                <dt className="text-slate-500">{i.etichetta}</dt>
+                <dd className="break-words">{i.valore}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
       {/* ── LA TABELLA: stesse colonne e larghezze del PDF/Excel ── */}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] table-fixed border-collapse">
-          {blog ? (
+          {google ? (
             <colgroup>
-              <col style={{ width: "8%" }} />
+              <col style={{ width: "16%" }} />
+              <col style={{ width: "55%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "23%" }} />
+            </colgroup>
+          ) : blog || social ? (
+            <colgroup>
+              <col style={{ width: social ? "12%" : "8%" }} />
               <col style={{ width: "9%" }} />
-              <col style={{ width: "42%" }} />
+              <col style={{ width: social ? "38%" : "42%" }} />
               <col style={{ width: "10%" }} />
               <col style={{ width: "9%" }} />
               <col style={{ width: "5%" }} />
@@ -275,19 +328,34 @@ export default function PaginaPianoCliente() {
           )}
           <thead>
             <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
-              <th className="border border-slate-300 px-1.5 py-1">Giorno</th>
-              <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
+              {google ? (
+                <>
+                  <th className="border border-slate-300 px-1.5 py-1">Sezione</th>
+                  <th className="border border-slate-300 px-1.5 py-1">Elementi</th>
+                </>
+              ) : (
+              <>
               <th className="border border-slate-300 px-1.5 py-1">
-                {blog ? "Articolo" : "Contenuto"}
+                {social ? "Periodo" : "Giorno"}
+              </th>
+              <th className="border border-slate-300 px-1.5 py-1">
+                {social ? "Obiettivo" : "Argomento"}
+              </th>
+              <th className="border border-slate-300 px-1.5 py-1">
+                {blog ? "Articolo" : social ? "Testo" : "Contenuto"}
               </th>
               <th className="border border-slate-300 px-1.5 py-1">Materiale</th>
               {blog ? (
                 <th className="border border-slate-300 px-1.5 py-1">Link</th>
+              ) : social ? (
+                <th className="border border-slate-300 px-1.5 py-1">Canali</th>
               ) : (
                 <>
                   <th className="border border-slate-300 px-1.5 py-1">Tipo</th>
                   <th className="border border-slate-300 px-1.5 py-1">Canali</th>
                 </>
+              )}
+              </>
               )}
               <th className="border border-slate-300 px-1 py-1 text-center">
                 OK
@@ -301,17 +369,36 @@ export default function PaginaPianoCliente() {
             {piano.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={blog ? 7 : 8}
+                  colSpan={colonne}
                   className="border border-slate-300 px-2 py-6 text-center text-slate-400"
                 >
                   Nessuna riga in questo piano.
                 </td>
               </tr>
             )}
-            {piano.righe.map((r) => (
+            {righe.map((r) => (
               <tr key={r.id} className="align-top">
+                {google ? (
+                  <>
+                    <td className="border border-slate-300 px-1.5 py-1 font-semibold">
+                      {r.argomento ?? "—"}
+                    </td>
+                    <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
+                      {elementiDi(r.contenuto).length > 0 ? (
+                        <ul>
+                          {elementiDi(r.contenuto).map((e, i) => (
+                            <li key={i}>{e}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </>
+                ) : (
+                <>
                 <td className="whitespace-nowrap border border-slate-300 px-1.5 py-1">
-                  {giornoDi(r.data)}
+                  {social ? periodoDi(r.data, r.dataFine) : giornoDi(r.data)}
                 </td>
                 <td className="border border-slate-300 px-1.5 py-1">
                   {r.argomento ?? "—"}
@@ -319,6 +406,8 @@ export default function PaginaPianoCliente() {
                 <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
                   {blog ? (
                     <ArticoloBlog contenuto={r.contenuto} />
+                  ) : social ? (
+                    <span className="whitespace-pre-line">{r.contenuto ?? "—"}</span>
                   ) : (
                     (r.contenuto ?? "—")
                   )}
@@ -362,6 +451,10 @@ export default function PaginaPianoCliente() {
                       "—"
                     )}
                   </td>
+                ) : social ? (
+                  <td className="border border-slate-300 px-1.5 py-1">
+                    {r.canali.join(", ") || "—"}
+                  </td>
                 ) : (
                   <>
                     <td className="border border-slate-300 px-1.5 py-1">
@@ -371,6 +464,8 @@ export default function PaginaPianoCliente() {
                       {r.canali.join(", ") || "—"}
                     </td>
                   </>
+                )}
+                </>
                 )}
                 {/* la CELLA GIALLA dell'OK: tendina SI/NO come nell'Excel */}
                 <td className={`border border-slate-300 p-0 text-center ${GIALLA}`}>
@@ -427,8 +522,9 @@ export default function PaginaPianoCliente() {
           <div>
             <p className="text-sm font-semibold">Approvo tutto il piano</p>
             <p className="text-[10px] text-slate-600">
-              Scegliendo «SI» si approvano tutte le righe qui sopra e le
-              lavorazioni del mese di {meseTesto(piano.mese)} possono partire.
+              {google || social
+                ? "Scegliendo «SI» si approva tutto quello che c'è qui sopra e la campagna può partire."
+                : `Scegliendo «SI» si approvano tutte le righe qui sopra e le lavorazioni del mese di ${meseTesto(piano.mese)} possono partire.`}
             </p>
           </div>
         </div>

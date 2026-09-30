@@ -11,6 +11,14 @@
 import ExcelJS from "exceljs";
 import type { Piano } from "@/lib/piani-store";
 import { pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
+import {
+  SEZIONI_CAMPAGNA_GOOGLE,
+  elementiDi,
+  periodoDi,
+  pianoCampagnaGoogle,
+  pianoCampagnaSocial,
+  riassuntoCampagna,
+} from "@/lib/piano-campagna";
 
 /**
  * La parola per togliere la protezione, se un domani serve modificare il
@@ -80,6 +88,11 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   // lungo (titolo in grassetto + testo) e al posto dei canali c'è il link
   // all'articolo pubblicato.
   const blog = pianoBlog(p);
+  // LE CAMPAGNE (01/10/2026): Google a sezioni, Meta/LinkedIn ad annunci.
+  // Le otto colonne restano, quelle che non servono si NASCONDONO: le
+  // celle unite in Excel non si alzano da sole col testo lungo.
+  const google = pianoCampagnaGoogle(p);
+  const social = pianoCampagnaSocial(p);
   f.columns = [
     { key: "giorno", width: 12 },
     { key: "argomento", width: 16 },
@@ -96,7 +109,17 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   f.mergeCells("A1:H1");
   titolo.value = blog
     ? `Piano del blog · ${etichettaMese(p.mese)}`
-    : `Piano di ${etichettaMese(p.mese)}`;
+    : google || social
+      ? "Piano della campagna"
+      : `Piano di ${etichettaMese(p.mese)}`;
+  if (google) {
+    f.getColumn(1).width = 20;
+    f.getColumn(2).width = 80;
+    for (const n of [3, 4, 5, 6]) f.getColumn(n).hidden = true;
+  } else if (social) {
+    f.getColumn(3).width = 70;
+    f.getColumn(6).hidden = true;
+  }
   titolo.font = { size: 14, bold: true };
 
   f.mergeCells("A2:H2");
@@ -127,18 +150,41 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   };
   f.getRow(4).height = 46;
 
+  // ── LE IMPOSTAZIONI DELLA CAMPAGNA (01/10/2026) ───────────────────────
+  let RIGA_TESTA = 6;
+  const impostazioni = riassuntoCampagna(p.campagna, (iso) =>
+    new Date(iso).toLocaleDateString("it-IT"),
+  );
+  if (impostazioni.length > 0) {
+    let i = 6;
+    f.getCell(`A${i}`).value = "IMPOSTAZIONI DELLA CAMPAGNA";
+    f.getCell(`A${i}`).font = { bold: true, size: 10 };
+    for (const v of impostazioni) {
+      i += 1;
+      f.getCell(`A${i}`).value = v.etichetta;
+      f.getCell(`A${i}`).font = { size: 10, color: { argb: "FF475569" } };
+      // il valore nella colonna larga che si vede (B per Google, C per gli altri)
+      const col = google ? "B" : "C";
+      f.getCell(`${col}${i}`).value = v.valore;
+      f.getCell(`${col}${i}`).font = { size: 10 };
+      f.getCell(`${col}${i}`).alignment = { wrapText: true, vertical: "top" };
+    }
+    RIGA_TESTA = i + 2;
+  }
+
   // ── INTESTAZIONE DELLA TABELLA ────────────────────────────────────────
-  const RIGA_TESTA = 6;
-  const teste = [
-    "Giorno",
-    "Argomento",
-    blog ? "Articolo" : "Contenuto",
-    "Materiale",
-    "Tipo",
-    blog ? "Link articolo" : "Canali",
-    "OK",
-    "Note del cliente",
-  ];
+  const teste = google
+    ? ["Sezione", "Elementi", "", "", "", "", "OK", "Note del cliente"]
+    : [
+        social ? "Periodo" : "Giorno",
+        social ? "Obiettivo" : "Argomento",
+        blog ? "Articolo" : social ? "Testo" : "Contenuto",
+        "Materiale",
+        social ? "Canali" : "Tipo",
+        blog ? "Link articolo" : social ? "" : "Canali",
+        "OK",
+        "Note del cliente",
+      ];
   const testa = f.getRow(RIGA_TESTA);
   teste.forEach((t, i) => {
     const c = testa.getCell(i + 1);
@@ -156,21 +202,45 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
 
   // ── LE RIGHE DEL PIANO ────────────────────────────────────────────────
   let r = RIGA_TESTA;
-  for (const riga of p.righe) {
+  const ordine = (nome?: string) =>
+    SEZIONI_CAMPAGNA_GOOGLE.findIndex((x) => x.nome === nome) + 1 || 99;
+  const righe = google
+    ? [...p.righe].sort((a, b) => ordine(a.argomento) - ordine(b.argomento))
+    : p.righe;
+  for (const riga of righe) {
     r += 1;
     const materiale =
       riga.nomeMedia ?? (riga.linkMedia ? "collegato" : "—");
     const fila = f.getRow(r);
-    fila.values = [
-      giornoDi(riga.data),
-      riga.argomento ?? "—",
-      riga.contenuto ?? "—",
-      riga.linkMedia ? `${materiale}\n${riga.linkMedia}` : materiale,
-      blog ? "Blog" : (riga.tipologia ?? "—"),
-      blog ? (riga.url ?? "—") : (riga.canali ?? []).join(", ") || "—",
-      riga.approvataDalCliente ? "SI" : "",
-      riga.noteCliente ?? "",
-    ];
+    fila.values = google
+      ? [
+          riga.argomento ?? "—",
+          elementiDi(riga.contenuto).join("\n") || "—",
+          "",
+          "",
+          "",
+          "",
+          riga.approvataDalCliente ? "SI" : "",
+          riga.noteCliente ?? "",
+        ]
+      : [
+          social ? periodoDi(riga.data, riga.dataFine) : giornoDi(riga.data),
+          riga.argomento ?? "—",
+          riga.contenuto ?? "—",
+          riga.linkMedia ? `${materiale}\n${riga.linkMedia}` : materiale,
+          blog
+            ? "Blog"
+            : social
+              ? (riga.canali ?? []).join(", ") || "—"
+              : (riga.tipologia ?? "—"),
+          blog
+            ? (riga.url ?? "—")
+            : social
+              ? ""
+              : (riga.canali ?? []).join(", ") || "—",
+          riga.approvataDalCliente ? "SI" : "",
+          riga.noteCliente ?? "",
+        ];
     for (let col = 1; col <= 8; col += 1) {
       const c = fila.getCell(col);
       c.font = { size: 10 };
@@ -179,6 +249,8 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
       // sparisce sotto quella accanto e non esce dalla colonna.
       c.alignment = { wrapText: true, vertical: "top" };
     }
+    // la sezione della campagna Google in grassetto
+    if (google) fila.getCell(1).font = { size: 10, bold: true };
     // l'articolo del blog: la prima riga (il titolo) in grassetto
     if (blog && riga.contenuto) {
       const { titolo, testo } = titoloEArticolo(riga.contenuto);
@@ -235,7 +307,9 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   const spiega = base + 1;
   f.mergeCells(`A${spiega}:H${spiega}`);
   f.getCell(`A${spiega}`).value =
-    `Scrivendo SI qui sopra si approvano tutte le righe del piano e le lavorazioni di ${etichettaMese(p.mese)} possono partire.`;
+    google || social
+      ? "Scrivendo SI qui sopra si approva tutto il piano e la campagna può partire."
+      : `Scrivendo SI qui sopra si approvano tutte le righe del piano e le lavorazioni di ${etichettaMese(p.mese)} possono partire.`;
   f.getCell(`A${spiega}`).font = { size: 9, color: { argb: "FF475569" } };
 
   const oss = base + 3;

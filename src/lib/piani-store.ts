@@ -18,6 +18,10 @@
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { getServizioByCodice, eCampagna } from "@/lib/servizi-store";
+import {
+  SEZIONI_CAMPAGNA_GOOGLE,
+  type ImpostazioniCampagna,
+} from "@/lib/piano-campagna";
 
 // ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
 // Sono elenchi di partenza. Gli ARGOMENTI dal 29/09/2026 si governano da
@@ -104,6 +108,9 @@ export type RigaPiano = {
   /** Il giorno del contenuto (ISO). Vuoto = riga che vale per tutto il mese,
    *  come il foglio "Campagne Meta" dell'Excel, che non va per giorni. */
   data?: string;
+  /** La FINE del periodo (01/10/2026, blocco 64): nei piani delle campagne
+   *  Meta e LinkedIn un annuncio va «dal … al …»; `data` resta l'inizio. */
+  dataFine?: string;
   argomento?: string;
   /** UN testo solo. Le varianti per canale si aggiungono solo se servono. */
   contenuto?: string;
@@ -186,6 +193,10 @@ export type Piano = {
    *  Qui si incolla il suo indirizzo, così anche riaprendo il piano tra un
    *  anno la si ritrova con un click. Colonna `link_campagna` (blocco 21). */
   linkCampagna?: string;
+  /** LE IMPOSTAZIONI DELLA CAMPAGNA GOOGLE (01/10/2026): budget, date,
+   *  strategia, landing, località. Colonna jsonb `campagna` (blocco 64).
+   *  Le sezioni dell'annuncio stanno nelle righe (vedi piano-campagna). */
+  campagna?: ImpostazioniCampagna;
   /** Nota generale del cliente (oltre a quelle riga per riga). */
   noteCliente?: string;
   /** Il GETTONE del link univoco per il cliente (24/08/2026): con questo
@@ -295,6 +306,48 @@ export function rimuoviPianiDeiProgetti(lavoroIds: string[]): number {
 }
 
 // ── LE RIGHE ────────────────────────────────────────────────────────────
+
+/** Aggiorna le impostazioni della campagna (01/10/2026). */
+export function updateCampagna(
+  pianoId: string,
+  patch: Partial<ImpostazioniCampagna>,
+) {
+  write(
+    read().map((p) =>
+      p.id === pianoId ? { ...p, campagna: { ...p.campagna, ...patch } } : p,
+    ),
+  );
+}
+
+/**
+ * LE SEZIONI FISSE DELLA CAMPAGNA GOOGLE (01/10/2026): una riga per
+ * sezione, in «argomento». Si aggiungono quelle che mancano e si tolgono
+ * le righe VUOTE che non sono sezioni (il piano nato con la tabella dei
+ * social ne aveva una). Una riga non vuota fuori sezione resta: non si
+ * butta niente di scritto. Non fa niente se è già tutto a posto.
+ */
+export function assicuraSezioniCampagna(pianoId: string) {
+  const p = read().find((x) => x.id === pianoId);
+  if (!p) return;
+  const nomi = SEZIONI_CAMPAGNA_GOOGLE.map((x) => x.nome);
+  const vuotaFuori = (r: RigaPiano) =>
+    !nomi.includes(r.argomento ?? "") &&
+    !r.contenuto?.trim() &&
+    !r.note?.trim() &&
+    !r.noteCliente?.trim();
+  const mancano = nomi.filter((n) => !p.righe.some((r) => r.argomento === n));
+  const daTogliere = p.righe.filter(vuotaFuori);
+  if (mancano.length === 0 && daTogliere.length === 0) return;
+  const righe = [
+    ...p.righe.filter((r) => !vuotaFuori(r)),
+    ...mancano.map((n) => ({ ...rigaVuota(), argomento: n })),
+  ].sort(
+    (a, b) =>
+      (nomi.indexOf(a.argomento ?? "") + 1 || 99) -
+      (nomi.indexOf(b.argomento ?? "") + 1 || 99),
+  );
+  write(read().map((x) => (x.id === pianoId ? { ...x, righe } : x)));
+}
 
 export function addRigaPiano(pianoId: string, data?: string): RigaPiano {
   const riga = rigaVuota(data);

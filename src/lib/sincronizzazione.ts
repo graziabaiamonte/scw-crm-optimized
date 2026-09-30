@@ -925,6 +925,8 @@ const TABELLE: Tabella[] = [
       ["obiettivo", "obiettivo"],
       // 27/08/2026: la campagna fatta su un portale esterno (blocco 21)
       ["linkCampagna", "link_campagna"],
+      // 01/10/2026: le impostazioni della campagna pubblicitaria (blocco 64)
+      ["campagna", "campagna"],
       ["noteCliente", "note_cliente"],
       // 24/08/2026: il link univoco del cliente e la sua firma online
       ["tokenCliente", "token_cliente"],
@@ -952,6 +954,8 @@ const TABELLE: Tabella[] = [
           ["pianoId", "piano_id"],
           ["ordine", "ordine", 0],
           ["data", "data"],
+          // 01/10/2026: la fine del periodo di un annuncio (blocco 64)
+          ["dataFine", "data_fine"],
           ["argomento", "argomento"],
           ["contenuto", "contenuto"],
           ["varianti", "varianti"],

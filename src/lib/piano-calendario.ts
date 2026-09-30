@@ -22,6 +22,11 @@ import {
   type StepProgetto,
 } from "@/lib/lavori-store";
 import {
+  STEP_FINE_CAMPAGNA,
+  STEP_MESSA_ONLINE,
+  pianoCampagnaGoogle,
+} from "@/lib/piano-campagna";
+import {
   pianoDiLavoro,
   segnaApprovato,
   updateRigaPiano,
@@ -30,6 +35,8 @@ import {
 
 /** Il nome della sezione dove finiscono i contenuti approvati. */
 export const SEZIONE_CONTENUTI = "Contenuti approvati dal cliente";
+/** Dove finiscono gli step della campagna Google approvata. */
+export const SEZIONE_CAMPAGNA = "Campagna approvata dal cliente";
 
 // L'ora di fabbrica: le righe del piano hanno solo il GIORNO (l'input è
 // una data secca, salvata a mezzanotte), ma un impegno in calendario vuole
@@ -90,6 +97,69 @@ export function approvaEManda(
     ...sez,
     step: [...sez.step],
   }));
+
+  // ── LA CAMPAGNA GOOGLE (01/10/2026): le sezioni non sono contenuti da
+  // pubblicare uno per giorno — all'OK vanno in calendario DUE step:
+  // «Messa online della campagna» il primo giorno e «Fine campagna e
+  // report» l'ultimo. Spuntando la messa online, tutte le sezioni
+  // risultano pubblicate (aggiornaStep in lavori-store).
+  if (pianoCampagnaGoogle(piano)) {
+    let sez = sezioni.find((s) => s.nome === SEZIONE_CAMPAGNA);
+    if (!sez) {
+      sez = { id: crypto.randomUUID(), nome: SEZIONE_CAMPAGNA, step: [] };
+      sezioni.push(sez);
+    }
+    const alle = (giorno: string | undefined, ora: number) => {
+      if (!giorno) return undefined;
+      const d = new Date(`${giorno}T00:00:00`);
+      d.setHours(ora, 0, 0, 0);
+      return d.toISOString();
+    };
+    const tappe = [
+      {
+        chiave: STEP_MESSA_ONLINE,
+        testo: "Messa online della campagna",
+        quando: alle(piano.campagna?.dal, ORA_DI_FABBRICA),
+      },
+      {
+        chiave: STEP_FINE_CAMPAGNA,
+        testo: "Fine campagna e report",
+        quando: alle(piano.campagna?.al, 17),
+      },
+    ];
+    let inCal = 0;
+    let senza = 0;
+    for (const t of tappe) {
+      const esistente = sezioni
+        .flatMap((s) => s.step)
+        .find((s) => s.rigaPianoId === `${t.chiave}:${piano.id}`);
+      if (esistente) {
+        if (!esistente.fatto) esistente.quando = t.quando ?? esistente.quando;
+      } else {
+        sez.step.push({
+          id: crypto.randomUUID(),
+          testo: t.testo,
+          fatto: false,
+          quando: t.quando,
+          minuti: 60,
+          assegnatoA: giro.assegnatiA?.[0],
+          assegnatoNome: giro.assegnatiNomi?.[0],
+          rigaPianoId: `${t.chiave}:${piano.id}`,
+        });
+      }
+      if (t.quando) inCal += 1;
+      else senza += 1;
+    }
+    // le sezioni approvate aspettano la messa online
+    for (const r of piano.righe)
+      if (r.stato === "da_programmare")
+        updateRigaPiano(piano.id, r.id, {
+          stato: "programmato",
+          programmatoAt: r.programmatoAt ?? adesso,
+        });
+    updateLavoro(giro.id, { sezioni });
+    return { inCalendario: inCal, senzaData: senza };
+  }
 
   // ── 3. le righe approvate diventano step programmati ─────────────────
   let contenuti = sezioni.find((s) => s.nome === SEZIONE_CONTENUTI);

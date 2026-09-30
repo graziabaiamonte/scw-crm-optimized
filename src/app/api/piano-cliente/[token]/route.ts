@@ -21,6 +21,7 @@ type RigaDb = {
   id: string;
   ordine: number | null;
   data: string | null;
+  data_fine: string | null;
   argomento: string | null;
   contenuto: string | null;
   link_media: string | null;
@@ -43,7 +44,7 @@ async function pianoDelToken(token: string) {
   const { data } = await db
     .from("piani")
     .select(
-      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, risposta_at, creato_da_id",
+      "id, cliente_nome, servizio_nome, mese, stato, obiettivo, note_cliente, firma_cliente, risposta_at, creato_da_id, campagna",
     )
     .eq("token_cliente", token)
     .maybeSingle();
@@ -77,7 +78,7 @@ export async function GET(
   const { data: righe } = await db
     .from("piano_righe")
     .select(
-      "id, ordine, data, argomento, contenuto, link_media, nome_media, media, hashtag, tipologia, canali, url, stato, approvata_dal_cliente, note_cliente",
+      "id, ordine, data, data_fine, argomento, contenuto, link_media, nome_media, media, hashtag, tipologia, canali, url, stato, approvata_dal_cliente, note_cliente",
     )
     .eq("piano_id", piano.id)
     .order("ordine", { ascending: true });
@@ -90,12 +91,15 @@ export async function GET(
       mese: piano.mese,
       stato: piano.stato,
       obiettivo: piano.obiettivo ?? undefined,
+      // le impostazioni della campagna pubblicitaria (01/10/2026)
+      campagna: piano.campagna ?? undefined,
       osservazioni: piano.note_cliente ?? undefined,
       firma: piano.firma_cliente ?? undefined,
       rispostaAt: piano.risposta_at ?? undefined,
       righe: ((righe ?? []) as RigaDb[]).map((r) => ({
         id: r.id,
         data: r.data ?? undefined,
+        dataFine: r.data_fine ?? undefined,
         argomento: r.argomento ?? undefined,
         contenuto: r.contenuto ?? undefined,
         linkMedia: r.link_media ?? undefined,
