@@ -242,7 +242,7 @@ export default function PaginaPianoCliente() {
         <p className="mb-3 rounded border border-slate-300 bg-slate-50 px-3 py-2 text-[11px]">
           <strong>Come rispondere:</strong> scelga <strong>SI</strong> o{" "}
           <strong>NO</strong> nella colonna «OK» di ogni riga e scriva nello
-          spazio «Note» le eventuali modifiche (le caselle gialle sono le sue).
+          spazio «Note» le eventuali modifiche (le celle gialle sono le uniche compilabili).
           Se va bene tutto, può usare direttamente «Approvo tutto il piano» in
           fondo. Quando ha finito, prema «Invia le risposte».
         </p>

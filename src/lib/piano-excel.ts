@@ -117,7 +117,7 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   f.getCell("A4").value =
     "Come rispondere: scriva SI nella colonna OK di ogni riga che approva e usi la colonna " +
     "«Note del cliente» per le modifiche. Se va bene tutto, basta il riquadro «Approvo tutto il piano» in fondo. " +
-    "Le celle gialle sono le uniche scrivibili: il resto è bloccato per non perdere pezzi.";
+    "Le celle gialle sono le uniche compilabili.";
   f.getCell("A4").font = { size: 10 };
   f.getCell("A4").alignment = { wrapText: true, vertical: "top" };
   f.getCell("A4").fill = {
