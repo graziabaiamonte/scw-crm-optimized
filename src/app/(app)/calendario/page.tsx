@@ -110,6 +110,10 @@ import {
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
+import {
+  useMotiviDuplica,
+  MOTIVI_DUPLICA_DI_PARTENZA,
+} from "@/lib/motivi-duplica-store";
 import { ScegliArgomento } from "@/components/scegli-argomento";
 import { ARGOMENTO_LABELS, type Argomento } from "@/lib/argomenti";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
@@ -4065,10 +4069,10 @@ function PannelloStep({
         )}
       </p>
       {/* se lo step è nato duplicandone un altro, il perché resta qui */}
-      {s.motivo && (
+      {(s.motivo || s.motivoTipo) && (
         <p className="rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
           <Copy className="mr-1 inline h-3 w-3" /> Nato da una duplica —
-          motivo: {s.motivo}
+          motivo: {[s.motivoTipo, s.motivo].filter(Boolean).join(" · ")}
         </p>
       )}
 
@@ -4197,6 +4201,14 @@ function DuplicaStepForm({
   );
   const [durata, setDurata] = useState(durataStep(s));
   const [motivo, setMotivo] = useState("");
+  // il MOTIVO dall'elenco di Super Admin (01/10/2026): obbligatorio, così i
+  // report contano le rilavorazioni per motivo; la nota resta libera
+  const anagraficaMotivi = useMotiviDuplica();
+  const motivi =
+    anagraficaMotivi.length > 0
+      ? anagraficaMotivi.map((m) => m.nome)
+      : MOTIVI_DUPLICA_DI_PARTENZA;
+  const [motivoTipo, setMotivoTipo] = useState("");
   const [errore, setErrore] = useState("");
 
   const invia = () => {
@@ -4204,10 +4216,15 @@ function DuplicaStepForm({
       setErrore("Scegli giorno e orario della copia.");
       return;
     }
+    if (!motivoTipo) {
+      setErrore("Scegli il motivo della duplica.");
+      return;
+    }
     duplicaStep(lavoro.id, s.id, {
       quando: new Date(quando).toISOString(),
       minuti: durata,
       motivo,
+      motivoTipo,
     });
     onFatto(
       `Step duplicato: «${s.testo}» anche ${new Date(quando).toLocaleString(
@@ -4257,11 +4274,27 @@ function DuplicaStepForm({
           ))}
         </select>
       </div>
+      <select
+        value={motivoTipo}
+        onChange={(ev) => {
+          setMotivoTipo(ev.target.value);
+          setErrore("");
+        }}
+        aria-label="Motivo della duplica"
+        className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+      >
+        <option value="">Motivo della duplica…</option>
+        {motivi.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
       <textarea
         value={motivo}
         onChange={(ev) => setMotivo(ev.target.value)}
         rows={2}
-        placeholder="Perché lo duplichi? (es. doppio lavoro: il cliente ha chiesto una seconda versione) — resta registrato"
+        placeholder="Nota (facoltativa): cosa cambia, es. il cliente vuole un'altra foto — resta registrata"
         className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
       />
       {errore && (

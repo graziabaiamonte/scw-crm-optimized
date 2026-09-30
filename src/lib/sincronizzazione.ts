@@ -624,6 +624,17 @@ const TABELLE: Tabella[] = [
   // ── GLI ARGOMENTI DEL PIANO EDITORIALE (29/09/2026, blocco 61) ─────────
   // Stessa logica delle aree: si governano da Super Admin, nei piani si
   // sceglie soltanto.
+  // ── I MOTIVI DELLE DUPLICHE (01/10/2026, blocco 63) ───────────────────
+  {
+    chiave: "crm-motivi-duplica",
+    tabella: "motivi_duplica",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["createdAt", "creato_at"],
+    ],
+  },
   {
     chiave: "crm-argomenti-piano",
     tabella: "argomenti_piano",
@@ -869,6 +880,10 @@ const TABELLE: Tabella[] = [
           ["motivo", "motivo"],
           // 09/09/2026: saltato perché fatto il primo mese (blocco 30)
           ["saltato", "saltato", false],
+          // 01/10/2026: il legame delle copie (blocco 63)
+          ["duplicatoDa", "duplicato_da"],
+          ["rigaPianoOrigine", "riga_piano_origine"],
+          ["motivoTipo", "motivo_tipo"],
         ],
       },
     ],

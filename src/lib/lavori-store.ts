@@ -90,6 +90,15 @@ export type StepProgetto = {
    *  attività), qui resta scritto il perché — si legge nella scheda e nel
    *  report «Step fatti». Colonna `motivo` (blocco 21). */
   motivo?: string;
+  /** LA COPIA RESTA LEGATA (01/10/2026, blocco 63). Lo step ORIGINALE da
+   *  cui è nata (sempre il primo della catena: la copia di una copia
+   *  punta all'originale vero), la riga del piano da cui veniva
+   *  l'originale — così il piano sa quante modifiche ha avuto un
+   *  contenuto dopo l'approvazione — e la voce scelta dall'elenco dei
+   *  motivi (Super Admin › Motivi duplica). */
+  duplicatoDa?: string;
+  rigaPianoOrigine?: string;
+  motivoTipo?: string;
   /**
    * SALTATO PERCHÉ FATTO IL PRIMO MESE (09/09/2026): la check-list di
    * avvio di un giro mensile si fa una volta sola; negli altri mesi le sue
@@ -1009,12 +1018,20 @@ export function removeLavoro(id: string) {
  * entra nei report ore come qualsiasi step. La copia parte DA FARE (la
  * spunta chi la lavora) e il perché resta scritto nel campo `motivo`.
  * Il `rigaPianoId` NON si copia: la riga del piano l'ha già timbrata
- * l'originale, un secondo timbro non avrebbe senso.
+ * l'originale, un secondo timbro non avrebbe senso. Dal 01/10/2026 la
+ * copia resta però LEGATA: `duplicatoDa` (l'originale vero, anche per la
+ * copia di una copia) e `rigaPianoOrigine` (la riga del piano, che così
+ * conta le modifiche fatte dopo l'approvazione), più `motivoTipo`.
  */
 export function duplicaStep(
   lavoroId: string,
   stepId: string,
-  dati: { quando: string; minuti?: number; motivo?: string },
+  dati: {
+    quando: string;
+    minuti?: number;
+    motivo?: string;
+    motivoTipo?: string;
+  },
 ): boolean {
   const lavoro = read().find((l) => l.id === lavoroId);
   const sezione = lavoro?.sezioni?.find((s) =>
@@ -1031,6 +1048,11 @@ export function duplicaStep(
     assegnatoA: orig.assegnatoA,
     assegnatoNome: orig.assegnatoNome,
     ...(dati.motivo?.trim() ? { motivo: dati.motivo.trim() } : {}),
+    ...(dati.motivoTipo?.trim() ? { motivoTipo: dati.motivoTipo.trim() } : {}),
+    duplicatoDa: orig.duplicatoDa ?? orig.id,
+    ...((orig.rigaPianoOrigine ?? orig.rigaPianoId)
+      ? { rigaPianoOrigine: orig.rigaPianoOrigine ?? orig.rigaPianoId }
+      : {}),
   };
   write(
     read().map((l) =>

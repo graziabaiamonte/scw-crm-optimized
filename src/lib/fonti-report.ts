@@ -495,6 +495,12 @@ export const FONTI: FonteReport[] = [
       { id: "quando", nome: "Fatto il", tipo: "data" },
       // 27/08/2026: il perché degli step nati duplicando (doppio lavoro)
       { id: "motivo", nome: "Motivo", tipo: "testo" },
+      // 01/10/2026: la voce scelta dall'elenco (Super Admin › Motivi
+      // duplica) e se lo step è una rilavorazione — per contarle e
+      // raggrupparle; «Da un piano» = copia di un contenuto approvato
+      { id: "motivoTipo", nome: "Tipo di motivo", tipo: "testo" },
+      { id: "rilavorazione", nome: "Rilavorazione", tipo: "testo" },
+      { id: "daPiano", nome: "Da un piano", tipo: "testo" },
       // 02/09/2026: quante volte è stato toccato e perché
       { id: "modifiche", nome: "Volte modificato", tipo: "numero" },
       { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
@@ -510,6 +516,9 @@ export const FONTI: FonteReport[] = [
         mese: mese(s.fattoAt ?? s.quando),
         quando: s.fattoAt ?? s.quando ?? "",
         motivo: s.motivo ?? "",
+        motivoTipo: s.motivoTipo ?? "",
+        rilavorazione: s.duplicatoDa ? "sì" : "no",
+        daPiano: s.rigaPianoOrigine ? "sì" : "no",
         modifiche: diarioDi(d.modifiche, s.id).quante,
         motiviModifiche: diarioDi(d.modifiche, s.id).motivi,
       })),

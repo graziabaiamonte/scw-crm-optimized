@@ -30,6 +30,13 @@ import {
   removeArgomentoPiano,
 } from "@/lib/argomenti-piano-store";
 import { usePiani } from "@/lib/piani-store";
+import {
+  useMotiviDuplica,
+  addMotivoDuplica,
+  rinominaMotivoDuplica,
+  removeMotivoDuplica,
+} from "@/lib/motivi-duplica-store";
+import { useLavori } from "@/lib/lavori-store";
 import { usePersone } from "@/lib/persone-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -101,6 +108,9 @@ const TABS: Tab[] = [
   // Gli ARGOMENTI DEL PIANO EDITORIALE (29/09/2026): la tendina «Argomento»
   // dei piani mensili non è più fissa nel codice, si governa da qui.
   { key: "argomenti", label: "Argomenti piano" },
+  // I MOTIVI DELLE DUPLICHE (01/10/2026): la tendina «Motivo» della duplica
+  // degli step in calendario.
+  { key: "motivi", label: "Motivi duplica" },
   { key: "parametri", label: "Parametri" },
   // Le tre schede Documenti/Contratti/Microsoft sono diventate UNA (sera
   // del rientro, richiesta dell'utente: «per non fare confusione»): il
@@ -167,6 +177,7 @@ export default function SuperAdminPage() {
       {tab === "sconti" && <PannelloSconti />}
       {tab === "aree" && <PannelloAree />}
       {tab === "argomenti" && <PannelloArgomenti />}
+      {tab === "motivi" && <PannelloMotivi />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}
@@ -2719,49 +2730,57 @@ function PannelloAree() {
   );
 }
 
-// ── ARGOMENTI DEL PIANO EDITORIALE ──────────────────────────────────────
-// La tendina «Argomento» delle righe dei piani mensili (29/09/2026): prima
-// era fissa nel codice, ora si governa qui. Nei piani si sceglie soltanto.
-// Le righe portano il NOME: rinominare o eliminare qui non riscrive le
-// righe già fatte (e nel piano la voce vecchia resta visibile).
-function PannelloArgomenti() {
-  const argomenti = useArgomentiPiano();
-  const piani = usePiani();
+// ── ANAGRAFICHE A ELENCO SEMPLICE ───────────────────────────────────────
+// Gli ARGOMENTI del piano editoriale (29/09/2026) e i MOTIVI delle duplica
+// (01/10/2026): elenchi di voci che si governano qui e altrove si
+// scelgono soltanto. Stesso pannello per tutti e due.
+function PannelloVoci({
+  titolo,
+  spiegazione,
+  voci,
+  aggiungi,
+  rinomina,
+  togli,
+  uso,
+  esempio,
+  confermaTesto,
+}: {
+  titolo: string;
+  spiegazione: string;
+  voci: { id: string; nome: string }[];
+  aggiungi: (nome: string) => void;
+  rinomina: (id: string, nome: string) => void;
+  togli: (id: string) => void;
+  /** quante volte è usata la voce, già scritto per esteso */
+  uso: (nome: string) => string;
+  esempio: string;
+  confermaTesto: string;
+}) {
   const [nuovo, setNuovo] = useState("");
   // conferma di eliminazione IN PAGINA (regola di casa: niente finestrelle
   // del browser): primo click arma, secondo click elimina
   const [confermaId, setConfermaId] = useState<string | null>(null);
 
-  const righe = (nome: string) =>
-    piani.reduce(
-      (n, p) => n + p.righe.filter((r) => r.argomento === nome).length,
-      0,
-    );
-
-  const aggiungi = () => {
-    addArgomentoPiano(nuovo);
+  const invia = () => {
+    aggiungi(nuovo);
     setNuovo("");
   };
 
   return (
     <div className="max-w-2xl space-y-3">
       <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-        <Tags className="h-4 w-4" /> Gli argomenti del piano editoriale
+        <Tags className="h-4 w-4" /> {titolo}
       </p>
-      <p className="text-xs text-slate-500">
-        Sono le voci della tendina «Argomento» nelle righe dei piani mensili.
-        Le voci nuove si aggiungono qui e compaiono subito in tutti i piani.
-        Rinominare o eliminare una voce non cambia le righe già scritte.
-      </p>
+      <p className="text-xs text-slate-500">{spiegazione}</p>
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {argomenti.length === 0 && (
+        {voci.length === 0 && (
           <p className="px-3 py-4 text-sm text-slate-400">
-            Nessun argomento ancora: crea il primo qui sotto.
+            Nessuna voce ancora: crea la prima qui sotto.
           </p>
         )}
         <ul className="divide-y divide-slate-100">
-          {argomenti.map((a) => (
+          {voci.map((a) => (
             <li key={a.id} className="flex items-center gap-2 px-3 py-1.5">
               <input
                 defaultValue={a.nome}
@@ -2770,33 +2789,31 @@ function PannelloArgomenti() {
                     e.target.value.trim() &&
                     e.target.value.trim() !== a.nome
                   )
-                    rinominaArgomentoPiano(a.id, e.target.value);
+                    rinomina(a.id, e.target.value);
                 }}
-                aria-label={`Nome dell'argomento ${a.nome}`}
-                className="input max-w-xs py-1 text-sm"
+                aria-label={`Nome della voce ${a.nome}`}
+                className="input max-w-sm py-1 text-sm"
               />
               <span className="min-w-0 flex-1 truncate text-xs text-slate-400">
-                {righe(a.nome) === 1
-                  ? "usato in 1 riga"
-                  : `usato in ${righe(a.nome)} righe`}
+                {uso(a.nome)}
               </span>
               {confermaId === a.id ? (
                 <button
                   type="button"
                   onClick={() => {
-                    removeArgomentoPiano(a.id);
+                    togli(a.id);
                     setConfermaId(null);
                   }}
                   className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
                 >
-                  Confermi? Le righe già scritte restano
+                  {confermaTesto}
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => setConfermaId(a.id)}
-                  title="Elimina l'argomento"
-                  aria-label={`Elimina l'argomento ${a.nome}`}
+                  title="Elimina la voce"
+                  aria-label={`Elimina la voce ${a.nome}`}
                   className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -2812,14 +2829,14 @@ function PannelloArgomenti() {
             onKeyDown={(e) => {
               if (e.key !== "Enter") return;
               e.preventDefault();
-              aggiungi();
+              invia();
             }}
-            placeholder="Nuovo argomento: es. Dietro le quinte…"
-            className="input max-w-xs py-1 text-sm"
+            placeholder={esempio}
+            className="input max-w-sm py-1 text-sm"
           />
           <button
             type="button"
-            onClick={aggiungi}
+            onClick={invia}
             disabled={!nuovo.trim()}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
           >
@@ -2828,5 +2845,64 @@ function PannelloArgomenti() {
         </div>
       </div>
     </div>
+  );
+}
+
+const volte = (n: number, una: string, tante: string) =>
+  n === 1 ? una : tante.replace("#", String(n));
+
+function PannelloArgomenti() {
+  const argomenti = useArgomentiPiano();
+  const piani = usePiani();
+  return (
+    <PannelloVoci
+      titolo="Gli argomenti del piano editoriale"
+      spiegazione="Sono le voci della tendina «Argomento» nelle righe dei piani mensili. Le voci nuove si aggiungono qui e compaiono subito in tutti i piani. Rinominare o eliminare una voce non cambia le righe già scritte."
+      voci={argomenti}
+      aggiungi={addArgomentoPiano}
+      rinomina={rinominaArgomentoPiano}
+      togli={removeArgomentoPiano}
+      uso={(nome) =>
+        volte(
+          piani.reduce(
+            (n, p) => n + p.righe.filter((r) => r.argomento === nome).length,
+            0,
+          ),
+          "usato in 1 riga",
+          "usato in # righe",
+        )
+      }
+      esempio="Nuovo argomento: es. Dietro le quinte…"
+      confermaTesto="Confermi? Le righe già scritte restano"
+    />
+  );
+}
+
+// I MOTIVI DELLE DUPLICHE (01/10/2026): la tendina «Motivo» del modulo
+// «Duplica» del calendario. Il conteggio legge le copie già fatte.
+function PannelloMotivi() {
+  const motivi = useMotiviDuplica();
+  const lavori = useLavori();
+  const copie = lavori.flatMap((l) =>
+    (l.sezioni ?? []).flatMap((s) => s.step.filter((x) => x.motivoTipo)),
+  );
+  return (
+    <PannelloVoci
+      titolo="I motivi delle duplica"
+      spiegazione="Quando uno step in calendario si duplica (per esempio perché il cliente chiede una modifica a un contenuto già approvato), il motivo si sceglie da questo elenco, più una nota libera. Servono a contare le rilavorazioni nei report. Rinominare o eliminare una voce non cambia le copie già fatte."
+      voci={motivi}
+      aggiungi={addMotivoDuplica}
+      rinomina={rinominaMotivoDuplica}
+      togli={removeMotivoDuplica}
+      uso={(nome) =>
+        volte(
+          copie.filter((x) => x.motivoTipo === nome).length,
+          "scelto 1 volta",
+          "scelto # volte",
+        )
+      }
+      esempio="Nuovo motivo: es. Richiesta dell'agenzia…"
+      confermaTesto="Confermi? Le copie già fatte restano"
+    />
   );
 }

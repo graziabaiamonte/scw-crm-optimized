@@ -55,6 +55,7 @@ import {
   etichettaMese,
   chiaveMese,
   type Lavoro,
+  type StepProgetto,
 } from "@/lib/lavori-store";
 import { useArgomentiPiano } from "@/lib/argomenti-piano-store";
 import { approvaEManda } from "@/lib/piano-calendario";
@@ -186,6 +187,18 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   const blog = pianoBlog(p);
   const lavori = useLavori();
   const giro: Lavoro | undefined = lavori.find((l) => l.id === p.lavoroId);
+  // LE MODIFICHE DOPO L'OK (01/10/2026): gli step duplicati in calendario
+  // a partire da un contenuto di questo piano, riga per riga. Sono le
+  // rilavorazioni chieste dopo l'approvazione: la riga resta «Pubblicato»,
+  // ma la sua storia si vede qui.
+  const modifichePerRiga = new Map<string, StepProgetto[]>();
+  for (const sez of giro?.sezioni ?? [])
+    for (const st of sez.step)
+      if (st.rigaPianoOrigine)
+        modifichePerRiga.set(st.rigaPianoOrigine, [
+          ...(modifichePerRiga.get(st.rigaPianoOrigine) ?? []),
+          st,
+        ]);
   const [noteCliente, setNoteCliente] = useState(p.noteCliente ?? "");
   const chiSei = useChiSei();
   // cosa è successo all'OK: quante righe sono finite in calendario
@@ -675,6 +688,21 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   {r.approvataDalCliente === false && (
                     <span className="mt-0.5 block text-[9px] font-medium text-red-600">
                       ✗ no del cliente
+                    </span>
+                  )}
+                  {(modifichePerRiga.get(r.id)?.length ?? 0) > 0 && (
+                    <span
+                      className="mt-0.5 block cursor-help text-[9px] font-medium text-violet-700"
+                      title={(modifichePerRiga.get(r.id) ?? [])
+                        .map(
+                          (st) =>
+                            `${st.quando ? new Date(st.quando).toLocaleDateString("it-IT") : "senza data"} — ${[st.motivoTipo, st.motivo].filter(Boolean).join(" · ") || "senza motivo"}${st.fatto ? " (fatta)" : " (da fare)"}`,
+                        )
+                        .join("\n")}
+                    >
+                      ↻ {modifichePerRiga.get(r.id)!.length === 1
+                        ? "1 modifica dopo l'ok"
+                        : `${modifichePerRiga.get(r.id)!.length} modifiche dopo l'ok`}
                     </span>
                   )}
                 </td>
