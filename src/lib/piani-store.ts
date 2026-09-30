@@ -20,6 +20,7 @@ import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro
 import { getServizioByCodice, eCampagna } from "@/lib/servizi-store";
 import {
   SEZIONI_CAMPAGNA_GOOGLE,
+  pianoEmail,
   type ImpostazioniCampagna,
 } from "@/lib/piano-campagna";
 
@@ -50,7 +51,7 @@ export { eServizioBlog, pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
 // CAMPAGNE PUBBLICITARIE (Google Ads, Meta, LinkedIn — contrassegno «È una
 // campagna» a catalogo). Sugli altri piani non compare.
 export function pianoEmailMarketing(p: Pick<Piano, "servizioNome">): boolean {
-  return /e-?mail\s+marketing|newsletter/i.test(p.servizioNome ?? "");
+  return pianoEmail(p);
 }
 
 export function pianoCampagnaPubblicitaria(

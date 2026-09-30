@@ -105,6 +105,23 @@ export function pianoCampagnaSocial(p: { servizioNome?: string }): boolean {
   );
 }
 
+/** Il piano è quello dell'EMAIL MARKETING? (01/10/2026: colonne Mese,
+ *  Argomento, Testo, Note — una riga per mese, niente giorno, materiale,
+ *  tipologia o canali). Dal nome, così vale anche sul server. */
+export function pianoEmail(p: { servizioNome?: string }): boolean {
+  return /e-?mail\s+marketing|newsletter/i.test(p.servizioNome ?? "");
+}
+
+/** Il mese di una riga: «ottobre 2026». */
+export function meseDiRiga(iso?: string): string {
+  if (!iso) return "—";
+  const t = new Date(iso).toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 /** Il periodo di una riga: «15/01 – 29/01» (o il solo inizio). */
 export function periodoDi(dal?: string, al?: string): string {
   const g = (iso: string) =>

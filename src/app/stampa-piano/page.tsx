@@ -16,6 +16,8 @@ import {
   periodoDi,
   pianoCampagnaGoogle,
   pianoCampagnaSocial,
+  pianoEmail,
+  meseDiRiga,
   riassuntoCampagna,
 } from "@/lib/piano-campagna";
 import { etichettaMese } from "@/lib/lavori-store";
@@ -57,6 +59,7 @@ function StampaPiano() {
   // col periodo; tutte con le impostazioni in testa
   const google = pianoCampagnaGoogle(p);
   const social = pianoCampagnaSocial(p);
+  const email = pianoEmail(p);
   const impostazioni = riassuntoCampagna(p.campagna, fmt);
   const sezioniGoogle = SEZIONI_CAMPAGNA_GOOGLE.flatMap((sz) => {
     const r = p.righe.find((x) => x.argomento === sz.nome);
@@ -116,7 +119,44 @@ function StampaPiano() {
         </div>
       )}
 
-      {google ? (
+      {email ? (
+        /* L'EMAIL MARKETING (01/10/2026): Mese, Argomento, Testo */
+        <table className="w-full table-fixed border-collapse">
+          <colgroup>
+            <col style={{ width: "12%" }} />
+            <col style={{ width: "13%" }} />
+            <col style={{ width: "47%" }} />
+            <col style={{ width: "5%" }} />
+            <col style={{ width: "23%" }} />
+          </colgroup>
+          <thead>
+            <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
+              <th className="border border-slate-300 px-1.5 py-1">Mese</th>
+              <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
+              <th className="border border-slate-300 px-1.5 py-1">Testo</th>
+              <th className="border border-slate-300 px-1 py-1 text-center">OK</th>
+              <th className="border border-slate-300 px-1.5 py-1">Note del cliente</th>
+            </tr>
+          </thead>
+          <tbody>
+            {p.righe.map((r) => (
+              <tr key={r.id} className="break-inside-avoid align-top">
+                <td className="border border-slate-300 px-1.5 py-1">{meseDiRiga(r.data)}</td>
+                <td className="border border-slate-300 px-1.5 py-1">{r.argomento ?? "—"}</td>
+                <td className="whitespace-pre-line border border-slate-300 px-1.5 py-1 leading-snug break-words">
+                  {r.contenuto ?? "—"}
+                </td>
+                <td className="border border-slate-300 px-1 py-1 text-center">
+                  <span className="inline-block h-3.5 w-3.5 border border-slate-600" />
+                </td>
+                <td className="h-10 border border-slate-300 px-1.5 py-1 align-top text-slate-500">
+                  {r.noteCliente ?? ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : google ? (
         /* LA CAMPAGNA GOOGLE: una riga per sezione dell'annuncio */
         <table className="w-full table-fixed border-collapse">
           <colgroup>

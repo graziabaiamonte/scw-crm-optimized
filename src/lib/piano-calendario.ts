@@ -25,6 +25,7 @@ import {
   STEP_FINE_CAMPAGNA,
   STEP_MESSA_ONLINE,
   pianoCampagnaGoogle,
+  pianoEmail,
 } from "@/lib/piano-campagna";
 import {
   pianoDiLavoro,
@@ -176,7 +177,9 @@ export function approvaEManda(
   let senzaData = 0;
   for (const r of piano.righe) {
     if (r.stato !== "da_programmare" && r.stato !== "programmato") continue;
-    const quando = quandoDellaRiga(r);
+    // l'Email Marketing va per MESE: il giorno d'invio lo decide chi la
+    // manda, quindi lo step nasce da programmare (01/10/2026)
+    const quando = pianoEmail(piano) ? undefined : quandoDellaRiga(r);
     const esistente = stepPerRiga.get(r.id);
     if (esistente) {
       if (!esistente.fatto) {

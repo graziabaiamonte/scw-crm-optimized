@@ -17,6 +17,8 @@ import {
   periodoDi,
   pianoCampagnaGoogle,
   pianoCampagnaSocial,
+  pianoEmail,
+  meseDiRiga,
   riassuntoCampagna,
 } from "@/lib/piano-campagna";
 
@@ -93,6 +95,8 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   // celle unite in Excel non si alzano da sole col testo lungo.
   const google = pianoCampagnaGoogle(p);
   const social = pianoCampagnaSocial(p);
+  // L'EMAIL MARKETING (01/10/2026): Mese, Argomento, Testo, OK, Note
+  const email = pianoEmail(p);
   f.columns = [
     { key: "giorno", width: 12 },
     { key: "argomento", width: 16 },
@@ -112,7 +116,11 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
     : google || social
       ? "Piano della campagna"
       : `Piano di ${etichettaMese(p.mese)}`;
-  if (google) {
+  if (email) {
+    f.getColumn(1).width = 16;
+    f.getColumn(3).width = 80;
+    for (const n of [4, 5, 6]) f.getColumn(n).hidden = true;
+  } else if (google) {
     f.getColumn(1).width = 20;
     f.getColumn(2).width = 80;
     for (const n of [3, 4, 5, 6]) f.getColumn(n).hidden = true;
@@ -173,7 +181,9 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   }
 
   // ── INTESTAZIONE DELLA TABELLA ────────────────────────────────────────
-  const teste = google
+  const teste = email
+    ? ["Mese", "Argomento", "Testo", "", "", "", "OK", "Note del cliente"]
+    : google
     ? ["Sezione", "Elementi", "", "", "", "", "OK", "Note del cliente"]
     : [
         social ? "Periodo" : "Giorno",
@@ -212,7 +222,18 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
     const materiale =
       riga.nomeMedia ?? (riga.linkMedia ? "collegato" : "—");
     const fila = f.getRow(r);
-    fila.values = google
+    fila.values = email
+      ? [
+          meseDiRiga(riga.data),
+          riga.argomento ?? "—",
+          riga.contenuto ?? "—",
+          "",
+          "",
+          "",
+          riga.approvataDalCliente ? "SI" : "",
+          riga.noteCliente ?? "",
+        ]
+      : google
       ? [
           riga.argomento ?? "—",
           elementiDi(riga.contenuto).join("\n") || "—",
@@ -309,7 +330,9 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   f.getCell(`A${spiega}`).value =
     google || social
       ? "Scrivendo SI qui sopra si approva tutto il piano e la campagna può partire."
-      : `Scrivendo SI qui sopra si approvano tutte le righe del piano e le lavorazioni di ${etichettaMese(p.mese)} possono partire.`;
+      : email
+        ? "Scrivendo SI qui sopra si approvano tutte le righe del piano e le lavorazioni possono partire."
+        : `Scrivendo SI qui sopra si approvano tutte le righe del piano e le lavorazioni di ${etichettaMese(p.mese)} possono partire.`;
   f.getCell(`A${spiega}`).font = { size: 9, color: { argb: "FF475569" } };
 
   const oss = base + 3;

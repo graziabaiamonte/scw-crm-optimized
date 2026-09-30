@@ -19,6 +19,8 @@ import {
   periodoDi,
   pianoCampagnaGoogle,
   pianoCampagnaSocial,
+  pianoEmail,
+  meseDiRiga,
   riassuntoCampagna,
   type ImpostazioniCampagna,
 } from "@/lib/piano-campagna";
@@ -223,6 +225,7 @@ export default function PaginaPianoCliente() {
   // Note), Meta/LinkedIn ad annunci col periodo; impostazioni in testa
   const google = pianoCampagnaGoogle({ servizioNome: piano.servizio });
   const social = pianoCampagnaSocial({ servizioNome: piano.servizio });
+  const email = pianoEmail({ servizioNome: piano.servizio });
   const impostazioni = riassuntoCampagna(piano.campagna, (iso) =>
     new Date(iso).toLocaleDateString("it-IT"),
   );
@@ -233,7 +236,7 @@ export default function PaginaPianoCliente() {
         (a, b) => ordineSezione(a.argomento) - ordineSezione(b.argomento),
       )
     : piano.righe;
-  const colonne = google ? 4 : blog || social ? 7 : 8;
+  const colonne = google ? 4 : email ? 5 : blog || social ? 7 : 8;
 
   return (
     <main className="mx-auto max-w-[1000px] bg-white p-8 text-[11px] text-slate-900">
@@ -297,7 +300,15 @@ export default function PaginaPianoCliente() {
       {/* ── LA TABELLA: stesse colonne e larghezze del PDF/Excel ── */}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] table-fixed border-collapse">
-          {google ? (
+          {email ? (
+            <colgroup>
+              <col style={{ width: "12%" }} />
+              <col style={{ width: "13%" }} />
+              <col style={{ width: "46%" }} />
+              <col style={{ width: "6%" }} />
+              <col style={{ width: "23%" }} />
+            </colgroup>
+          ) : google ? (
             <colgroup>
               <col style={{ width: "16%" }} />
               <col style={{ width: "55%" }} />
@@ -328,7 +339,13 @@ export default function PaginaPianoCliente() {
           )}
           <thead>
             <tr className="bg-slate-100 text-left text-[10px] uppercase tracking-wide text-slate-600">
-              {google ? (
+              {email ? (
+                <>
+                  <th className="border border-slate-300 px-1.5 py-1">Mese</th>
+                  <th className="border border-slate-300 px-1.5 py-1">Argomento</th>
+                  <th className="border border-slate-300 px-1.5 py-1">Testo</th>
+                </>
+              ) : google ? (
                 <>
                   <th className="border border-slate-300 px-1.5 py-1">Sezione</th>
                   <th className="border border-slate-300 px-1.5 py-1">Elementi</th>
@@ -378,7 +395,19 @@ export default function PaginaPianoCliente() {
             )}
             {righe.map((r) => (
               <tr key={r.id} className="align-top">
-                {google ? (
+                {email ? (
+                  <>
+                    <td className="border border-slate-300 px-1.5 py-1">
+                      {meseDiRiga(r.data)}
+                    </td>
+                    <td className="border border-slate-300 px-1.5 py-1">
+                      {r.argomento ?? "—"}
+                    </td>
+                    <td className="whitespace-pre-line break-words border border-slate-300 px-1.5 py-1 leading-snug">
+                      {r.contenuto ?? "—"}
+                    </td>
+                  </>
+                ) : google ? (
                   <>
                     <td className="border border-slate-300 px-1.5 py-1 font-semibold">
                       {r.argomento ?? "—"}
@@ -524,7 +553,9 @@ export default function PaginaPianoCliente() {
             <p className="text-[10px] text-slate-600">
               {google || social
                 ? "Scegliendo «SI» si approva tutto quello che c'è qui sopra e la campagna può partire."
-                : `Scegliendo «SI» si approvano tutte le righe qui sopra e le lavorazioni del mese di ${meseTesto(piano.mese)} possono partire.`}
+                : email
+                  ? "Scegliendo «SI» si approvano tutte le righe qui sopra e le lavorazioni possono partire."
+                  : `Scegliendo «SI» si approvano tutte le righe qui sopra e le lavorazioni del mese di ${meseTesto(piano.mese)} possono partire.`}
             </p>
           </div>
         </div>

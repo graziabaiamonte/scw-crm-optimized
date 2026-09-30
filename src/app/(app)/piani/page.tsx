@@ -205,6 +205,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // Meta e LinkedIn la tabella degli annunci, con periodo e obiettivo
   const campagnaGoogle = campagnaPubblicitaria && pianoCampagnaGoogle(p);
   const campagnaSocial = campagnaPubblicitaria && !campagnaGoogle;
+  // L'EMAIL MARKETING (01/10/2026): Mese, Argomento, Testo, Stato, Note —
+  // niente giorno, materiale, tipologia o canali
+  const email = emailMarketing;
   // i canali che hanno senso: Meta = Facebook e Instagram, LinkedIn = LinkedIn
   const canaliPiano = campagnaSocial
     ? /linkedin/i.test(p.servizioNome)
@@ -597,20 +600,22 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           <thead className="bg-slate-50 text-[9px] uppercase tracking-wide text-slate-400">
             <tr>
               <th className="w-[68px] px-1.5 py-1 text-left font-medium">
-                {campagnaSocial ? "Periodo" : "Giorno"}
+                {campagnaSocial ? "Periodo" : email ? "Mese" : "Giorno"}
               </th>
               <th className="w-36 px-1.5 py-1 text-left font-medium">
                 {campagnaSocial ? "Obiettivo" : "Argomento"}
               </th>
               <th className="px-1.5 py-1 text-left font-medium">
-                {blog ? "Articolo" : campagnaSocial ? "Testo" : "Contenuto"}
+                {blog ? "Articolo" : campagnaSocial || email ? "Testo" : "Contenuto"}
               </th>
-              <th className="w-32 px-1.5 py-1 text-left font-medium">Materiale</th>
+              {!email && (
+                <th className="w-32 px-1.5 py-1 text-left font-medium">Materiale</th>
+              )}
               {blog ? (
                 <th className="w-44 px-1.5 py-1 text-left font-medium">
                   Link articolo
                 </th>
-              ) : (
+              ) : email ? null : (
                 <>
                   {!campagnaSocial && (
                     <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
@@ -627,7 +632,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             {p.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={blog || campagnaSocial ? 8 : 9}
+                  colSpan={email ? 6 : blog || campagnaSocial ? 8 : 9}
                   className="px-3 py-8 text-center text-slate-400"
                 >
                   Piano vuoto: aggiungi la prima riga.
@@ -637,6 +642,22 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             {p.righe.map((r) => (
               <tr key={r.id} className="border-t border-slate-100 align-top">
                 <td className="px-1.5 py-1">
+                  {email ? (
+                    /* l'Email Marketing va per MESE, non per giorno */
+                    <input
+                      type="month"
+                      value={perInput(r.data).slice(0, 7)}
+                      onChange={(e) =>
+                        set(r.id, {
+                          data: e.target.value
+                            ? new Date(`${e.target.value}-01T12:00:00`).toISOString()
+                            : undefined,
+                        })
+                      }
+                      className="input min-w-[8.5rem] px-1 py-0.5 text-[10px]"
+                    />
+                  ) : (
+                  <>
                   {/* il giorno della settimana non si scrive: si ricava */}
                   <input
                     type="date"
@@ -675,6 +696,8 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                         })}
                       </span>
                     )
+                  )}
+                  </>
                   )}
                 </td>
                 <td className="px-1.5 py-1">
@@ -723,22 +746,25 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onChange={(e) =>
                       set(r.id, { contenuto: e.target.value || undefined })
                     }
-                    rows={blog || campagnaSocial ? 6 : 2}
+                    rows={blog || campagnaSocial || email ? 6 : 2}
                     placeholder={
                       blog
                         ? "Il titolo sulla prima riga, poi il testo dell'articolo…"
                         : campagnaSocial
                           ? "Il testo dell'annuncio…"
-                          : "Il testo del contenuto…"
+                          : email
+                            ? "Il testo della mail…"
+                            : "Il testo del contenuto…"
                     }
                     className={cn(
                       "input resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]",
-                      blog || campagnaSocial
+                      blog || campagnaSocial || email
                         ? "max-h-[32rem] min-h-[9em] min-w-[26rem]"
                         : "min-h-[3.2em] min-w-[15rem]",
                     )}
                   />
                 </td>
+                {!email && (
                 <td className="px-1.5 py-1">
                   {/* SOLO LINK: il materiale sta su SharePoint, dentro al CRM
                       non entra nessun file. Dal 25/08/2026 le immagini possono
@@ -751,6 +777,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     onCambia={(patch) => set(r.id, patch)}
                   />
                 </td>
+                )}
                 {blog ? (
                 <td className="px-1.5 py-1">
                   {/* dove sta l'articolo una volta pubblicato */}
@@ -774,7 +801,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     </a>
                   )}
                 </td>
-                ) : (
+                ) : email ? null : (
                 <>
                 {!campagnaSocial && (
                 <td className="px-1.5 py-1">
