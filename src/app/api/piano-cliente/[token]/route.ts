@@ -148,13 +148,10 @@ export async function POST(
     osservazioni?: string;
     firma?: string;
   } | null;
-  const firma = corpo?.firma?.trim().slice(0, 120);
-  if (!firma) {
-    return NextResponse.json(
-      { ok: false, errore: "Scrivete il vostro nome nella firma." },
-      { status: 400 },
-    );
-  }
+  // la firma non si chiede più (01/10/2026): il link è del cliente e il
+  // momento della risposta si registra qui sotto. Se arriva (modulo vecchio
+  // ancora aperto) si tiene, ma non è obbligatoria.
+  const firma = corpo?.firma?.trim().slice(0, 120) || undefined;
   const risposte = (corpo?.righe ?? []).slice(0, 300);
 
   const db = servizio()!;
@@ -190,7 +187,7 @@ export async function POST(
   const { error } = await db
     .from("piani")
     .update({
-      firma_cliente: firma,
+      ...(firma ? { firma_cliente: firma } : {}),
       note_cliente: corpo?.osservazioni?.trim().slice(0, 4000) || null,
       risposta_at: new Date().toISOString(),
     })
@@ -238,8 +235,9 @@ export async function POST(
       await db.from("notifiche").insert({
         id: crypto.randomUUID(),
         tipo: "ticket", // etichetta a video: «Notifica»
-        testo: `${piano.cliente_nome}: il cliente ha risposto al piano di ${meseTesto(piano.mese)} — ${si} SI · ${no} NO, firma «${firma}»`,
-        da_nome: firma,
+        testo: `${piano.cliente_nome}: il cliente ha risposto al piano di ${meseTesto(piano.mese)} — ${si} SI · ${no} NO${firma ? `, firma «${firma}»` : ""}`,
+        // senza firma, la notifica arriva «dal cliente» (la sua azienda)
+        da_nome: firma ?? piano.cliente_nome,
         per_ids: perIds,
         letto_da: [],
         href: `/piani?apri=${piano.id}`,

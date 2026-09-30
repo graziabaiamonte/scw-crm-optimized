@@ -415,7 +415,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
       )}
 
       {/* LA RISPOSTA ONLINE DEL CLIENTE: firma + conteggi delle spunte */}
-      {p.firmaCliente && p.rispostaAt && !pianoOk(p) && (
+      {p.rispostaAt && !pianoOk(p) && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900">
           💬 <strong>Il cliente ha risposto online</strong> il{" "}
           {new Date(p.rispostaAt).toLocaleString("it-IT", {
@@ -425,7 +425,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             hour: "2-digit",
             minute: "2-digit",
           })}{" "}
-          — firma «{p.firmaCliente}» ·{" "}
+          {p.firmaCliente ? ` — firma «${p.firmaCliente}»` : ""} ·{" "}
           {p.righe.filter((r) => r.approvataDalCliente === true).length} OK ·{" "}
           {p.righe.filter((r) => r.approvataDalCliente === false).length} da
           rivedere. Controlla le righe e premi «È arrivato l&apos;OK» oppure

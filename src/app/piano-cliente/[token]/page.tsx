@@ -74,7 +74,6 @@ export default function PaginaPianoCliente() {
   >({});
   const [approvoTutto, setApprovoTutto] = useState(false);
   const [osservazioni, setOsservazioni] = useState("");
-  const [firma, setFirma] = useState("");
   const [invio, setInvio] = useState<"fermo" | "lavora" | "fatto">("fermo");
   const [erroreInvio, setErroreInvio] = useState("");
 
@@ -98,7 +97,6 @@ export default function PaginaPianoCliente() {
           base[riga.id] = { ok: riga.approvata, nota: riga.nota ?? "" };
         setRisposte(base);
         setOsservazioni(p.osservazioni ?? "");
-        setFirma(p.firma ?? "");
         setApprovoTutto(
           p.righe.length > 0 && p.righe.every((riga) => riga.approvata === true),
         );
@@ -141,10 +139,10 @@ export default function PaginaPianoCliente() {
   };
 
   const manda = async () => {
-    if (!piano || !firma.trim()) {
-      setErroreInvio("Scriva il suo nome nella casella «Firma».");
-      return;
-    }
+    // NIENTE DATA E NIENTE FIRMA (01/10/2026, decisione dell'utente): il
+    // link è del cliente e il giorno e l'ora della risposta li registra
+    // già il server.
+    if (!piano) return;
     setErroreInvio("");
     setInvio("lavora");
     try {
@@ -159,7 +157,6 @@ export default function PaginaPianoCliente() {
           })),
           approvoTutto,
           osservazioni,
-          firma,
         }),
       });
       const j = await r.json();
@@ -427,7 +424,7 @@ export default function PaginaPianoCliente() {
             </p>
           </div>
         </div>
-        <div className="mt-4 grid grid-cols-1 gap-6 sm:grid-cols-2">
+        <div className="mt-4">
           <div>
             <span className="block text-[10px] text-slate-500">
               Osservazioni generali
@@ -442,27 +439,6 @@ export default function PaginaPianoCliente() {
               rows={2}
               className={`mt-1 w-full resize-y border-0 border-b border-slate-400 px-1 py-1 text-[11px] ${GIALLA}`}
             />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <span className="block text-[10px] text-slate-500">Data</span>
-              <div className="mt-1 border-b border-slate-400 px-1 py-2 text-[11px] text-slate-600">
-                {new Date().toLocaleDateString("it-IT")}
-              </div>
-            </div>
-            <div>
-              <span className="block text-[10px] text-slate-500">Firma *</span>
-              <input
-                value={firma}
-                onChange={(e) => {
-                  setFirma(e.target.value);
-                  setInvio("fermo");
-                }}
-                disabled={bloccato}
-                placeholder="nome e cognome"
-                className={`mt-1 w-full border-0 border-b border-slate-400 px-1 py-1.5 text-[11px] ${GIALLA} placeholder:text-slate-300`}
-              />
-            </div>
           </div>
         </div>
       </div>
