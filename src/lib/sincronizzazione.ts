@@ -1738,6 +1738,71 @@ function riparaCollegamento(
   return true;
 }
 
+/**
+ * 📋 DUE PIANI PER LO STESSO PROGETTO (01/10/2026).
+ *
+ * Nel database un progetto ha UN piano solo (piani_progetto_id_key). Ma
+ * «Apri il piano» lo crea nel browser se lì non c'è ancora: se Kristal lo
+ * aveva appena creato e a Diletta non era ancora arrivato, il CRM di
+ * Diletta ne faceva un secondo, e il database lo rifiutava a ogni ritenta
+ * — fascia rossa fissa, «duplicate key … piani_progetto_id_key».
+ *
+ * La cura: si tiene il piano che sta già nel database, ci si spostano
+ * dentro le righe scritte nel doppione (niente va perso), e il doppione
+ * sparisce da questo browser. Non era mai arrivato al database, quindi
+ * non c'è niente da cancellare là. Torna true se ha riparato.
+ */
+async function riparaPianoDoppio(
+  t: Tabella,
+  errore: { code?: string; details?: string | null; message?: string },
+  elenco: Record_[],
+): Promise<boolean> {
+  if (t.tabella !== "piani" || errore.code !== "23505") return false;
+  const fatte = riparazioni.get(t.chiave) ?? 0;
+  if (fatte >= MAX_RIPARAZIONI) return false;
+  const q = /Key \(progetto_id\)=\(([^)]*)\)/.exec(errore.details ?? "");
+  if (!q) return false;
+  const progetto = q[1];
+  // quale piano ha il database per quel progetto
+  const { data } = await createClient()
+    .from("piani")
+    .select("id")
+    .eq("progetto_id", progetto)
+    .maybeSingle();
+  const idVero = (data as { id?: string } | null)?.id;
+  if (!idVero) return false;
+  const vero = elenco.find((p) => p.id === idVero);
+  const doppi = elenco.filter(
+    (p) => p.lavoroId === progetto && p.id !== idVero,
+  );
+  // senza la copia del piano vero qui non si può travasare: meglio non
+  // toccare niente (al prossimo caricamento arriva, e si ripara allora)
+  if (!vero || doppi.length === 0) return false;
+  const righeDoppie = doppi.flatMap((p) => (p.righe as Record_[]) ?? []);
+  const unito: Record_ = {
+    ...vero,
+    righe: [...((vero.righe as Record_[]) ?? []), ...righeDoppie],
+  };
+  // i campi scritti solo nel doppione non si perdono
+  for (const campo of ["obiettivo", "linkCampagna", "noteCliente"])
+    if (!unito[campo]) {
+      const da = doppi.find((p) => p[campo]);
+      if (da) unito[campo] = da[campo];
+    }
+  const via = new Set(doppi.map((p) => p.id));
+  const nuovo = elenco
+    .filter((p) => !via.has(p.id))
+    .map((p) => (p.id === idVero ? unito : p));
+  riparazioni.set(t.chiave, fatte + 1);
+  console.info(
+    `[sincronizzazione] piani: il progetto ${progetto} aveva ${doppi.length + 1} piani — tenuto quello del database, ${righeDoppie.length} righe travasate, riprovo`,
+  );
+  const testo = JSON.stringify(nuovo);
+  salvaLocale(t.chiave, testo); // fa ripartire la spinta da sé
+  avvisaScrittaQui(t.chiave, testo); // e lo store butta la sua copia
+  return true;
+}
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -1846,6 +1911,9 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       // collegamento a qualcosa che non c'è più: si toglie e si riprova,
       // senza fermare tutta la tabella (11/09/2026)
       if (riparaCollegamento(t, error, elenco)) return;
+      // due piani per lo stesso progetto: si tiene quello del database
+      // e ci si travasano le righe del doppione (01/10/2026)
+      if (await riparaPianoDoppio(t, error, elenco)) return;
       return fallito(`${t.tabella}: ${conDettaglio(error)}`);
     }
     operazioni += padri.length;
