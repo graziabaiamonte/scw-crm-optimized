@@ -62,7 +62,7 @@ function StampaPiano() {
           {blog ? "Piano del blog" : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
-          {p.clienteNome} · {p.servizioNome}
+          {p.clienteNome}
         </p>
         <p className="mt-1 text-[11px] text-slate-500">
           Le chiediamo cortesemente di farci avere una risposta: alla Sua

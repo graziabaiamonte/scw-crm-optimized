@@ -217,7 +217,7 @@ export default function PaginaPianoCliente() {
           {blog ? "Piano del blog" : "Piano"}
         </h1>
         <p className="mt-0.5 text-sm text-slate-600">
-          {piano.cliente} · {piano.servizio}
+          {piano.cliente}
           {piano.obiettivo && (
             <span className="text-slate-400"> · obiettivo: {piano.obiettivo}</span>
           )}

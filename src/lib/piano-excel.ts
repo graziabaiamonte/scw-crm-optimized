@@ -100,7 +100,7 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
   titolo.font = { size: 14, bold: true };
 
   f.mergeCells("A2:H2");
-  f.getCell("A2").value = `${p.clienteNome} · ${p.servizioNome}`;
+  f.getCell("A2").value = p.clienteNome;
   f.getCell("A2").font = { size: 11, color: { argb: "FF475569" } };
 
   f.mergeCells("A3:H3");
