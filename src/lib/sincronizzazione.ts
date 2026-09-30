@@ -1758,44 +1758,75 @@ async function riparaPianoDoppio(
   elenco: Record_[],
 ): Promise<boolean> {
   if (t.tabella !== "piani" || errore.code !== "23505") return false;
+  if (!/progetto_id/.test(`${errore.message ?? ""} ${errore.details ?? ""}`))
+    return false;
   const fatte = riparazioni.get(t.chiave) ?? 0;
   if (fatte >= MAX_RIPARAZIONI) return false;
-  const q = /Key \(progetto_id\)=\(([^)]*)\)/.exec(errore.details ?? "");
-  if (!q) return false;
-  const progetto = q[1];
-  // quale piano ha il database per quel progetto
-  const { data } = await createClient()
-    .from("piani")
-    .select("id")
-    .eq("progetto_id", progetto)
-    .maybeSingle();
-  const idVero = (data as { id?: string } | null)?.id;
-  if (!idVero) return false;
-  const vero = elenco.find((p) => p.id === idVero);
-  const doppi = elenco.filter(
-    (p) => p.lavoroId === progetto && p.id !== idVero,
-  );
-  // senza la copia del piano vero qui non si può travasare: meglio non
-  // toccare niente (al prossimo caricamento arriva, e si ripara allora)
-  if (!vero || doppi.length === 0) return false;
-  const righeDoppie = doppi.flatMap((p) => (p.righe as Record_[]) ?? []);
-  const unito: Record_ = {
-    ...vero,
-    righe: [...((vero.righe as Record_[]) ?? []), ...righeDoppie],
-  };
-  // i campi scritti solo nel doppione non si perdono
-  for (const campo of ["obiettivo", "linkCampagna", "noteCliente"])
-    if (!unito[campo]) {
-      const da = doppi.find((p) => p[campo]);
-      if (da) unito[campo] = da[campo];
-    }
-  const via = new Set(doppi.map((p) => p.id));
+  // ⚠️ Il database NON dice quale progetto è doppio: con le regole di
+  // accesso attive Postgres nasconde il dettaglio «Key (…)=(…)» (visto il
+  // 01/10 sulla fascia di Diletta). Quindi si chiede il piano di OGNI
+  // progetto che ha un piano in questo browser, e si confronta.
+  const progetti = [
+    ...new Set(elenco.map((p) => String(p.lavoroId ?? "")).filter(Boolean)),
+  ];
+  if (progetti.length === 0) return false;
+  const nelDb = new Map<string, string>(); // progetto → id del suo piano
+  const supabase = createClient();
+  for (let i = 0; i < progetti.length; i += 100) {
+    const { data, error } = await supabase
+      .from("piani")
+      .select("id, progetto_id")
+      .in("progetto_id", progetti.slice(i, i + 100));
+    if (error) return false;
+    for (const r of (data ?? []) as { id: string; progetto_id: string }[])
+      nelDb.set(r.progetto_id, r.id);
+  }
+  const perProgetto = new Map<string, Record_[]>();
+  for (const p of elenco) {
+    const k = String(p.lavoroId ?? "");
+    if (k) perProgetto.set(k, [...(perProgetto.get(k) ?? []), p]);
+  }
+  const via = new Set<string>();
+  const uniti = new Map<string, Record_>();
+  let travasate = 0;
+  for (const [progetto, piani] of perProgetto) {
+    const idDb = nelDb.get(progetto);
+    // il piano da tenere: quello del database; se il database non ne ha
+    // e qui ce ne sono due, il più vecchio
+    const tieni = idDb
+      ? piani.find((p) => p.id === idDb)
+      : piani.length > 1
+        ? [...piani].sort((x, y) =>
+            String(x.creatoAt ?? "").localeCompare(String(y.creatoAt ?? "")),
+          )[0]
+        : undefined;
+    // senza la copia del piano vero qui non si può travasare: meglio non
+    // toccare niente (al prossimo caricamento arriva, e si ripara allora)
+    if (!tieni) continue;
+    const doppi = piani.filter((p) => p.id !== tieni.id);
+    if (doppi.length === 0) continue;
+    const righeDoppie = doppi.flatMap((p) => (p.righe as Record_[]) ?? []);
+    const unito: Record_ = {
+      ...tieni,
+      righe: [...((tieni.righe as Record_[]) ?? []), ...righeDoppie],
+    };
+    // i campi scritti solo nel doppione non si perdono
+    for (const campo of ["obiettivo", "linkCampagna", "noteCliente"])
+      if (!unito[campo]) {
+        const da = doppi.find((p) => p[campo]);
+        if (da) unito[campo] = da[campo];
+      }
+    uniti.set(String(tieni.id), unito);
+    for (const d of doppi) via.add(String(d.id));
+    travasate += righeDoppie.length;
+  }
+  if (via.size === 0) return false;
   const nuovo = elenco
-    .filter((p) => !via.has(p.id))
-    .map((p) => (p.id === idVero ? unito : p));
+    .filter((p) => !via.has(String(p.id)))
+    .map((p) => uniti.get(String(p.id)) ?? p);
   riparazioni.set(t.chiave, fatte + 1);
   console.info(
-    `[sincronizzazione] piani: il progetto ${progetto} aveva ${doppi.length + 1} piani — tenuto quello del database, ${righeDoppie.length} righe travasate, riprovo`,
+    `[sincronizzazione] piani: tolti ${via.size} piani doppi (stesso progetto di un altro) — ${travasate} righe travasate nel piano tenuto, riprovo`,
   );
   const testo = JSON.stringify(nuovo);
   salvaLocale(t.chiave, testo); // fa ripartire la spinta da sé
