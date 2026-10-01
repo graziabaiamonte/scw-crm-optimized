@@ -83,6 +83,7 @@ import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 import { addNotifica } from "@/lib/notifiche-store";
 import { COLORE_CANALE, COLORE_CANALE_ALTRO } from "@/lib/piano-canali";
+import { EditorArticolo } from "@/components/editor-articolo";
 
 const fmt = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
@@ -861,7 +862,14 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   </>
                 )}
                 <td className="px-1.5 py-1">
-                  {social && (r.canali ?? []).length > 0 ? (
+                  {blog ? (
+                    /* L'ARTICOLO FORMATTATO (01/10/2026): titolo,
+                       sottotitoli e testo nella stessa casella */
+                    <EditorArticolo
+                      valore={r.contenuto}
+                      onCambia={(html) => set(r.id, { contenuto: html })}
+                    />
+                  ) : social && (r.canali ?? []).length > 0 ? (
                     /* UN TESTO PER CANALE (01/10/2026): una casella per ogni
                        canale scelto, una sotto l'altra, tutte visibili */
                     <div className="flex min-w-[17rem] flex-col gap-1">

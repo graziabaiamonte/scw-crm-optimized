@@ -10,7 +10,7 @@
 // import) non sa fare.
 import ExcelJS from "exceljs";
 import type { Piano } from "@/lib/piani-store";
-import { pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
+import { blocchiArticolo, pianoBlog } from "@/lib/piano-blog";
 import {
   canaliInOrdine,
   contenutoInChiaro,
@@ -277,14 +277,20 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
     }
     // la sezione della campagna Google in grassetto
     if (google) fila.getCell(1).font = { size: 10, bold: true };
-    // l'articolo del blog: la prima riga (il titolo) in grassetto
-    if (blog && riga.contenuto) {
-      const { titolo, testo } = titoloEArticolo(riga.contenuto);
+    // l'articolo del blog: titolo in grassetto, sottotitoli in grassetto
+    // un po' più piccoli, poi il testo (01/10/2026)
+    const blocchi = blog ? blocchiArticolo(riga.contenuto) : [];
+    if (blocchi.length > 0) {
       fila.getCell(3).value = {
-        richText: [
-          { text: titolo, font: { size: 11, bold: true } },
-          ...(testo ? [{ text: `\n${testo}`, font: { size: 10 } }] : []),
-        ],
+        richText: blocchi.map((b, i) => ({
+          text: `${i > 0 ? "\n\n" : ""}${b.testo}`,
+          font:
+            b.tipo === "titolo"
+              ? { size: 12, bold: true }
+              : b.tipo === "sottotitolo"
+                ? { size: 11, bold: true }
+                : { size: 10 },
+        })),
       };
     }
     // UN TESTO PER CANALE (01/10/2026): il nome del canale in grassetto

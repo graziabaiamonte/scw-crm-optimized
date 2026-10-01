@@ -7,6 +7,8 @@
 // Una riga che non ha MAI avuto un testo per canale (le campagne Meta e
 // LinkedIn, i piani vecchi) si mostra come sempre, col solo `contenuto`.
 
+import { articoloFormattato, articoloInChiaro } from "@/lib/piano-blog";
+
 /** Lo stesso contenuto su Facebook e Instagram insieme. */
 export const CANALE_META = "Meta (FB + IG)";
 
@@ -66,6 +68,8 @@ export function testiPerCanale(
 /** Tutto il contenuto in un testo solo (report, Excel, titolo dello step):
  *  «Canale: testo», un canale per paragrafo. */
 export function contenutoInChiaro(r: RigaConCanali): string {
+  // l'articolo del blog formattato (01/10/2026): solo il testo
+  if (articoloFormattato(r.contenuto)) return articoloInChiaro(r.contenuto);
   const t = testiPerCanale(r);
   if (!t) return r.contenuto ?? "";
   return t
