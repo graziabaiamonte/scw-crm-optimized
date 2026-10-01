@@ -33,7 +33,8 @@ import {
   DatiCampagnaBox,
   progettoECampagna,
 } from "@/components/dati-campagna";
-import { eServizioBlog } from "@/lib/piani-store";
+import { eServizioBlog, usePiani, pianoOk } from "@/lib/piani-store";
+import { eStepPianoOk } from "@/lib/piano-campagna";
 import { getServizioByCodice } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
@@ -118,6 +119,13 @@ function perInput(d: Date): string {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+// Il pulsante del piano: giallo finché si lavora, verde quando il cliente
+// l'ha approvato (01/10/2026)
+const COLORE_PIANO_APERTO =
+  "border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200";
+const COLORE_PIANO_OK =
+  "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200";
 
 // Le durate selezionabili: ZERO (un promemoria, non lavoro) e poi mezz'ore
 // fino a 12 ore. Lo zero c'è dall'08/09/2026: non tutto quello che si
@@ -608,7 +616,8 @@ function RigaCanone({
   );
   const prossimo = ordinati[0];
   const totali = prossimo?.giriTotali;
-  const step = ordinati.flatMap((l) => stepDi(l));
+  // l'impegno «Piano approvato» non è uno step della check-list (01/10/2026)
+  const step = ordinati.flatMap((l) => stepDi(l)).filter((s) => !eStepPianoOk(s));
   const fatti = step.filter((s) => s.fatto).length;
   const gg = giorniAlla(prossimo?.scadenza);
   const inRitardo = gg != null && gg < 0;
@@ -699,8 +708,13 @@ function RigaProgetto({
   onToggle: () => void;
   isAdmin: boolean;
 }) {
-  const step = stepDi(l);
+  // l'impegno «Piano approvato» non è uno step della check-list (01/10/2026)
+  const step = stepDi(l).filter((s) => !eStepPianoOk(s));
   const fatti = step.filter((s) => s.fatto).length;
+  // il piano del giro, per mostrare se il cliente l'ha approvato
+  const piani = usePiani();
+  const pianoDelGiro = piani.find((p) => p.lavoroId === l.id);
+  const approvato = !!pianoDelGiro && pianoOk(pianoDelGiro);
   // quanto lavoro risulta fatto senza che nessuno abbia detto quanto è
   // costato: con tre o più step così vale la pena farlo notare
   const fattiSenzaTempo = step.filter(
@@ -876,25 +890,39 @@ function RigaProgetto({
           {/* IL PIANO DEL BLOG (29/09/2026): gli «Sviluppo Blog» sono una
               tantum, ma hanno un piano tutto loro — stessa porta, pagina
               diversa. Il nome si legge dal catalogo, poi dal titolo. */}
+          {/* PIANO APPROVATO (01/10/2026): all'OK del cliente il pulsante
+              diventa verde e lo dice; si apre lo stesso, per rileggerlo */}
           {progettoBlog(l) ? (
             <Link
               href={`/piani?lavoro=${l.id}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold",
+                approvato ? COLORE_PIANO_OK : COLORE_PIANO_APERTO,
+              )}
             >
-              <CalendarRange className="h-3.5 w-3.5" />
-              Apri il piano del blog
+              {approvato ? <Check className="h-3.5 w-3.5" /> : <CalendarRange className="h-3.5 w-3.5" />}
+              {approvato ? "Piano del blog approvato" : "Apri il piano del blog"}
             </Link>
           ) : (l.giriTotali != null || l.mese || progettoECampagna(l)) &&
             !progettoSenzaPiano(l) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200"
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold",
+                approvato ? COLORE_PIANO_OK : COLORE_PIANO_APERTO,
+              )}
             >
-              <CalendarRange className="h-3.5 w-3.5" />
+              {approvato ? <Check className="h-3.5 w-3.5" /> : <CalendarRange className="h-3.5 w-3.5" />}
               {/* SOLO «Piano» (01/09/2026): il mese non lo decide più il
                   CRM, quindi chiamarlo «piano di settembre» direbbe una
                   cosa che nessuno ha stabilito. */}
-              {progettoECampagna(l) ? "Apri il piano della campagna" : "Apri il piano"}
+              {approvato
+                ? progettoECampagna(l)
+                  ? "Piano della campagna approvato"
+                  : "Piano approvato"
+                : progettoECampagna(l)
+                  ? "Apri il piano della campagna"
+                  : "Apri il piano"}
             </Link>
           )}
           {/* DATI CAMPAGNA: solo se il servizio è marcato campagna a catalogo.
@@ -902,6 +930,10 @@ function RigaProgetto({
           {progettoECampagna(l) && <DatiCampagnaBox l={l} />}
           {(l.sezioni ?? []).map((sez) => {
             const chiusa = !sez.bloccante && !avvio;
+            // l'impegno «Piano approvato» sta in calendario, non qui; la sua
+            // sezione si vede solo se ci sono copie (le modifiche dopo l'ok)
+            const visibili = sez.step.filter((s) => !eStepPianoOk(s));
+            if (visibili.length === 0 && sez.step.some(eStepPianoOk)) return null;
             return (
               <div key={sez.id}>
                 <div className="flex items-center gap-1.5">
@@ -940,7 +972,7 @@ function RigaProgetto({
                   )}
                 </div>
                 <ul className="mt-0.5 space-y-0.5">
-                  {sez.step.map((s) => (
+                  {visibili.map((s) => (
                     <RigaStep
                       key={s.id}
                       lavoro={l}
@@ -949,7 +981,7 @@ function RigaProgetto({
                       isAdmin={isAdmin}
                     />
                   ))}
-                  {sez.step.length === 0 && (
+                  {visibili.length === 0 && (
                     <li className="px-2 py-1 text-[11px] text-slate-400">
                       Nessuno step in questa sezione.
                     </li>
@@ -983,6 +1015,11 @@ function RigaStep({
   // invece di doverlo togliere ogni volta che non c'è
   const [durata, setDurata] = useState(0);
   const [errore, setErrore] = useState("");
+  // IL TEMPO SI CHIEDE SEMPRE (01/10/2026, decisione dell'utente): la spunta
+  // ✓ non chiude più al volo, apre la domanda «Quanto tempo?». -1 = non
+  // ancora scelto; lo zero resta una risposta possibile (promemoria).
+  const [chiediTempo, setChiediTempo] = useState(false);
+  const [tempo, setTempo] = useState(-1);
   // LA DOMANDA SULL'AVVIO (09/09/2026): compare una volta sola, appena
   // questa spunta chiude la check-list di avvio del primo mese lavorato
   const [chiedi, setChiedi] = useState(false);
@@ -1197,8 +1234,8 @@ function RigaStep({
               <button
                 type="button"
                 onClick={() => {
-                  // Fatto al volo: se non c'è già una data, vale adesso con
-                  // un'ora di lavoro — poi si corregge dal riquadro.
+                  // Fatto: se non c'è già una data vale adesso, ma prima si
+                  // chiede quanto tempo ci è voluto (01/10/2026)
                   const quandoOra = s.quando ?? adessoTondo().toISOString();
                   const messaggio = fuoriScadenza(lavoro, quandoOra);
                   if (messaggio) {
@@ -1206,21 +1243,11 @@ function RigaStep({
                     setErrore(messaggio);
                     return;
                   }
-                  aggiornaStep(lavoro.id, s.id, {
-                    fatto: true,
-                    fattoAt: new Date().toISOString(),
-                    fattoDaId: chiSei?.id,
-                    fattoDaNome: chiSei?.nome,
-                    quando: quandoOra,
-                    // spuntato al volo = nessun tempo dichiarato: se c'è
-                    // stato lavoro lo si scrive dal riquadro
-                    minuti: typeof s.minuti === "number" ? s.minuti : 0,
-                    assegnatoA: s.assegnatoA ?? chiSei?.id,
-                    assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
-                  });
-                  controllaAvvio();
+                  setApri(false);
+                  setTempo(typeof s.minuti === "number" && s.minuti > 0 ? s.minuti : -1);
+                  setChiediTempo((v) => !v);
                 }}
-                title="Segna come fatto (data di oggi, senza tempo: si aggiunge dal riquadro)"
+                title="Segna come fatto: ti chiede quanto tempo ci è voluto"
                 className="grid h-5 w-5 place-items-center rounded bg-white/70 hover:bg-white"
               >
                 <Check className="h-3.5 w-3.5" />
@@ -1285,6 +1312,58 @@ function RigaStep({
               <Trash2 className="h-3 w-3" /> Togli dal calendario
             </button>
           )}
+        </div>
+      )}
+
+      {/* QUANTO TEMPO? — la spunta ✓ chiude lo step solo dopo la risposta */}
+      {chiediTempo && !s.fatto && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold">Quanto tempo ci è voluto?</span>
+          <select
+            autoFocus
+            value={tempo}
+            onChange={(e) => setTempo(Number(e.target.value))}
+            aria-label="Tempo impiegato"
+            className="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs"
+          >
+            <option value={-1} disabled>
+              — scegli —
+            </option>
+            {DURATE.map((m) => (
+              <option key={m} value={m}>
+                {m === 0 ? "nessun tempo (promemoria)" : oreMinuti(m)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={tempo < 0}
+            onClick={() => {
+              aggiornaStep(lavoro.id, s.id, {
+                fatto: true,
+                fattoAt: new Date().toISOString(),
+                fattoDaId: chiSei?.id,
+                fattoDaNome: chiSei?.nome,
+                quando: s.quando ?? adessoTondo().toISOString(),
+                minuti: tempo,
+                assegnatoA: s.assegnatoA ?? chiSei?.id,
+                assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+              });
+              setChiediTempo(false);
+              controllaAvvio();
+            }}
+            title={tempo < 0 ? "Scegli prima il tempo" : "Segna come fatto"}
+            className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Fatto
+          </button>
+          <button
+            type="button"
+            onClick={() => setChiediTempo(false)}
+            className="rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
+          >
+            Annulla
+          </button>
         </div>
       )}
 

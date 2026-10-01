@@ -59,6 +59,8 @@ import {
   useLavori,
   etichettaMese,
   chiaveMese,
+  oreMinuti,
+  PASSO_MINUTI,
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
@@ -69,8 +71,13 @@ import {
 } from "@/components/piano-campagna-ui";
 import {
   OBIETTIVI_ANNUNCIO,
+  STEP_PIANO_OK,
   pianoCampagnaGoogle,
 } from "@/lib/piano-campagna";
+
+// il tempo che ci è voluto per il piano, chiesto all'OK (01/10/2026):
+// zero e poi mezz'ore fino a 12 ore, come per gli step
+const TEMPI_PIANO = [0, ...Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI)];
 import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
@@ -238,6 +245,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           ...(modifichePerRiga.get(st.rigaPianoOrigine) ?? []),
           st,
         ]);
+  // dal 01/10/2026 le modifiche sono copie dell'impegno «Piano approvato»
+  const modifichePiano =
+    modifichePerRiga.get(`${STEP_PIANO_OK}:${p.id}`) ?? [];
   const [noteCliente, setNoteCliente] = useState(p.noteCliente ?? "");
   const chiSei = useChiSei();
   // cosa è successo all'OK: quante righe sono finite in calendario
@@ -284,39 +294,23 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
     });
   };
 
-  // L'OK DEL CLIENTE: timbra il piano e manda le righe approvate in
-  // calendario, ognuna nel suo giorno (vedi piano-calendario.ts). Dal
-  // 28/08/2026 non c'è più nessuna sezione bloccante da spuntare.
+  // L'OK DEL CLIENTE (01/10/2026): timbra il piano e mette in calendario
+  // UN impegno «Piano approvato», già fatto, col tempo che ci è voluto —
+  // per questo prima si chiede il tempo (vedi piano-calendario.ts).
+  const [chiediTempoOk, setChiediTempoOk] = useState(false);
+  const [tempoOk, setTempoOk] = useState(-1);
   const arrivatoOk = () => {
-    const esito = approvaEManda(p.id, p.lavoroId, {
+    if (tempoOk < 0) return;
+    approvaEManda(p.id, p.lavoroId, {
+      minuti: tempoOk,
       daId: chiSei?.id,
       daNome: chiSei?.nome,
     });
-    // LA CAMPANA DOPO L'OK (28/08/2026, richiesta utente): fin qui nessuno
-    // veniva avvisato — gli step comparivano in calendario dal nulla.
-    avvisa(
-      `${p.clienteNome}: il piano di ${etichettaMese(p.mese)} è approvato` +
-        (esito.inCalendario > 0
-          ? ` — ${esito.inCalendario} contenuti sono andati in calendario`
-          : ""),
-    );
+    // LA CAMPANA DOPO L'OK (28/08/2026, richiesta utente)
+    avvisa(`${p.clienteNome}: il piano di ${p.servizioNome} è approvato`);
+    setChiediTempoOk(false);
     setEsitoOk(
-      [
-        campagnaGoogle
-          ? esito.inCalendario > 0
-            ? "messa online e fine campagna in calendario"
-            : ""
-          : esito.inCalendario > 0
-            ? `${esito.inCalendario} righe in calendario, ognuna nel suo giorno`
-            : "nessuna riga con data da mandare in calendario",
-        esito.senzaData > 0
-          ? campagnaGoogle
-            ? "mancano le date della campagna: gli step si programmano a mano dal giro"
-            : `${esito.senzaData} senza data: si programmano a mano dal giro`
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      `«Piano approvato» è in calendario come fatto${tempoOk > 0 ? `, ${oreMinuti(tempoOk)}` : ""}`,
     );
   };
 
@@ -550,11 +544,14 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         <LinkCliente piano={p} />
         {/* 01/10/2026: prepara la mail e la apre in Outlook */}
         <MandaAlCliente piano={p} blog={blog} />
-        {p.stato !== "bozza" && (
+        {p.stato !== "bozza" && !pianoOk(p) && (
           <>
             <button
               type="button"
-              onClick={arrivatoOk}
+              onClick={() => {
+                setTempoOk(-1);
+                setChiediTempoOk((v) => !v);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-100"
             >
               <Check className="h-3.5 w-3.5" /> È arrivato l&apos;OK
@@ -581,9 +578,71 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           </span>
         )}
       </div>
+      {/* IL TEMPO DEL PIANO: si chiede prima di chiudere (01/10/2026) */}
+      {chiediTempoOk && !pianoOk(p) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+          <span className="font-semibold">
+            Quanto tempo ci è voluto per questo piano?
+          </span>
+          <select
+            autoFocus
+            value={tempoOk}
+            onChange={(e) => setTempoOk(Number(e.target.value))}
+            aria-label="Tempo impiegato per il piano"
+            className="rounded-md border border-slate-300 bg-white px-1.5 py-1 text-xs"
+          >
+            <option value={-1} disabled>
+              — scegli —
+            </option>
+            {TEMPI_PIANO.map((m) => (
+              <option key={m} value={m}>
+                {m === 0 ? "nessun tempo" : oreMinuti(m)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={tempoOk < 0}
+            onClick={arrivatoOk}
+            title={tempoOk < 0 ? "Scegli prima il tempo" : "Il piano è approvato"}
+            className="rounded-md bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Conferma l&apos;OK
+          </button>
+          <button
+            type="button"
+            onClick={() => setChiediTempoOk(false)}
+            className="rounded-md px-2 py-1 font-medium text-slate-500 hover:bg-white"
+          >
+            Annulla
+          </button>
+        </div>
+      )}
       {esitoOk && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           ✓ Piano approvato: {esitoOk}.
+        </div>
+      )}
+      {/* LE MODIFICHE DOPO L'OK (01/10/2026): le copie dell'impegno «Piano
+          approvato» fatte con «Duplica» in calendario, col loro motivo */}
+      {modifichePiano.length > 0 && (
+        <div
+          className="cursor-help text-[11px] font-medium text-violet-700"
+          title={modifichePiano
+            .map(
+              (st) =>
+                `${st.quando ? new Date(st.quando).toLocaleDateString("it-IT") : "senza data"} — ${[st.motivoTipo, st.motivo].filter(Boolean).join(" · ") || "senza motivo"}${st.fatto ? " (fatta)" : " (da fare)"}`,
+            )
+            .join("\n")}
+        >
+          ↻{" "}
+          {modifichePiano.length === 1
+            ? "1 modifica dopo l'ok"
+            : `${modifichePiano.length} modifiche dopo l'ok`}
+          :{" "}
+          {modifichePiano
+            .map((st) => st.motivoTipo || st.motivo || "senza motivo")
+            .join(" · ")}
         </div>
       )}
 

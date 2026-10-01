@@ -419,6 +419,9 @@ export function segnaInviato(pianoId: string) {
  * quella vera: si vede solo nelle statistiche, ma il giorno che qualcuno
  * contesta un contenuto fa la differenza.
  * Le righe che il cliente NON ha spuntato restano indietro.
+ * Dal 01/10/2026 (decisione dell'utente) lo STATO delle righe non lo tocca
+ * più nessuno in automatico: è un appunto degli operativi. Conta solo
+ * l'Approvato SI/NO del cliente.
  */
 export function segnaApprovato(pianoId: string, perScadenza = false) {
   const ora = new Date().toISOString();
@@ -433,7 +436,7 @@ export function segnaApprovato(pianoId: string, perScadenza = false) {
             righe: p.righe.map((r) =>
               // con l'ok tacito valgono tutte; con l'ok vero solo le spuntate
               perScadenza || r.approvataDalCliente !== false
-                ? { ...r, stato: "da_programmare", approvataDalCliente: true }
+                ? { ...r, approvataDalCliente: true }
                 : r,
             ),
           }
@@ -480,9 +483,10 @@ export function pianoDiLavoro(lavoroId: string): Piano | undefined {
   return read().find((p) => p.lavoroId === lavoroId);
 }
 
-/** Quante righe aspettano ancora l'ok del cliente. */
+/** Quante righe aspettano ancora l'ok del cliente: quelle senza SI né NO
+ *  (dal 01/10/2026 lo Stato della riga è libero e non conta). */
 export function righeDaApprovare(p: Piano): number {
-  return p.righe.filter((r) => r.stato === "da_approvare").length;
+  return p.righe.filter((r) => r.approvataDalCliente == null).length;
 }
 
 /** TUTTO il materiale di una riga, vecchi dati compresi: l'elenco `media`

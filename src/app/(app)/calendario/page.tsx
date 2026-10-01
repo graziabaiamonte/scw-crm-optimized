@@ -832,6 +832,9 @@ export default function CalendarioPage() {
             // chi lo conclude, per i report di "chi ha fatto cosa"
             fattoDaId: fatto ? undefined : chiSei?.id,
             fattoDaNome: fatto ? undefined : chiSei?.nome,
+            // il tempo è quello del blocco in agenda: si scrive, così resta
+            // memorizzato anche quando valeva quello di fabbrica (01/10/2026)
+            ...(fatto ? {} : { minuti: durataStep(s) }),
           }),
         dettaglio: `${sezione.nome}${l.scadenza ? `\nConsegna del progetto: ${new Date(l.scadenza).toLocaleDateString("it-IT")}` : ""}`,
         step: { lavoro: l, step: s, sezione: sezione.nome },

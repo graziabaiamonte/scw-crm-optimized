@@ -135,6 +135,18 @@ export function periodoDi(dal?: string, al?: string): string {
 export const STEP_MESSA_ONLINE = "campagna:messa-online";
 /** Lo step «Fine campagna e report». */
 export const STEP_FINE_CAMPAGNA = "campagna:fine";
+// (01/10/2026: questi due step non nascono più all'OK; restano le costanti
+// per riconoscerli se ce ne fosse ancora qualcuno)
+
+/** L'IMPEGNO «PIANO APPROVATO» (01/10/2026, decisione dell'utente): all'OK
+ *  del cliente, per QUALSIASI piano, nasce un solo step, già fatto, col
+ *  tempo che ci è voluto. `rigaPianoId` = `piano-ok:<idDelPiano>`. Non è
+ *  una riga del piano: spuntarlo o toglierlo non timbra niente. */
+export const STEP_PIANO_OK = "piano-ok";
+export const SEZIONE_PIANO_OK = "Piano approvato";
+export function eStepPianoOk(s: { rigaPianoId?: string }): boolean {
+  return !!s.rigaPianoId?.startsWith(`${STEP_PIANO_OK}:`);
+}
 
 /** Quanti giorni dura, estremi compresi (0 se le date mancano). */
 export function giorniCampagna(c?: ImpostazioniCampagna): number {

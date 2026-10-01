@@ -21,7 +21,11 @@ import type { DatiCampagna } from "@/lib/campagne";
 // per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
 // (senso unico: piani-store non importa questo file, nessun giro)
 import { pianoDiLavoro, updateRigaPiano } from "@/lib/piani-store";
-import { STEP_FINE_CAMPAGNA, STEP_MESSA_ONLINE } from "@/lib/piano-campagna";
+import {
+  STEP_FINE_CAMPAGNA,
+  STEP_MESSA_ONLINE,
+  STEP_PIANO_OK,
+} from "@/lib/piano-campagna";
 
 // Destinatario di un lavoro: un operativo (per specializzazione/area) oppure il
 // direttore (il capo può assegnare anche al direttore). "esterni" resta solo
@@ -520,7 +524,11 @@ export function aggiornaStep(
       for (const r of piano.righe)
         if (r.stato === "programmato" || r.stato === "pubblicato")
           updateRigaPiano(piano.id, r.id, timbro);
-    } else if (piano && !rigaId.startsWith(`${STEP_FINE_CAMPAGNA}:`))
+    } else if (
+      piano &&
+      !rigaId.startsWith(`${STEP_FINE_CAMPAGNA}:`) &&
+      !rigaId.startsWith(`${STEP_PIANO_OK}:`)
+    )
       updateRigaPiano(piano.id, rigaId, timbro);
   }
 }
