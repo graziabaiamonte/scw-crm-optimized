@@ -10,6 +10,8 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { usePiani, pianoBlog, STATO_RIGA_LABELS } from "@/lib/piani-store";
 import { ArticoloBlog } from "@/components/articolo-blog";
+import { ContenutoRiga } from "@/components/contenuto-riga";
+import { canaliInOrdine } from "@/lib/piano-canali";
 import {
   SEZIONI_CAMPAGNA_GOOGLE,
   elementiDi,
@@ -281,10 +283,9 @@ function StampaPiano() {
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
                 {blog ? (
                   <ArticoloBlog contenuto={r.contenuto} />
-                ) : social ? (
-                  <span className="whitespace-pre-line">{r.contenuto ?? "—"}</span>
                 ) : (
-                  (r.contenuto ?? "—")
+                  /* il testo unico, o un testo per canale (01/10/2026) */
+                  <ContenutoRiga riga={r} piccolo />
                 )}
               </td>
               <td className="border border-slate-300 px-1.5 py-1 leading-snug break-words">
@@ -301,7 +302,7 @@ function StampaPiano() {
                 </td>
               ) : social ? (
                 <td className="border border-slate-300 px-1.5 py-1">
-                  {(r.canali ?? []).join(", ") || "—"}
+                  {canaliInOrdine(r).join(", ") || "—"}
                 </td>
               ) : (
                 <>
@@ -309,7 +310,7 @@ function StampaPiano() {
                     {r.tipologia ?? "—"}
                   </td>
                   <td className="border border-slate-300 px-1.5 py-1">
-                    {(r.canali ?? []).join(", ") || "—"}
+                    {canaliInOrdine(r).join(", ") || "—"}
                   </td>
                 </>
               )}

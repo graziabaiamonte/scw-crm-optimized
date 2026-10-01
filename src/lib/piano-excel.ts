@@ -12,6 +12,11 @@ import ExcelJS from "exceljs";
 import type { Piano } from "@/lib/piani-store";
 import { pianoBlog, titoloEArticolo } from "@/lib/piano-blog";
 import {
+  canaliInOrdine,
+  contenutoInChiaro,
+  testiPerCanale,
+} from "@/lib/piano-canali";
+import {
   SEZIONI_CAMPAGNA_GOOGLE,
   elementiDi,
   periodoDi,
@@ -247,18 +252,18 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
       : [
           social ? periodoDi(riga.data, riga.dataFine) : giornoDi(riga.data),
           riga.argomento ?? "—",
-          riga.contenuto ?? "—",
+          contenutoInChiaro(riga) || "—",
           riga.linkMedia ? `${materiale}\n${riga.linkMedia}` : materiale,
           blog
             ? "Blog"
             : social
-              ? (riga.canali ?? []).join(", ") || "—"
+              ? canaliInOrdine(riga).join(", ") || "—"
               : (riga.tipologia ?? "—"),
           blog
             ? (riga.url ?? "—")
             : social
               ? ""
-              : (riga.canali ?? []).join(", ") || "—",
+              : canaliInOrdine(riga).join(", ") || "—",
           riga.approvataDalCliente ? "SI" : "",
           riga.noteCliente ?? "",
         ];
@@ -280,6 +285,20 @@ export async function costruisciExcelPiano(p: Piano): Promise<Buffer> {
           { text: titolo, font: { size: 11, bold: true } },
           ...(testo ? [{ text: `\n${testo}`, font: { size: 10 } }] : []),
         ],
+      };
+    }
+    // UN TESTO PER CANALE (01/10/2026): il nome del canale in grassetto
+    // sopra al suo testo, tutti nella stessa cella
+    const perCanale = !blog && !google && !email ? testiPerCanale(riga) : null;
+    if (perCanale) {
+      fila.getCell(3).value = {
+        richText: perCanale.flatMap(({ canale, testo }, i) => [
+          {
+            text: `${i > 0 ? "\n\n" : ""}${canale}\n`,
+            font: { size: 10, bold: true },
+          },
+          { text: testo.trim() || "—", font: { size: 10 } },
+        ]),
       };
     }
     // le due colonne del cliente: sbloccate, in giallo

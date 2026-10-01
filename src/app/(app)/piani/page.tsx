@@ -44,6 +44,8 @@ import {
   assicuraSezioniCampagna,
   ARGOMENTI,
   TIPOLOGIE_POST,
+  testoDelCanale,
+  canaliInOrdine,
   CANALI,
   STATI_RIGA,
   STATO_RIGA_LABELS,
@@ -73,6 +75,7 @@ import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 import { addNotifica } from "@/lib/notifiche-store";
+import { COLORE_CANALE, COLORE_CANALE_ALTRO } from "@/lib/piano-canali";
 
 const fmt = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
@@ -208,6 +211,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // L'EMAIL MARKETING (01/10/2026): Mese, Argomento, Testo, Stato, Note —
   // niente giorno, materiale, tipologia o canali
   const email = emailMarketing;
+  // IL PED SOCIAL (01/10/2026): Tipologia e Canali vengono PRIMA del
+  // contenuto, perché ogni canale scelto ha il suo testo
+  const social = !blog && !email && !campagnaPubblicitaria;
   // i canali che hanno senso: Meta = Facebook e Instagram, LinkedIn = LinkedIn
   const canaliPiano = campagnaSocial
     ? /linkedin/i.test(p.servizioNome)
@@ -316,6 +322,36 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
 
   const set = (rigaId: string, patch: Partial<RigaPiano>) =>
     updateRigaPiano(p.id, rigaId, patch);
+
+  // LA CELLA DEI CANALI: pillole accese/spente
+  const cellaCanali = (r: RigaPiano) => (
+    <div className="flex min-w-[9.5rem] flex-wrap gap-1">
+      {canaliPiano.map((c) => {
+        const on = (r.canali ?? []).includes(c);
+        return (
+          <button
+            key={c}
+            type="button"
+            onClick={() =>
+              set(r.id, {
+                canali: on
+                  ? (r.canali ?? []).filter((x) => x !== c)
+                  : [...(r.canali ?? []), c],
+              })
+            }
+            className={cn(
+              "rounded-full border px-1 py-px text-[9px] font-medium",
+              on
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-200 bg-white text-slate-500",
+            )}
+          >
+            {c}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   // LE CELLE STATO E NOTE (01/10/2026): uguali nella tabella dei contenuti
   // e in quella delle sezioni della campagna Google.
@@ -605,6 +641,12 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
               <th className="w-36 px-1.5 py-1 text-left font-medium">
                 {campagnaSocial ? "Obiettivo" : "Argomento"}
               </th>
+              {social && (
+                <>
+                  <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
+                  <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
+                </>
+              )}
               <th className="px-1.5 py-1 text-left font-medium">
                 {blog ? "Articolo" : campagnaSocial || email ? "Testo" : "Contenuto"}
               </th>
@@ -615,13 +657,8 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                 <th className="w-44 px-1.5 py-1 text-left font-medium">
                   Link articolo
                 </th>
-              ) : email ? null : (
-                <>
-                  {!campagnaSocial && (
-                    <th className="w-24 px-1.5 py-1 text-left font-medium">Tipologia</th>
-                  )}
-                  <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
-                </>
+              ) : email || social ? null : (
+                <th className="w-28 px-1.5 py-1 text-left font-medium">Canali</th>
               )}
               <th className="w-24 px-1.5 py-1 text-left font-medium">Stato</th>
               <th className="w-56 px-1.5 py-1 text-left font-medium">Note</th>
@@ -738,9 +775,63 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   </select>
                   )}
                 </td>
+                {social && (
+                  <>
+                    <td className="px-1.5 py-1">
+                      <select
+                        value={r.tipologia ?? ""}
+                        onChange={(e) =>
+                          set(r.id, { tipologia: e.target.value || undefined })
+                        }
+                        className="input min-w-[7.5rem] px-1 py-0.5 text-[10px]"
+                      >
+                        <option value="">—</option>
+                        {/* una tipologia tolta (Blog, Video…) resta leggibile
+                            sulla riga che l'aveva già */}
+                        {r.tipologia && !TIPOLOGIE_POST.includes(r.tipologia) && (
+                          <option value={r.tipologia}>{r.tipologia}</option>
+                        )}
+                        {TIPOLOGIE_POST.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-1.5 py-1">{cellaCanali(r)}</td>
+                  </>
+                )}
                 <td className="px-1.5 py-1">
-                  {/* UN contenuto solo: le varianti per canale si aggiungono
-                      solo se un canale vuole un testo suo */}
+                  {social && (r.canali ?? []).length > 0 ? (
+                    /* UN TESTO PER CANALE (01/10/2026): una casella per ogni
+                       canale scelto, una sotto l'altra, tutte visibili */
+                    <div className="flex min-w-[17rem] flex-col gap-1">
+                      {/* nell'ordine fisso dei canali, non in quello dei clic */}
+                      {canaliInOrdine(r).map((c) => (
+                        <div key={c}>
+                          <span
+                            className={cn(
+                              "mb-px inline-block rounded px-1 text-[9px] font-semibold",
+                              COLORE_CANALE[c] ?? COLORE_CANALE_ALTRO,
+                            )}
+                          >
+                            {c}
+                          </span>
+                          <textarea
+                            value={testoDelCanale(r, c)}
+                            onChange={(e) =>
+                              set(r.id, {
+                                varianti: { ...(r.varianti ?? {}), [c]: e.target.value },
+                              })
+                            }
+                            placeholder={`Il testo per ${c}…`}
+                            className="input block min-h-[3.2em] w-full resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                  /* UN contenuto solo: le righe senza canali, e gli altri piani */
                   <textarea
                     value={r.contenuto ?? ""}
                     onChange={(e) =>
@@ -763,6 +854,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                         : "min-h-[3.2em] min-w-[15rem]",
                     )}
                   />
+                  )}
                 </td>
                 {!email && (
                 <td className="px-1.5 py-1">
@@ -801,60 +893,8 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     </a>
                   )}
                 </td>
-                ) : email ? null : (
-                <>
-                {!campagnaSocial && (
-                <td className="px-1.5 py-1">
-                  <select
-                    value={r.tipologia ?? ""}
-                    onChange={(e) =>
-                      set(r.id, { tipologia: e.target.value || undefined })
-                    }
-                    className="input min-w-[7.5rem] px-1 py-0.5 text-[10px]"
-                  >
-                    <option value="">—</option>
-                    {/* una tipologia tolta (Blog, Video…) resta leggibile
-                        sulla riga che l'aveva già */}
-                    {r.tipologia && !TIPOLOGIE_POST.includes(r.tipologia) && (
-                      <option value={r.tipologia}>{r.tipologia}</option>
-                    )}
-                    {TIPOLOGIE_POST.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                )}
-                <td className="px-1.5 py-1">
-                  <div className="flex min-w-[9.5rem] flex-wrap gap-1">
-                    {canaliPiano.map((c) => {
-                      const on = (r.canali ?? []).includes(c);
-                      return (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() =>
-                            set(r.id, {
-                              canali: on
-                                ? (r.canali ?? []).filter((x) => x !== c)
-                                : [...(r.canali ?? []), c],
-                            })
-                          }
-                          className={cn(
-                            "rounded-full border px-1 py-px text-[9px] font-medium",
-                            on
-                              ? "border-slate-900 bg-slate-900 text-white"
-                              : "border-slate-200 bg-white text-slate-500",
-                          )}
-                        >
-                          {c}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </td>
-                </>
+                ) : email || social ? null : (
+                <td className="px-1.5 py-1">{cellaCanali(r)}</td>
                 )}
                 <td className="px-1.5 py-1">
                   {cellaStato(r)}

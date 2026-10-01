@@ -67,6 +67,7 @@ import {
   type DatiCampagna,
 } from "@/lib/campagne";
 import type { RigaPreventivo } from "@/lib/preventivo-store";
+import { contenutoInChiaro } from "@/lib/piano-canali";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
 // "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
@@ -703,7 +704,7 @@ export const FONTI: FonteReport[] = [
           mese: p.mese,
           giorno: r.data ?? "",
           argomento: r.argomento ?? "",
-          contenuto: r.contenuto ?? "",
+          contenuto: contenutoInChiaro(r),
           anteprima: r.linkMedia ?? "",
           linkMedia: r.linkMedia ?? "",
           immagini: mediaDiRiga(r).length,

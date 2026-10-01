@@ -33,6 +33,7 @@ import {
   updateRigaPiano,
   type RigaPiano,
 } from "@/lib/piani-store";
+import { testiPerCanale } from "@/lib/piano-canali";
 
 /** Il nome della sezione dove finiscono i contenuti approvati. */
 export const SEZIONE_CONTENUTI = "Contenuti approvati dal cliente";
@@ -62,7 +63,13 @@ function testoDellaRiga(r: RigaPiano): string {
   ]
     .filter(Boolean)
     .join(" · ");
-  const contenuto = (r.contenuto ?? "").trim();
+  // con un testo per canale (01/10/2026) vale il primo scritto: i canali
+  // stanno già davanti, nei «pezzi»
+  const contenuto = (
+    testiPerCanale(r)?.find((t) => t.testo.trim())?.testo ??
+    r.contenuto ??
+    ""
+  ).trim();
   const corto =
     contenuto.length > 70 ? contenuto.slice(0, 67) + "…" : contenuto;
   return [pezzi, corto || "contenuto da definire"].filter(Boolean).join(" — ");

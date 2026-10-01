@@ -60,14 +60,15 @@ export function pianoCampagnaPubblicitaria(
   const s = p.servizioCodice ? getServizioByCodice(p.servizioCodice) : undefined;
   return s ? eCampagna(s) : /campagna\s+pubblicitaria/i.test(p.servizioNome ?? "");
 }
-export const CANALI = [
-  "Facebook",
-  "Instagram",
-  "LinkedIn",
-  "YouTube",
-  "TikTok",
-  "X",
-];
+// I CANALI e il testo per canale (01/10/2026) stanno in piano-canali.ts
+export {
+  CANALI,
+  CANALE_META,
+  testoDelCanale,
+  canaliInOrdine,
+  testiPerCanale,
+  contenutoInChiaro,
+} from "@/lib/piano-canali";
 
 // ── STATO DELLA SINGOLA RIGA ────────────────────────────────────────────
 // Sono gli stessi cinque della colonna STATO nell'Excel: è già il ciclo di

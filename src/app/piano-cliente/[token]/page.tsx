@@ -13,6 +13,8 @@ import { useParams } from "next/navigation";
 import { Send } from "lucide-react";
 import { pianoBlog } from "@/lib/piano-blog";
 import { ArticoloBlog } from "@/components/articolo-blog";
+import { ContenutoRiga } from "@/components/contenuto-riga";
+import { canaliInOrdine } from "@/lib/piano-canali";
 import {
   SEZIONI_CAMPAGNA_GOOGLE,
   elementiDi,
@@ -31,6 +33,8 @@ type RigaCliente = {
   dataFine?: string;
   argomento?: string;
   contenuto?: string;
+  /** un testo per canale (01/10/2026) */
+  varianti?: Record<string, string>;
   linkMedia?: string;
   nomeMedia?: string;
   /** tutto il materiale della riga (caroselli): un link per tavola */
@@ -435,10 +439,9 @@ export default function PaginaPianoCliente() {
                 <td className="break-words border border-slate-300 px-1.5 py-1 leading-snug">
                   {blog ? (
                     <ArticoloBlog contenuto={r.contenuto} />
-                  ) : social ? (
-                    <span className="whitespace-pre-line">{r.contenuto ?? "—"}</span>
                   ) : (
-                    (r.contenuto ?? "—")
+                    /* il testo unico, o un testo per canale (01/10/2026) */
+                    <ContenutoRiga riga={r} />
                   )}
                   {r.hashtag && (
                     <span className="mt-0.5 block text-[9px] text-blue-700">
@@ -482,7 +485,7 @@ export default function PaginaPianoCliente() {
                   </td>
                 ) : social ? (
                   <td className="border border-slate-300 px-1.5 py-1">
-                    {r.canali.join(", ") || "—"}
+                    {canaliInOrdine(r).join(", ") || "—"}
                   </td>
                 ) : (
                   <>
@@ -490,7 +493,7 @@ export default function PaginaPianoCliente() {
                       {r.tipologia ?? "—"}
                     </td>
                     <td className="border border-slate-300 px-1.5 py-1">
-                      {r.canali.join(", ") || "—"}
+                      {canaliInOrdine(r).join(", ") || "—"}
                     </td>
                   </>
                 )}
