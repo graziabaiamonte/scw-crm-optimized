@@ -1339,11 +1339,15 @@ function RigaStep({
 /** I canoni che NON hanno un piano da far approvare (01/10/2026, decisione
  *  dell'utente): il GOOGLE BUSINESS PROFILE usa i post già approvati dal
  *  cliente nel piano del mese, e il COMMUNITY MANAGER non ne ha bisogno —
- *  il giro si chiude spuntando gli step. */
+ *  il giro si chiude spuntando gli step. Lo stesso vale per la COMMUNITY
+ *  TELEGRAM (01/10/2026): a catalogo una delle due voci si chiama solo
+ *  «SWTELS1», per questo si guarda anche la descrizione. */
 function progettoSenzaPiano(l: Lavoro): boolean {
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
-  return /google\s+business\s+profile|community\s+manager/i.test(
-    s?.nome ?? l.titolo,
+  return (
+    /google\s+business\s+profile|community\s+manager|community\s+telegram/i.test(
+      s?.nome ?? l.titolo,
+    ) || /community\s+telegram/i.test(s?.descrizione ?? "")
   );
 }
 
