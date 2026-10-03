@@ -9,6 +9,7 @@
 // account esistono davvero.
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { DUE_PASSAGGI_ATTIVI, PAGINA_VERIFICA } from "@/lib/due-passaggi";
 
 // Le porte che restano aperte anche con gli accessi accesi.
 // (/registrati non esiste più: la registrazione dall'esterno è chiusa,
@@ -72,6 +73,34 @@ export async function proxy(request: NextRequest) {
     login.pathname = "/login";
     login.search = "";
     return NextResponse.redirect(login);
+  }
+
+  // IL SECONDO PASSAGGIO (03/10/2026): chi è entrato con la sola password
+  // (livello «aal1») vede solo la pagina del codice. Le funzioni del server
+  // rispondono 401 invece di rimandare a una pagina che non leggerebbero.
+  if (
+    DUE_PASSAGGI_ATTIVI &&
+    user &&
+    !aperta &&
+    !percorso.startsWith(PAGINA_VERIFICA)
+  ) {
+    const { data: livello } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (livello?.currentLevel !== "aal2") {
+      if (percorso.startsWith("/api/")) {
+        return NextResponse.json(
+          { ok: false, errore: "Manca la verifica in due passaggi." },
+          { status: 401 },
+        );
+      }
+      const verifica = request.nextUrl.clone();
+      verifica.pathname = PAGINA_VERIFICA;
+      verifica.search = "";
+      const via = NextResponse.redirect(verifica);
+      // i cookie della sessione appena rinnovata non vanno persi
+      risposta.cookies.getAll().forEach((c) => via.cookies.set(c));
+      return via;
+    }
   }
 
   // NB: niente redirect da /login o /registrati per chi risulta già dentro:

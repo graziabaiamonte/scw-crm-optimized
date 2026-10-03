@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { DUE_PASSAGGI_ATTIVI, PAGINA_VERIFICA } from "@/lib/due-passaggi";
 
 // I messaggi di Supabase arrivano in inglese: qui si traducono quelli veri.
 function traduci(messaggio: string): string {
@@ -42,7 +43,9 @@ export default function PaginaLogin() {
     }
     // il profilo (ruolo, stato) lo legge la home: se non sei ancora stato
     // approvato ti manda lei alla pagina di attesa
-    router.push("/");
+    // con la verifica in due passaggi accesa (03/10/2026) si passa prima
+    // dal codice dell'app
+    router.push(DUE_PASSAGGI_ATTIVI ? PAGINA_VERIFICA : "/");
     router.refresh();
   };
 

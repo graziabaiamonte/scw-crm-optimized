@@ -14,6 +14,7 @@ import {
   FolderOpen,
   FileSignature,
   KeyRound,
+  ShieldOff,
   Megaphone,
   Tags,
 } from "lucide-react";
@@ -1841,6 +1842,33 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
     }
   };
 
+  // AZZERA LA VERIFICA IN DUE PASSAGGI (03/10/2026)
+  const [azzera, setAzzera] = useState<
+    | { stato: "fermo" }
+    | { stato: "chiedi" }
+    | { stato: "attesa" }
+    | { stato: "ok" }
+    | { stato: "errore"; testo: string }
+  >({ stato: "fermo" });
+  const azzeraDuePassaggi = async () => {
+    setAzzera({ stato: "attesa" });
+    try {
+      const r = await fetch("/api/accessi/azzera-due-passaggi", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ utenteId: p.id }),
+      });
+      const d = await r.json();
+      if (d.ok) setAzzera({ stato: "ok" });
+      else setAzzera({ stato: "errore", testo: d.errore ?? "Non riuscito." });
+    } catch {
+      setAzzera({
+        stato: "errore",
+        testo: "Il server non risponde: riprova tra un attimo.",
+      });
+    }
+  };
+
   const salva = () => {
     // il gruppo: dentro quello scelto, fuori dagli altri principali —
     // ma SOLO se l'hai cambiato davvero (10/09/2026): chi sta in due
@@ -2056,6 +2084,57 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
               <p className="mb-1 text-xs font-medium text-red-700">
                 Scheda salvata, ma l&apos;accesso no: {accesso.testo}
               </p>
+            )}
+            {/* LA VERIFICA IN DUE PASSAGGI (03/10/2026): chi ha perso o
+                cambiato telefono, al prossimo accesso inquadra un QR nuovo.
+                Conferma in pagina: niente finestre del browser. */}
+            {p.email && (
+              <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px]">
+                {azzera.stato === "fermo" && (
+                  <button
+                    type="button"
+                    onClick={() => setAzzera({ stato: "chiedi" })}
+                    className="inline-flex items-center gap-1 font-medium text-slate-500 hover:text-red-600 hover:underline"
+                  >
+                    <ShieldOff className="h-3.5 w-3.5" /> Azzera la verifica in
+                    due passaggi
+                  </button>
+                )}
+                {azzera.stato === "chiedi" && (
+                  <>
+                    <span className="font-medium text-slate-700">
+                      Azzerare la verifica di {p.nome}? Al prossimo accesso
+                      dovrà inquadrare un QR nuovo.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={azzeraDuePassaggi}
+                      className="rounded-md bg-red-600 px-2 py-0.5 font-medium text-white hover:bg-red-700"
+                    >
+                      Sì, azzera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAzzera({ stato: "fermo" })}
+                      className="rounded-md px-2 py-0.5 font-medium text-slate-500 hover:bg-slate-100"
+                    >
+                      No
+                    </button>
+                  </>
+                )}
+                {azzera.stato === "attesa" && (
+                  <span className="text-slate-500">Sto azzerando…</span>
+                )}
+                {azzera.stato === "ok" && (
+                  <span className="font-medium text-emerald-700">
+                    Fatto: al prossimo accesso {p.nome} collegherà di nuovo
+                    l&apos;app.
+                  </span>
+                )}
+                {azzera.stato === "errore" && (
+                  <span className="font-medium text-red-700">{azzera.testo}</span>
+                )}
+              </div>
             )}
             <BarraSalva
               cambiato={cambiato}

@@ -13,6 +13,7 @@ import { useRole } from "@/components/role-context";
 import { setChiSei } from "@/lib/team-store";
 import { setProfiloVero } from "@/lib/accesso-store";
 import type { Capability, Role } from "@/lib/roles";
+import { DUE_PASSAGGI_ATTIVI, PAGINA_VERIFICA } from "@/lib/due-passaggi";
 
 type Profilo = {
   id: string;
@@ -41,6 +42,32 @@ export function AccessoVero() {
       if (!user) {
         setProfiloVero(null); // nessun login: si va come oggi
         return;
+      }
+
+      // IL SECONDO PASSAGGIO (03/10/2026): finché non c'è il codice
+      // dell'app, niente profilo e niente sincronizzazione — si va alla
+      // pagina della verifica (la porta del server fa lo stesso)
+      if (DUE_PASSAGGI_ATTIVI) {
+        const { data: livello } =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (!vivo) return;
+        if (livello?.currentLevel !== "aal2") {
+          // le pagine pubbliche restano leggibili anche a metà accesso
+          const libere = [
+            PAGINA_VERIFICA,
+            "/esci",
+            "/login",
+            "/in-attesa",
+            "/reimposta-password",
+            "/piano-cliente",
+            "/privacy",
+            "/termini",
+            "/informazioni",
+          ];
+          if (!libere.some((x) => window.location.pathname.startsWith(x)))
+            router.replace(PAGINA_VERIFICA);
+          return;
+        }
       }
 
       const { data, error } = await supabase.rpc("mio_profilo");
