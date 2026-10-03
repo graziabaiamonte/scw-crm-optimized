@@ -473,6 +473,8 @@ export function aggiornaStep(
     daId?: string;
     daNome?: string;
   } | null = null;
+  // il lavoro che con questa spunta si è appena chiuso (per i report)
+  let appenaChiuso: Lavoro | null = null;
   write(
     read().map((l) => {
       if (l.id !== lavoroId || !l.sezioni) return l;
@@ -501,9 +503,13 @@ export function aggiornaStep(
       next.completatoAt = finito
         ? (l.completatoAt ?? new Date().toISOString())
         : undefined;
+      if (finito && !l.completatoAt) appenaChiuso = next;
       return next;
     }),
   );
+  // I REPORT DEL MESE (03/10/2026): un lavoro una tantum appena chiuso
+  // mette il suo punto nella voce report di questo mese
+  if (appenaChiuso) segnaNelReport(appenaChiuso);
   // Fuori dal giro di scrittura: la riga del piano diventa "pubblicato"
   // quando lo step si spunta (e torna "programmato" se si toglie la spunta).
   if (rigaDaTimbrare) {
@@ -529,7 +535,8 @@ export function aggiornaStep(
     } else if (
       piano &&
       !rigaId.startsWith(`${STEP_FINE_CAMPAGNA}:`) &&
-      !rigaId.startsWith(`${STEP_PIANO_OK}:`)
+      !rigaId.startsWith(`${STEP_PIANO_OK}:`) &&
+      !rigaId.startsWith(PREFISSO_REPORT)
     )
       updateRigaPiano(piano.id, rigaId, timbro);
   }
@@ -738,6 +745,125 @@ export function addLavoro(l: NuovoLavoro): Lavoro {
   return item;
 }
 
+// ── I REPORT DEL MESE (03/10/2026, richiesta dell'utente) ──────────────
+// Per ogni preventivo accettato: una voce «Report mensile» per ogni mese
+// del contratto (se ci sono canoni), da fare ENTRO IL 5 DEL MESE DOPO coi
+// dati del mese. Dentro, un punto per ogni canone. I lavori UNA TANTUM
+// hanno il loro report una volta sola: quando l'operatore li chiude, il
+// punto si aggiunge alla voce report di quel mese (se non c'è, ne nasce
+// una apposta). I punti si riconoscono da `rigaPianoId` = «report-di:…»
+// (non è una riga di piano: aggiornaStep non la timbra).
+export const CODICE_REPORT = "REPORT";
+export const SEZIONE_REPORT = "Report del mese";
+export const PREFISSO_REPORT = "report-di:";
+export function eProgettoReport(l: Pick<Lavoro, "servizioCodice">): boolean {
+  return l.servizioCodice === CODICE_REPORT;
+}
+/** "2026-10" della data data, nell'ora di qui. */
+function meseDi(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+function aggiungiMesi(mese: string, n: number): string {
+  const [a, m] = mese.split("-").map(Number);
+  return meseDi(new Date(a, m - 1 + n, 1));
+}
+/** Entro il 5 del mese dopo, a fine giornata. */
+function scadenzaReport(mese: string): string {
+  const [a, m] = mese.split("-").map(Number);
+  return new Date(a, m, 5, 18, 0, 0).toISOString();
+}
+/** Compare nella sveglia l'ultimo giorno del mese che racconta. */
+function apreIlReport(mese: string): string {
+  const [a, m] = mese.split("-").map(Number);
+  return new Date(a, m, 0, 0, 0, 0).toISOString();
+}
+/** Chi lavora quel cliente: le persone e le figure dei suoi progetti. */
+function chiLavoraIl(lavori: Lavoro[]): {
+  ids: string[];
+  nomi: string[];
+  figure: Capability[];
+} {
+  const persone = new Map<string, string>();
+  const figure = new Set<Capability>();
+  for (const l of lavori) {
+    (l.assegnatiA ?? []).forEach((id, i) =>
+      persone.set(id, l.assegnatiNomi?.[i] ?? id),
+    );
+    (l.specializzazioni ?? []).forEach((f) => figure.add(f));
+  }
+  return { ids: [...persone.keys()], nomi: [...persone.values()], figure: [...figure] };
+}
+function baseReport(
+  cliente: string | undefined,
+  clienteId: string | undefined,
+  preventivoId: string | undefined,
+  mese: string,
+  chi: ReturnType<typeof chiLavoraIl>,
+): Omit<NuovoLavoro, "sezioni"> {
+  return {
+    titolo: "Report mensile",
+    cliente,
+    clienteId,
+    capability: "marketing",
+    assegnatiA: chi.ids.length ? chi.ids : undefined,
+    assegnatiNomi: chi.nomi.length ? chi.nomi : undefined,
+    specializzazioni: chi.figure.length ? chi.figure : undefined,
+    scadenza: scadenzaReport(mese),
+    stato: "da_fare",
+    preventivoId,
+    servizioCodice: CODICE_REPORT,
+    mese,
+  };
+}
+
+/**
+ * Un lavoro UNA TANTUM appena chiuso: il suo report entra nella voce report
+ * del mese di adesso (una volta sola). Se quel preventivo questo mese non
+ * ha una voce report, ne nasce una apposta.
+ */
+function segnaNelReport(l: Lavoro) {
+  if (!l.preventivoId || l.numeroGiro != null || eProgettoReport(l)) return;
+  const mese = meseDi(new Date());
+  const segno = `${PREFISSO_REPORT}${l.id}`;
+  const tutti = read();
+  if (
+    tutti.some((x) =>
+      (x.sezioni ?? []).some((s) => s.step.some((st) => st.rigaPianoId === segno)),
+    )
+  )
+    return;
+  const pezzo =
+    l.pezziTotali && l.pezziTotali > 1 ? ` (${l.numeroPezzo} di ${l.pezziTotali})` : "";
+  const punto: StepProgetto = {
+    id: crypto.randomUUID(),
+    testo: `Report ${l.titolo}${pezzo}`,
+    fatto: false,
+    rigaPianoId: segno,
+  };
+  const rep = tutti.find(
+    (x) => x.preventivoId === l.preventivoId && eProgettoReport(x) && x.mese === mese,
+  );
+  if (rep) {
+    const sezioni = (rep.sezioni ?? []).length
+      ? (rep.sezioni ?? []).map((s, i) =>
+          i === 0 ? { ...s, step: [...s.step, punto] } : s,
+        )
+      : [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: [punto] }];
+    // un punto nuovo riapre la voce, se era già stata chiusa
+    updateLavoro(rep.id, {
+      sezioni,
+      stato: "in_corso",
+      fatto: false,
+      completatoAt: undefined,
+    });
+    return;
+  }
+  addLavoro({
+    ...baseReport(l.cliente, l.clienteId, l.preventivoId, mese, chiLavoraIl([l])),
+    sezioni: [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: [punto] }],
+  });
+}
+
 // ── MOTORE preventivo→TASK ──────────────────────────────────────────────
 // Ogni riga (servizio venduto) diventa UNA TASK contenitore con budget ore
 // (formula, ritoccabile dall'Admin al passaggio) e scadenza concordata col
@@ -934,6 +1060,46 @@ export function generaTaskDaPreventivo(params: {
       }
     }
   });
+
+  // I REPORT DEL MESE (03/10/2026): se nel preventivo ci sono canoni, per
+  // ogni mese del contratto una voce «Report mensile» con un punto per
+  // canone, da fare entro il 5 del mese dopo. I lavori una tantum si
+  // aggiungono da soli quando vengono chiusi (vedi segnaNelReport).
+  const canoni = new Map<string, string>();
+  for (const riga of params.righe) {
+    const s = getServizioByCodice(riga.codice);
+    if (s && ricorrenteMensileDi(s) && !eCampagna(s) && !canoni.has(s.codice))
+      canoni.set(s.codice, s.nome);
+  }
+  if (canoni.size > 0) {
+    const mesi = Math.max(1, Math.round(params.durataMesi ?? 1));
+    const primo = meseDi(new Date());
+    const chi = chiLavoraIl(creati);
+    for (let g = 1; g <= mesi; g++) {
+      const mese = aggiungiMesi(primo, g - 1);
+      creati.push(
+        addLavoro({
+          ...baseReport(params.clienteNome, params.clienteId, params.preventivoId, mese, chi),
+          numeroGiro: g,
+          giriTotali: mesi,
+          // il primo si vede subito, gli altri l'ultimo giorno del loro mese
+          apreIl: g === 1 ? undefined : apreIlReport(mese),
+          sezioni: [
+            {
+              id: crypto.randomUUID(),
+              nome: SEZIONE_REPORT,
+              step: [...canoni].map(([codice, nome]) => ({
+                id: crypto.randomUUID(),
+                testo: `Report ${nome}`,
+                fatto: false,
+                rigaPianoId: `${PREFISSO_REPORT}canone:${codice}`,
+              })),
+            },
+          ],
+        }),
+      );
+    }
+  }
 
   // Una notifica sola per persona, non una per pezzo — e ora un progetto
   // può avere PIÙ assegnatari (una persona per figura richiesta).

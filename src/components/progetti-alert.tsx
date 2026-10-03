@@ -44,6 +44,7 @@ import {
   togliDalCalendario,
   decidiScadenza,
   stepDi,
+  eProgettoReport,
   avvioFatto,
   avvioDaChiedere,
   saltaAvvioAltriMesi,
@@ -1424,6 +1425,8 @@ function RigaStep({
 function progettoSenzaPiano(l: Lavoro): boolean {
   // la SEO base compresa nei siti a canone (03/10/2026): giri senza piano
   if (l.servizioCodice === CODICE_SEO_BASE) return true;
+  // e le voci dei report del mese (03/10/2026)
+  if (eProgettoReport(l)) return true;
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
   return (
     /google\s+business\s+profile|community\s+manager|community\s+telegram/i.test(
