@@ -201,7 +201,10 @@ function BloccoSezione({
         <ol className="mt-2 space-y-1">
           {sezione.step.map((t, i) => (
             <li
-              key={`${t}-${i}`}
+              // la chiave è la POSIZIONE, non il testo (03/10/2026): col
+              // testo nella chiave, a ogni lettera la riga si ricreava e la
+              // casella perdeva il cursore — si scriveva una lettera sola
+              key={i}
               className="flex items-center gap-2 rounded-md border border-slate-100 bg-slate-50/60 px-2 py-1.5"
             >
               <span className="w-5 shrink-0 text-center text-[11px] font-semibold text-slate-400">
