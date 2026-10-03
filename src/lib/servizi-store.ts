@@ -393,6 +393,16 @@ export function getServizioByCodice(codice: string): Servizio | undefined {
   return read().find((s) => s.codice === codice);
 }
 
+/** LA SEO BASE COMPRESA NEI SITI A CANONE (03/10/2026, richiesta
+ *  dell'utente): ogni sito venduto a canone mensile — categoria «Sito web
+ *  Canone» (Sito Vetrina, E-commerce, Landing Page) — comprende ogni mese
+ *  un giro di «Ottimizzazione SEO base». Il servizio SEO base sta a
+ *  catalogo ritirato (non si vende da solo) col suo codice; blocco 68. */
+export const CODICE_SEO_BASE = "SWSEOBASE";
+export function comprendeSeoBase(s: Pick<Servizio, "categoria">): boolean {
+  return (s.categoria ?? "").trim().toLowerCase() === "sito web canone";
+}
+
 
 function subscribe(l: () => void) {
   listeners.add(l);

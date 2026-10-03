@@ -35,7 +35,7 @@ import {
 } from "@/components/dati-campagna";
 import { eServizioBlog, usePiani, pianoOk } from "@/lib/piani-store";
 import { eStepPianoOk } from "@/lib/piano-campagna";
-import { getServizioByCodice } from "@/lib/servizi-store";
+import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
@@ -1422,6 +1422,8 @@ function RigaStep({
  *  TELEGRAM (01/10/2026): a catalogo una delle due voci si chiama solo
  *  «SWTELS1», per questo si guarda anche la descrizione. */
 function progettoSenzaPiano(l: Lavoro): boolean {
+  // la SEO base compresa nei siti a canone (03/10/2026): giri senza piano
+  if (l.servizioCodice === CODICE_SEO_BASE) return true;
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
   return (
     /google\s+business\s+profile|community\s+manager|community\s+telegram/i.test(

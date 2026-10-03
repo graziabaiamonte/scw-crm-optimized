@@ -15,6 +15,8 @@ import {
   sezioniDi,
   ricorrenteMensileDi,
   eCampagna,
+  CODICE_SEO_BASE,
+  comprendeSeoBase,
 } from "@/lib/servizi-store";
 import { areaDiServizio } from "@/lib/roles";
 import type { DatiCampagna } from "@/lib/campagne";
@@ -766,6 +768,27 @@ export function generaTaskDaPreventivo(params: {
 }): Lavoro[] {
   const referenti = params.team.filter((p) => p.ruolo === "responsabile");
   const creati: Lavoro[] = [];
+  // LA SEO BASE COMPRESA (03/10/2026): ogni sito a canone si porta dietro
+  // la sua «Ottimizzazione SEO base», un giro al mese per tutta la durata
+  // del contratto. È una riga in più solo qui, per generare i progetti:
+  // il preventivo e il suo PDF non cambiano.
+  const seoBase = getServizioByCodice(CODICE_SEO_BASE);
+  params = {
+    ...params,
+    righe: params.righe.flatMap((riga) => {
+      const s = getServizioByCodice(riga.codice);
+      return s && seoBase && comprendeSeoBase(s)
+        ? [
+            riga,
+            {
+              codice: CODICE_SEO_BASE,
+              nome: `${seoBase.nome} — ${riga.nome}`,
+              quantita: riga.quantita,
+            },
+          ]
+        : [riga];
+    }),
+  };
   // LO STESSO SERVIZIO SU PIÙ RIGHE (10/09/2026): i pezzi si numerano di
   // seguito attraverso tutte le righe con quel codice (riga A da 2 → pezzi
   // 1 e 2, riga B da 1 → pezzo 3, «di 3»), perché il giro mensile di un
