@@ -18,6 +18,7 @@ import {
 } from "@/lib/team-store";
 import { verificaStorage, onStorageBloccato } from "@/lib/storage-sicuro";
 import { useProfiloVero } from "@/lib/accesso-store";
+import { PulsanteEsci } from "@/components/pulsante-esci";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
 import {
   useGruppi,
@@ -489,18 +490,8 @@ function RoleSwitcher({
             </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            const { createClient } = await import("@/lib/supabase/client");
-            await createClient().auth.signOut();
-            setChiSei(null);
-            window.location.href = "/login";
-          }}
-          className="w-full rounded-lg border border-white/40 px-2 py-1.5 text-[11px] font-medium text-white hover:bg-white/10"
-        >
-          Esci
-        </button>
+        {/* USCITA SICURA (03/10/2026): salva tutto e svuota il browser */}
+        <PulsanteEsci />
       </div>
     );
 

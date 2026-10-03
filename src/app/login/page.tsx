@@ -2,11 +2,12 @@
 
 // LOGIN — l'ingresso vero del CRM (Supabase Auth).
 // Fuori dalla cornice dell'app: niente menù, solo la porta.
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { LogIn } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { DUE_PASSAGGI_ATTIVI, PAGINA_VERIFICA } from "@/lib/due-passaggi";
+import { segnaAttivita } from "@/lib/attivita";
 
 // I messaggi di Supabase arrivano in inglese: qui si traducono quelli veri.
 function traduci(messaggio: string): string {
@@ -26,6 +27,12 @@ export default function PaginaLogin() {
   const [password, setPassword] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
+  // usciti da soli dopo 4 ore senza usare il CRM (03/10/2026): si dice
+  const perInattivita = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("uscita") === "inattivita",
+    () => false,
+  );
 
   const entra = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +50,9 @@ export default function PaginaLogin() {
     }
     // il profilo (ruolo, stato) lo legge la home: se non sei ancora stato
     // approvato ti manda lei alla pagina di attesa
+    // si riparte da adesso: l'uscita per inattività non deve leggere
+    // l'ultima attività di una sessione vecchia (03/10/2026)
+    segnaAttivita();
     // con la verifica in due passaggi accesa (03/10/2026) si passa prima
     // dal codice dell'app
     router.push(DUE_PASSAGGI_ATTIVI ? PAGINA_VERIFICA : "/");
@@ -93,6 +103,12 @@ export default function PaginaLogin() {
           />
         </label>
 
+        {perInattivita && !errore && (
+          <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Sei uscito da solo dopo 4 ore senza usare il CRM. Il tuo lavoro è
+            salvato: rientra quando vuoi.
+          </p>
+        )}
         {errore && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             {errore}

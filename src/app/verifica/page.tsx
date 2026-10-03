@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { NOME_NELL_APP } from "@/lib/due-passaggi";
+import { segnaAttivita } from "@/lib/attivita";
 
 type Fase =
   | { tipo: "carico" }
@@ -105,6 +106,7 @@ export default function PaginaVerifica() {
       return;
     }
     // ora la sessione è «a due passaggi»: si entra nel CRM
+    segnaAttivita();
     router.replace("/");
     router.refresh();
   };

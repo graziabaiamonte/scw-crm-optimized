@@ -1458,8 +1458,47 @@ let timerRitenta: ReturnType<typeof setTimeout> | null = null;
 let attesaRitenta = 15_000; // 15s, poi 30, 60… fino a 5 minuti
 const ATTESA_MASSIMA = 300_000;
 
+// ── L'USCITA SICURA (03/10/2026, punto S7 del piano di sicurezza) ───────
+// Prima di «Esci» tutto deve essere arrivato al database, poi la copia nel
+// browser si svuota. Per saperlo servono le spinte ancora in volo e un
+// modo per fermare tutto: dopo lo svuotamento niente deve ripartire.
+const inVolo = new Set<Promise<void>>();
+let fermata = false;
+
+/**
+ * Spinge ADESSO tutte le tabelle e aspetta che abbiano finito. `ok` = tutto
+ * è sul database (nessuna tabella in errore). Se la sincronizzazione non è
+ * mai partita non si può garantire niente: `ok` è falso e `spenta` vero
+ * (chi esce non svuota la copia, così non si perde nulla).
+ */
+export async function spingiTuttoOra(): Promise<{
+  ok: boolean;
+  inErrore: number;
+  spenta?: boolean;
+}> {
+  if (!accesa) return { ok: false, inErrore: 0, spenta: true };
+  await Promise.allSettled([...inVolo]);
+  for (const t of TABELLE) {
+    try {
+      await spingi(t, leggiElenco(t));
+    } catch {
+      inErrore.add(t.chiave);
+    }
+  }
+  return { ok: inErrore.size === 0, inErrore: inErrore.size };
+}
+
+/** Ferma tutto: niente più spinte, tentativi, ricariche o ricevute. */
+export function fermaSincronizzazione() {
+  fermata = true;
+  if (timerRitenta) clearTimeout(timerRitenta);
+  timerRitenta = null;
+  if (timerConferme) clearTimeout(timerConferme);
+  timerConferme = null;
+}
+
 function programmaRitenta() {
-  if (timerRitenta || inErrore.size === 0) return;
+  if (fermata || timerRitenta || inErrore.size === 0) return;
   timerRitenta = setTimeout(async () => {
     timerRitenta = null;
     const chiavi = [...inErrore];
@@ -1657,7 +1696,7 @@ let timerConferme: ReturnType<typeof setTimeout> | null = null;
  * e si rispingono — mai il contrario.
  */
 function salvaConferme() {
-  if (timerConferme) return;
+  if (fermata || timerConferme) return;
   timerConferme = setTimeout(() => {
     timerConferme = null;
     const out: Record<string, Record<string, string>> = {};
@@ -2454,7 +2493,12 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     const t = TABELLE.find((x) => x.chiave === chiave);
     // si spinge quello che è stato appena salvato, non quello che c'è nel
     // browser: se la memoria è piena i due non coincidono
-    if (t) void spingi(t, leggiElenco(t, valore));
+    if (!t || fermata) return;
+    // la spinta si ricorda finché è in volo: l'uscita sicura la aspetta
+    const p: Promise<void> = spingi(t, leggiElenco(t, valore))
+      .catch(() => undefined)
+      .finally(() => inVolo.delete(p));
+    inVolo.add(p);
   });
 
   // ── AGGIORNAMENTO LIVE ──────────────────────────────────────────────
@@ -2474,6 +2518,8 @@ export async function avviaSincronizzazione(): Promise<boolean> {
       "postgres_changes",
       { event: "*", schema: "public", table: nome },
       () => {
+        // in uscita non si ricarica più niente
+        if (fermata) return;
         // entro pochi secondi da una nostra spinta è quasi certamente
         // l'eco che rimbalza: si ignora
         if (Date.now() - ultimaSpintaAt < 8000) return;
@@ -2491,7 +2537,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
 
   // tornando sulla scheda con novità in sospeso, si ricarica da soli
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && stato.novita) {
+    if (!fermata && document.visibilityState === "visible" && stato.novita) {
       window.location.reload();
     }
   });
