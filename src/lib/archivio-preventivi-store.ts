@@ -7,6 +7,7 @@ import { firma, chiSeiAdesso, elencoTeam } from "@/lib/team-store";
 import {
   generaTaskDaPreventivo,
   esistonoProgettiDiPreventivo,
+  allineaDurata,
   rimuoviProgettiDiPreventivo,
 } from "@/lib/lavori-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -260,7 +261,11 @@ export function cambiaStatoPreventivo(
   }
 
   if (stato !== "accettato") return 0;
-  if (esistonoProgettiDiPreventivo(id)) return 0;
+  // già accettato prima: si creano solo le voci aggiunte dopo (05/10/2026)
+  if (esistonoProgettiDiPreventivo(id)) {
+    const e = completaProgettiDiPreventivo(id);
+    return e.ostacolo ? -1 : e.nati + e.aggiunti;
+  }
 
   // Il lead diventa cliente e la trattativa risulta vinta.
   if (p.contattoId) {
@@ -278,8 +283,47 @@ export function cambiaStatoPreventivo(
       });
   }
 
+  return generaPerPreventivo(p, false);
+}
+
+/**
+ * LE VOCI AGGIUNTE A UN PREVENTIVO GIÀ ACCETTATO (05/10/2026, richiesta
+ * dell'utente). Ci si accorge di aver dimenticato una voce, la si aggiunge
+ * e si salva: nascono SOLO i progetti delle voci che non ne hanno ancora
+ * uno, coi loro giri e step, e vanno nella sveglia. Quelli già nati non si
+ * toccano — niente rifatto, cancellato o spostato. Una voce TOLTA dal
+ * preventivo non cancella il suo progetto: quello si toglie a mano.
+ * Allinea anche i giri alla DURATA del contratto, se è cambiata (vedi
+ * allineaDurata: si aggiungono i mesi che mancano, si tolgono solo quelli
+ * intatti oltre la nuova fine).
+ */
+export type EsitoCompleta = {
+  /** progetti nati per voci nuove */
+  nati: number;
+  /** giri aggiunti / tolti / tenuti per il cambio di durata */
+  aggiunti: number;
+  tolti: number;
+  tenuti: number;
+  /** il motivo per cui non si è fatto niente (manca qualcosa) */
+  ostacolo?: string;
+};
+export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
+  const vuoto = { nati: 0, aggiunti: 0, tolti: 0, tenuti: 0 };
+  const p = read().find((x) => x.id === id);
+  if (!p || statoPreventivo(p) !== "accettato") return vuoto;
+  const ostacolo = ostacoloAdAccettare(p);
+  if (ostacolo) return { ...vuoto, ostacolo };
+  const nati = generaPerPreventivo(p, true);
+  const durata = p.durataMesi
+    ? allineaDurata(p.id, p.durataMesi)
+    : { aggiunti: 0, tolti: 0, tenuti: 0 };
+  return { nati, ...durata };
+}
+
+function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): number {
   const chi = chiSeiAdesso();
   const creati = generaTaskDaPreventivo({
+    soloMancanti,
     preventivoId: p.id,
     clienteNome: p.cliente,
     clienteId: p.contattoId,

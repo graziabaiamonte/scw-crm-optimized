@@ -22,7 +22,11 @@ import { areaDiServizio } from "@/lib/roles";
 import type { DatiCampagna } from "@/lib/campagne";
 // per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
 // (senso unico: piani-store non importa questo file, nessun giro)
-import { pianoDiLavoro, updateRigaPiano } from "@/lib/piani-store";
+import {
+  pianoDiLavoro,
+  updateRigaPiano,
+  rimuoviPianiDeiProgetti,
+} from "@/lib/piani-store";
 import {
   STEP_FINE_CAMPAGNA,
   STEP_MESSA_ONLINE,
@@ -891,9 +895,25 @@ export function generaTaskDaPreventivo(params: {
   membriDelGruppo?: (gruppoId: string) => string[];
   creatoDaId?: string;
   creatoDaNome?: string;
+  /**
+   * LE VOCI AGGIUNTE DOPO L'ACCETTAZIONE (05/10/2026, richiesta utente):
+   * il preventivo era già accettato e i suoi progetti esistono; si creano
+   * SOLO i pezzi che non hanno ancora nessun progetto. Quelli che esistono
+   * non si toccano (niente giri aggiunti, niente cancellato o rifatto).
+   */
+  soloMancanti?: boolean;
 }): Lavoro[] {
   const referenti = params.team.filter((p) => p.ruolo === "responsabile");
   const creati: Lavoro[] = [];
+  // i pezzi che hanno già un progetto (qualunque giro): codice → numeri
+  const giaNati = new Map<string, Set<number>>();
+  if (params.soloMancanti)
+    for (const l of read())
+      if (l.preventivoId === params.preventivoId && l.servizioCodice)
+        giaNati.set(
+          l.servizioCodice,
+          (giaNati.get(l.servizioCodice) ?? new Set()).add(l.numeroPezzo ?? 1),
+        );
   // LA SEO BASE COMPRESA (03/10/2026): ogni sito a canone si porta dietro
   // la sua «Ottimizzazione SEO base», un giro al mese per tutta la durata
   // del contratto. È una riga in più solo qui, per generare i progetti:
@@ -1016,6 +1036,8 @@ export function generaTaskDaPreventivo(params: {
     numeratiPerCodice.set(riga.codice, primoPezzo + pezzi);
     const pezziTotali = pezziPerCodice.get(riga.codice) ?? pezzi;
     for (let n = primoPezzo + 1; n <= primoPezzo + pezzi; n++) {
+      // voce già nata (preventivo riaperto e risalvato): non si rifà
+      if (giaNati.get(riga.codice)?.has(n)) continue;
       for (let g = 1; g <= mesi; g++) {
         const sezioniGiro = sezioniServizio();
         const item = addLavoro({
@@ -1071,7 +1093,36 @@ export function generaTaskDaPreventivo(params: {
     if (s && ricorrenteMensileDi(s) && !eCampagna(s) && !canoni.has(s.codice))
       canoni.set(s.codice, s.nome);
   }
-  if (canoni.size > 0) {
+  // Preventivo già con le sue voci report: i canoni aggiunti dopo entrano
+  // come punto nelle voci report ANCORA DA FARE, da questo mese in poi —
+  // quelle passate o già chiuse non si toccano.
+  const reportEsistenti = params.soloMancanti
+    ? read().filter(
+        (l) => l.preventivoId === params.preventivoId && eProgettoReport(l),
+      )
+    : [];
+  if (canoni.size > 0 && reportEsistenti.length > 0) {
+    const adesso = meseDi(new Date());
+    for (const rep of reportEsistenti) {
+      if (rep.stato === "completato" || (rep.mese ?? "") < adesso) continue;
+      const ci = new Set(stepDi(rep).map((s) => s.rigaPianoId));
+      const nuovi = [...canoni]
+        .filter(([codice]) => !ci.has(`${PREFISSO_REPORT}canone:${codice}`))
+        .map(([codice, nome]) => ({
+          id: crypto.randomUUID(),
+          testo: `Report ${nome}`,
+          fatto: false,
+          rigaPianoId: `${PREFISSO_REPORT}canone:${codice}`,
+        }));
+      if (nuovi.length === 0) continue;
+      const sezioni = (rep.sezioni ?? []).length
+        ? (rep.sezioni ?? []).map((s, i) =>
+            i === 0 ? { ...s, step: [...s.step, ...nuovi] } : s,
+          )
+        : [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: nuovi }];
+      updateLavoro(rep.id, { sezioni });
+    }
+  } else if (canoni.size > 0) {
     const mesi = Math.max(1, Math.round(params.durataMesi ?? 1));
     const primo = meseDi(new Date());
     const chi = chiLavoraIl(creati);
@@ -1294,6 +1345,169 @@ export function esistonoProgettiDiPreventivo(preventivoId: string): boolean {
  * fasce orarie), quindi cadono con lui. Torna gli id dei progetti tolti,
  * così chi chiama può far cadere anche i piani mensili dei loro giri.
  */
+/**
+ * LA DURATA DEL CONTRATTO CAMBIATA DOPO L'ACCETTAZIONE (05/10/2026,
+ * richiesta dell'utente): «se da 8 metto 5 oppure 12 deve aggiornarsi il
+ * tutto, senza cancellare quelli già fatti».
+ *  - più mesi: ogni canone (e la serie dei report) riceve i giri che
+ *    mancano, coi suoi step nuovi;
+ *  - meno mesi: i giri in più si tolgono SOLO se sono intatti (nessuno step
+ *    spuntato, nessuna data o tempo, nessun piano con contenuti). Uno
+ *    lavorato anche solo in parte RESTA, e si conta fra i «tenuti»;
+ *  - il contatore «di N» si aggiorna su tutti i giri della serie.
+ * I progetti nati come lavoro unico (senza numero di giro) non si toccano.
+ */
+export function allineaDurata(
+  preventivoId: string,
+  mesi: number,
+): { aggiunti: number; tolti: number; tenuti: number } {
+  const esito = { aggiunti: 0, tolti: 0, tenuti: 0 };
+  mesi = Math.max(1, Math.round(mesi));
+  const giri = read().filter(
+    (l) => l.preventivoId === preventivoId && l.numeroGiro != null,
+  );
+  const serie = new Map<string, Lavoro[]>();
+  for (const l of giri) {
+    const k = `${l.servizioCodice}|${l.numeroPezzo ?? 1}`;
+    serie.set(k, [...(serie.get(k) ?? []), l]);
+  }
+  const intatto = (l: Lavoro) => {
+    if (l.stato === "completato" || l.fatto) return false;
+    const passi = stepDi(l);
+    if (
+      passi.some(
+        (s) => s.fatto || s.quando || (s.minuti ?? 0) > 0 || s.duplicatoDa,
+      )
+    )
+      return false;
+    const piano = pianoDiLavoro(l.id);
+    return !piano || piano.righe.length === 0;
+  };
+  const daTogliere: string[] = [];
+  const nuovi: Lavoro[] = [];
+  const contatori = new Map<string, number>();
+
+  for (const elenco of serie.values()) {
+    elenco.sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+    const ultimo = elenco[elenco.length - 1].numeroGiro ?? elenco.length;
+    const primo = elenco[0];
+    const report = eProgettoReport(primo);
+    // ── meno mesi: via solo gli intatti oltre la nuova fine ──
+    let tenutoFinoA = mesi;
+    for (const l of elenco) {
+      if ((l.numeroGiro ?? 0) <= mesi) continue;
+      if (intatto(l)) {
+        daTogliere.push(l.id);
+        esito.tolti += 1;
+      } else {
+        esito.tenuti += 1;
+        tenutoFinoA = Math.max(tenutoFinoA, l.numeroGiro ?? 0);
+      }
+    }
+    // ── più mesi: OGNI giro che manca fino alla nuova fine (anche in mezzo:
+    // accorciando si può essere tenuto l'8 e tolti il 6 e il 7), copiato
+    // dal primo della serie ──
+    const presenti = new Set(elenco.map((l) => l.numeroGiro));
+    for (let g = 1; g <= Math.max(mesi, ultimo); g++) {
+      if (presenti.has(g) || g > mesi) continue;
+      const servizio = primo.servizioCodice
+        ? getServizioByCodice(primo.servizioCodice)
+        : undefined;
+      let sezioni: SezioneProgetto[];
+      if (report) {
+        // i report ripartono dai punti dei CANONI (gli una tantum no)
+        const punti = stepDi(primo).filter((s) =>
+          s.rigaPianoId?.startsWith(`${PREFISSO_REPORT}canone:`),
+        );
+        sezioni = [
+          {
+            id: crypto.randomUUID(),
+            nome: SEZIONE_REPORT,
+            step: punti.map((s) => ({
+              id: crypto.randomUUID(),
+              testo: s.testo,
+              fatto: false,
+              rigaPianoId: s.rigaPianoId,
+            })),
+          },
+        ];
+      } else if (servizio) {
+        sezioni = sezioniDi(servizio).map((sez) => ({
+          id: crypto.randomUUID(),
+          nome: sez.nome,
+          bloccante: sez.bloccante,
+          step: sez.step.map((t) => ({
+            id: crypto.randomUUID(),
+            testo: t,
+            fatto: false,
+          })),
+        }));
+      } else {
+        // servizio sparito dal catalogo: la stessa struttura del primo giro
+        sezioni = (primo.sezioni ?? []).map((sez) => ({
+          id: crypto.randomUUID(),
+          nome: sez.nome,
+          bloccante: sez.bloccante,
+          step: sez.step.map((s) => ({
+            id: crypto.randomUUID(),
+            testo: s.testo,
+            fatto: false,
+          })),
+        }));
+      }
+      const mese = report && primo.mese ? aggiungiMesi(primo.mese, g - 1) : undefined;
+      nuovi.push({
+        id: crypto.randomUUID(),
+        titolo: primo.titolo,
+        cliente: primo.cliente,
+        clienteId: primo.clienteId,
+        capability: primo.capability,
+        assegnatiA: primo.assegnatiA,
+        assegnatiNomi: primo.assegnatiNomi,
+        stato: "da_fare",
+        gruppoId: primo.gruppoId,
+        gruppoNome: primo.gruppoNome,
+        specializzazioni: primo.specializzazioni,
+        preventivoId,
+        servizioCodice: primo.servizioCodice,
+        quantita: primo.quantita,
+        numeroPezzo: primo.numeroPezzo,
+        pezziTotali: primo.pezziTotali,
+        oreBudget: primo.oreBudget,
+        numeroGiro: g,
+        mese,
+        scadenza: mese ? scadenzaReport(mese) : undefined,
+        apreIl: mese ? apreIlReport(mese) : undefined,
+        sezioni,
+        fatto: false,
+        createdAt: new Date().toISOString(),
+      });
+      esito.aggiunti += 1;
+    }
+    contatori.set(
+      `${primo.servizioCodice}|${primo.numeroPezzo ?? 1}`,
+      Math.max(mesi, tenutoFinoA),
+    );
+  }
+
+  if (esito.aggiunti === 0 && esito.tolti === 0 &&
+      giri.every((l) => l.giriTotali === contatori.get(`${l.servizioCodice}|${l.numeroPezzo ?? 1}`)))
+    return esito;
+  const via = new Set(daTogliere);
+  write(
+    [...nuovi, ...read()]
+      .filter((l) => !via.has(l.id))
+      .map((l) => {
+        if (l.preventivoId !== preventivoId || l.numeroGiro == null) return l;
+        const n = contatori.get(`${l.servizioCodice}|${l.numeroPezzo ?? 1}`);
+        return n && l.giriTotali !== n ? { ...l, giriTotali: n } : l;
+      }),
+  );
+  // i piani dei giri tolti: erano vuoti (altrimenti il giro restava)
+  if (daTogliere.length) rimuoviPianiDeiProgetti(daTogliere);
+  return esito;
+}
+
 export function rimuoviProgettiDiPreventivo(preventivoId: string): string[] {
   const suoi = read().filter((l) => l.preventivoId === preventivoId);
   if (suoi.length > 0)

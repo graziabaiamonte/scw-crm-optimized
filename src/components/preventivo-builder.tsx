@@ -67,6 +67,7 @@ import {
   useArchivioPreventivi,
   cambiaStatoPreventivo,
   ostacoloAdAccettare,
+  completaProgettiDiPreventivo,
   statoPreventivo,
   STATI_PREVENTIVO,
   STATO_PREV_LABELS,
@@ -163,6 +164,9 @@ export function PreventivoBuilder() {
   const chiSei = useChiSei();
   const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
   const [salvato, setSalvato] = useState(false);
+  // le voci aggiunte a un preventivo GIÀ ACCETTATO (05/10/2026): quante
+  // sono andate nella sveglia, oppure perché no
+  const [esitoVoci, setEsitoVoci] = useState("");
   // Il cliente è obbligatorio e va preso dall'anagrafica: se manca, invece di
   // non fare nulla il preventivo lo dice.
   const [errCliente, setErrCliente] = useState("");
@@ -373,8 +377,27 @@ export function PreventivoBuilder() {
   const salva = () => {
     if (clienteMancante()) return;
     let id = prev.idArchivio;
+    setEsitoVoci("");
     if (id) {
       updateInviato(id, daArchiviare());
+      // GIÀ ACCETTATO: le voci nuove diventano subito progetti nella
+      // sveglia; quelle che avevano già il loro progetto non si toccano
+      if (inArchivio && statoPreventivo(inArchivio) === "accettato") {
+        const e = completaProgettiDiPreventivo(id);
+        const pezzi = [
+          e.nati > 0 ? `${e.nati} ${e.nati === 1 ? "progetto nuovo" : "progetti nuovi"}` : "",
+          e.aggiunti > 0 ? `${e.aggiunti} ${e.aggiunti === 1 ? "mese aggiunto" : "mesi aggiunti"}` : "",
+          e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "mese tolto" : "mesi tolti"} (non ancora lavorati)` : "",
+          e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "mese tenuto perché già lavorato" : "mesi tenuti perché già lavorati"}` : "",
+        ].filter(Boolean);
+        setEsitoVoci(
+          e.ostacolo
+            ? `Salvato, ma le voci nuove non sono andate nella sveglia. ${e.ostacolo}`
+            : pezzi.length
+              ? `Salvato. Sveglia aggiornata: ${pezzi.join(" · ")}.`
+              : "",
+        );
+      }
     } else {
       // primo salvataggio: nasce "Da finire" (lo stato si cambia in elenco).
       // Nessuna destinazione: non è ancora stato mandato a nessuno.
@@ -853,9 +876,19 @@ export function PreventivoBuilder() {
               <Check className="h-4 w-4" />
               {prev.idArchivio ? "Salva modifiche" : "Salva preventivo"}
             </button>
-            {salvato && (
+            {salvato && !esitoVoci && (
               <span className="self-center text-xs font-medium text-emerald-700">
                 Salvato.
+              </span>
+            )}
+            {esitoVoci && (
+              <span
+                className={cn(
+                  "self-center text-xs font-medium",
+                  esitoVoci.includes("non sono andate") ? "text-red-700" : "text-emerald-700",
+                )}
+              >
+                {esitoVoci}
               </span>
             )}
             {/* COME IMPAGINARE IL DOCUMENTO (21/09/2026, richiesta
