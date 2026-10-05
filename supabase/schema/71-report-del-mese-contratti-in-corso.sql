@@ -14,6 +14,12 @@
 -- Gli id si calcolano da preventivo e mese: rilanciarlo non crea doppioni.
 -- Scritto senza $$ e senza ; dentro i testi.
 
+-- 0. il servizio «Report mensile» (05/10/2026): ogni progetto deve puntare a
+-- un servizio del catalogo, quindi le voci report hanno il loro. RITIRATO
+-- (non si vende), prezzo 0, NON ricorrente: i giri li decide il contratto
+-- del preventivo, e così non conta come canone a se stesso.
+insert into public.servizi (id, codice, nome, categoria, ricorrenza, descrizione, prezzo_netto, custom, ricorrente_mensile, sotto_task, checklist_avvio, checklist_chiusura, campagna, ritirato, ritirato_il) values ('REPORT', 'REPORT', 'Report mensile', 'MARKETING', 'mensile', 'Report del mese al cliente: i dati del mese di tutti i servizi e lavori del preventivo, entro il 5 del mese dopo. Nasce da solo per ogni contratto.', 0, false, false, '{}', '{}', '{}', false, true, now()) on conflict (id) do nothing;
+
 -- 1. le voci mensili
 insert into public.progetti (id, titolo, azienda_id, cliente_nome, capability, stato, specializzazioni, preventivo_id, servizio_codice, mese, numero_giro, giri_totali, scadenza, apre_il, fatto, creato_da_nome, creato_at, aggiornato_at, assegnati_a, assegnati_nomi)
 select md5(c.preventivo_id || ':report:' || to_char(m.m, 'YYYY-MM'))::uuid::text,
