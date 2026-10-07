@@ -386,6 +386,7 @@ export function PreventivoBuilder() {
         const e = completaProgettiDiPreventivo(id);
         const pezzi = [
           e.nati > 0 ? `${e.nati} ${e.nati === 1 ? "progetto nuovo" : "progetti nuovi"}` : "",
+          (e.rinominati ?? 0) > 0 ? `${e.rinominati} ${e.rinominati === 1 ? "progetto rinominato" : "progetti rinominati"}` : "",
           e.aggiunti > 0 ? `${e.aggiunti} ${e.aggiunti === 1 ? "mese aggiunto" : "mesi aggiunti"}` : "",
           e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "progetto tolto" : "progetti tolti"} (nessuno li aveva toccati)` : "",
           e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "progetto tenuto perché già lavorato" : "progetti tenuti perché già lavorati"}` : "",

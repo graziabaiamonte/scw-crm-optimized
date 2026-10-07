@@ -27,6 +27,7 @@ import {
   updateRigaPiano,
   rimuoviPianiDeiProgetti,
   rinominaClienteNeiPiani,
+  rinominaServizioNelPiano,
 } from "@/lib/piani-store";
 import {
   STEP_FINE_CAMPAGNA,
@@ -1421,6 +1422,54 @@ export function togliVociTolte(
   if (toccati) write(nuovi);
   if (via.size) rimuoviPianiDeiProgetti([...via]);
   return esito;
+}
+
+/**
+ * LA VOCE RINOMINATA (07/10/2026, richiesta dell'utente dopo il caso
+ * Bluesynt): risalvando un preventivo accettato, ogni progetto prende il
+ * nome della SUA voce (e il conto «di N» dei pezzi), come succede col nome
+ * dell'azienda. Si abbinano per codice e numero del pezzo, nello stesso
+ * ordine in cui erano nati. Cambia SOLO il nome: step, date, tempi, stati
+ * restano. I piani prendono il nome nuovo solo se resta lo stesso TIPO di
+ * piano (un nome decide se è social, blog, email, campagna Google…).
+ * Torna quanti progetti hanno cambiato nome.
+ */
+export function allineaTitoli(
+  preventivoId: string,
+  righe: { codice: string; nome: string; quantita: number }[],
+): number {
+  // codice → per ogni pezzo il nome della sua voce, e quanti pezzi in tutto
+  const nomi = new Map<string, string[]>();
+  const seoBase = getServizioByCodice(CODICE_SEO_BASE);
+  const aggiungi = (codice: string, nome: string, pezzi: number) => {
+    const elenco = nomi.get(codice) ?? [];
+    for (let i = 0; i < pezzi; i++) elenco.push(nome);
+    nomi.set(codice, elenco);
+  };
+  for (const r of righe) {
+    const pezzi = Math.max(1, Math.round(r.quantita || 1));
+    aggiungi(r.codice, r.nome, pezzi);
+    const s = getServizioByCodice(r.codice);
+    if (s && seoBase && comprendeSeoBase(s))
+      aggiungi(CODICE_SEO_BASE, `${seoBase.nome} — ${r.nome}`, pezzi);
+  }
+  let cambiati = 0;
+  const rinominati: { id: string; nome: string }[] = [];
+  const tutti = read();
+  const nuovi = tutti.map((l) => {
+    if (l.preventivoId !== preventivoId || !l.servizioCodice || eProgettoReport(l)) return l;
+    const elenco = nomi.get(l.servizioCodice);
+    const nome = elenco?.[(l.numeroPezzo ?? 1) - 1]?.trim();
+    if (!elenco || !nome) return l; // voce tolta: il nome resta
+    const pezzi = elenco.length;
+    if (l.titolo === nome && (l.pezziTotali ?? 1) === pezzi && (l.quantita ?? pezzi) === pezzi) return l;
+    cambiati += 1;
+    if (l.titolo !== nome) rinominati.push({ id: l.id, nome });
+    return { ...l, titolo: nome, pezziTotali: pezzi, quantita: pezzi };
+  });
+  if (cambiati) write(nuovi);
+  for (const r of rinominati) rinominaServizioNelPiano(r.id, r.nome);
+  return cambiati;
 }
 
 /**

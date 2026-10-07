@@ -21,8 +21,11 @@ import { getServizioByCodice, eCampagna } from "@/lib/servizi-store";
 import {
   SEZIONI_CAMPAGNA_GOOGLE,
   pianoEmail,
+  pianoCampagnaGoogle,
+  pianoCampagnaSocial,
   type ImpostazioniCampagna,
 } from "@/lib/piano-campagna";
+import { pianoBlog as pianoDelBlog } from "@/lib/piano-blog";
 
 // ── LE TENDINE, prese dal file dell'utente ──────────────────────────────
 // Sono elenchi di partenza. Gli ARGOMENTI dal 29/09/2026 si governano da
@@ -311,6 +314,24 @@ export function rinominaClienteNeiPiani(lavoroIds: string[], nome: string) {
       suoi.has(p.lavoroId) && p.clienteNome !== nome ? { ...p, clienteNome: nome } : p,
     ),
   );
+}
+
+/** Il tipo di piano che un nome di servizio decide (social, blog, email,
+ *  campagna Google, campagna Meta/LinkedIn). */
+function tipoDiPiano(nome: string): string {
+  const p = { servizioNome: nome };
+  return [pianoDelBlog(p), pianoEmail(p), pianoCampagnaGoogle(p), pianoCampagnaSocial(p)].join("|");
+}
+
+/** LA VOCE RINOMINATA (07/10/2026): il piano del progetto prende il nome
+ *  nuovo, ma SOLO se il tipo di piano resta lo stesso — cambiare tipo
+ *  rimescolerebbe colonne e sezioni di un piano magari già scritto. */
+export function rinominaServizioNelPiano(lavoroId: string, nome: string) {
+  const tutti = read();
+  const p = tutti.find((x) => x.lavoroId === lavoroId);
+  if (!p || p.servizioNome === nome) return;
+  if (tipoDiPiano(p.servizioNome ?? "") !== tipoDiPiano(nome)) return;
+  write(tutti.map((x) => (x.id === p.id ? { ...x, servizioNome: nome } : x)));
 }
 
 export function rimuoviPianiDeiProgetti(lavoroIds: string[]): number {

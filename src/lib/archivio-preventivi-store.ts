@@ -9,6 +9,7 @@ import {
   esistonoProgettiDiPreventivo,
   allineaDurata,
   togliVociTolte,
+  allineaTitoli,
   rimuoviProgettiDiPreventivo,
 } from "@/lib/lavori-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -301,6 +302,8 @@ export function cambiaStatoPreventivo(
 export type EsitoCompleta = {
   /** progetti nati per voci nuove */
   nati: number;
+  /** progetti che hanno preso il nome nuovo della loro voce */
+  rinominati?: number;
   /** giri aggiunti / tolti / tenuti per il cambio di durata */
   aggiunti: number;
   tolti: number;
@@ -315,6 +318,11 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const ostacolo = ostacoloAdAccettare(p);
   if (ostacolo) return { ...vuoto, ostacolo };
   const nati = generaPerPreventivo(p, true);
+  // le voci RINOMINATE (07/10/2026): i progetti prendono il nome nuovo
+  const rinominati = allineaTitoli(
+    p.id,
+    p.righe.map((r) => ({ codice: r.codice, nome: r.nome, quantita: r.quantita })),
+  );
   // le voci TOLTE (07/10/2026): via i loro progetti, solo se intatti
   const tolte = togliVociTolte(
     p.id,
@@ -325,6 +333,7 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
   return {
     nati,
+    rinominati,
     aggiunti: durata.aggiunti,
     tolti: durata.tolti + tolte.tolti,
     tenuti: durata.tenuti + tolte.tenuti,
