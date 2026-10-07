@@ -391,7 +391,23 @@ export function getContatto(id?: string): Contatto | undefined {
 }
 
 export function updateContatto(id: string, patch: Partial<Contatto>) {
+  const prima = read().find((c) => c.id === id);
   write(read().map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  // L'AZIENDA RINOMINATA (07/10/2026): progetti, piani e preventivi la
+  // seguono (prima restava il nome del giorno dell'accettazione e la
+  // sveglia mostrava due clienti). Import dinamico: quei negozi importano
+  // già questo file, e un giro di import li romperebbe.
+  if (prima && ("azienda" in patch || "nome" in patch)) {
+    const dopo = { ...prima, ...patch };
+    const nome = (dopo.azienda || dopo.nome || "").trim();
+    const vecchio = (prima.azienda || prima.nome || "").trim();
+    if (nome && nome !== vecchio) {
+      void import("@/lib/lavori-store").then((m) => m.rinominaClienteNeiProgetti(id, nome));
+      void import("@/lib/archivio-preventivi-store").then((m) =>
+        m.rinominaClienteNeiPreventivi(id, nome),
+      );
+    }
+  }
 }
 
 export function removeContatto(id: string) {

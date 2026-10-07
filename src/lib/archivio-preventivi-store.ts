@@ -8,6 +8,7 @@ import {
   generaTaskDaPreventivo,
   esistonoProgettiDiPreventivo,
   allineaDurata,
+  togliVociTolte,
   rimuoviProgettiDiPreventivo,
 } from "@/lib/lavori-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -314,10 +315,20 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const ostacolo = ostacoloAdAccettare(p);
   if (ostacolo) return { ...vuoto, ostacolo };
   const nati = generaPerPreventivo(p, true);
+  // le voci TOLTE (07/10/2026): via i loro progetti, solo se intatti
+  const tolte = togliVociTolte(
+    p.id,
+    p.righe.map((r) => ({ codice: r.codice, quantita: r.quantita })),
+  );
   const durata = p.durataMesi
     ? allineaDurata(p.id, p.durataMesi)
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
-  return { nati, ...durata };
+  return {
+    nati,
+    aggiunti: durata.aggiunti,
+    tolti: durata.tolti + tolte.tolti,
+    tenuti: durata.tenuti + tolte.tenuti,
+  };
 }
 
 function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): number {
@@ -372,6 +383,18 @@ function opportunitaDelPreventivo(p: PreventivoInviato) {
  * passa a «perso» con lo stesso motivo; e l'opportunità dei contatti a
  * freddo (se è chiaro quale) si chiude persa. Una parola sola, tre posti.
  */
+/** L'AZIENDA RINOMINATA (07/10/2026): anche i suoi preventivi. Solo il nome. */
+export function rinominaClienteNeiPreventivi(contattoId: string, nome: string) {
+  if (!nome.trim()) return;
+  const tutti = read();
+  if (!tutti.some((p) => p.contattoId === contattoId && p.cliente !== nome)) return;
+  write(
+    tutti.map((p) =>
+      p.contattoId === contattoId && p.cliente !== nome ? { ...p, cliente: nome } : p,
+    ),
+  );
+}
+
 export function segnaMotivoPerdita(id: string, motivo: string) {
   const p = read().find((x) => x.id === id);
   if (!p) return;

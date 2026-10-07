@@ -299,6 +299,20 @@ export function removePiano(id: string) {
  * di un preventivo accettato — cadono i progetti e con loro i piani dei
  * giri, righe comprese. Torna quanti piani sono stati tolti.
  */
+/** L'AZIENDA RINOMINATA (07/10/2026): anche i suoi piani (il nome va nel
+ *  PDF e nel modulo del cliente). Cambia solo il nome. */
+export function rinominaClienteNeiPiani(lavoroIds: string[], nome: string) {
+  if (!nome.trim() || lavoroIds.length === 0) return;
+  const suoi = new Set(lavoroIds);
+  const tutti = read();
+  if (!tutti.some((p) => suoi.has(p.lavoroId) && p.clienteNome !== nome)) return;
+  write(
+    tutti.map((p) =>
+      suoi.has(p.lavoroId) && p.clienteNome !== nome ? { ...p, clienteNome: nome } : p,
+    ),
+  );
+}
+
 export function rimuoviPianiDeiProgetti(lavoroIds: string[]): number {
   const morti = new Set(lavoroIds);
   const tutti = read();

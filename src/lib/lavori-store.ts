@@ -26,6 +26,7 @@ import {
   pianoDiLavoro,
   updateRigaPiano,
   rimuoviPianiDeiProgetti,
+  rinominaClienteNeiPiani,
 } from "@/lib/piani-store";
 import {
   STEP_FINE_CAMPAGNA,
@@ -1345,6 +1346,83 @@ export function esistonoProgettiDiPreventivo(preventivoId: string): boolean {
  * fasce orarie), quindi cadono con lui. Torna gli id dei progetti tolti,
  * così chi chiama può far cadere anche i piani mensili dei loro giri.
  */
+/** Un progetto che nessuno ha ancora toccato: non completato, nessuno
+ *  step spuntato, nessuna data o tempo, nessuna copia, nessun piano con
+ *  contenuti. Solo un progetto così si può togliere da solo. */
+export function progettoIntatto(l: Lavoro): boolean {
+  if (l.stato === "completato" || l.fatto) return false;
+  if (
+    stepDi(l).some(
+      (s) => s.fatto || s.quando || (s.minuti ?? 0) > 0 || s.duplicatoDa,
+    )
+  )
+    return false;
+  const piano = pianoDiLavoro(l.id);
+  return !piano || piano.righe.length === 0;
+}
+
+/**
+ * LE VOCI TOLTE DA UN PREVENTIVO ACCETTATO (07/10/2026, decisione
+ * dell'utente dopo il caso Gallia: Email Marketing Stage 3 sostituito con
+ * lo Stage 2, e i giri dello Stage 3 restavano). I progetti di una voce che
+ * non c'è più — o dei pezzi in più se la quantità è scesa — si tolgono
+ * SOLO se intatti; uno lavorato resta. Dalle voci report ancora da fare si
+ * toglie il punto (non spuntato) dei canoni che non ci sono più.
+ */
+export function togliVociTolte(
+  preventivoId: string,
+  righe: { codice: string; quantita: number }[],
+): { tolti: number; tenuti: number } {
+  const esito = { tolti: 0, tenuti: 0 };
+  const venduti = new Map<string, number>();
+  for (const r of righe) {
+    const pezzi = Math.max(1, Math.round(r.quantita || 1));
+    venduti.set(r.codice, (venduti.get(r.codice) ?? 0) + pezzi);
+    const s = getServizioByCodice(r.codice);
+    if (s && comprendeSeoBase(s))
+      venduti.set(CODICE_SEO_BASE, (venduti.get(CODICE_SEO_BASE) ?? 0) + pezzi);
+  }
+  const canoni = new Set(
+    [...venduti.keys()].filter((c) => {
+      const s = getServizioByCodice(c);
+      return !!s && ricorrenteMensileDi(s) && !eCampagna(s);
+    }),
+  );
+  const via = new Set<string>();
+  const tutti = read();
+  for (const l of tutti) {
+    if (l.preventivoId !== preventivoId || !l.servizioCodice || eProgettoReport(l)) continue;
+    if ((l.numeroPezzo ?? 1) <= (venduti.get(l.servizioCodice) ?? 0)) continue;
+    if (progettoIntatto(l)) {
+      via.add(l.id);
+      esito.tolti += 1;
+    } else esito.tenuti += 1;
+  }
+  let toccati = via.size > 0;
+  const nuovi = tutti
+    .filter((l) => !via.has(l.id))
+    .map((l) => {
+      if (l.preventivoId !== preventivoId || !eProgettoReport(l) || l.stato === "completato")
+        return l;
+      const vecchio = (s: StepProgetto) =>
+        !s.fatto &&
+        !!s.rigaPianoId?.startsWith(`${PREFISSO_REPORT}canone:`) &&
+        !canoni.has(s.rigaPianoId.slice(`${PREFISSO_REPORT}canone:`.length));
+      if (!stepDi(l).some(vecchio)) return l;
+      toccati = true;
+      return {
+        ...l,
+        sezioni: (l.sezioni ?? []).map((sez) => ({
+          ...sez,
+          step: sez.step.filter((st) => !vecchio(st)),
+        })),
+      };
+    });
+  if (toccati) write(nuovi);
+  if (via.size) rimuoviPianiDeiProgetti([...via]);
+  return esito;
+}
+
 /**
  * LA DURATA DEL CONTRATTO CAMBIATA DOPO L'ACCETTAZIONE (05/10/2026,
  * richiesta dell'utente): «se da 8 metto 5 oppure 12 deve aggiornarsi il
@@ -1371,18 +1449,7 @@ export function allineaDurata(
     const k = `${l.servizioCodice}|${l.numeroPezzo ?? 1}`;
     serie.set(k, [...(serie.get(k) ?? []), l]);
   }
-  const intatto = (l: Lavoro) => {
-    if (l.stato === "completato" || l.fatto) return false;
-    const passi = stepDi(l);
-    if (
-      passi.some(
-        (s) => s.fatto || s.quando || (s.minuti ?? 0) > 0 || s.duplicatoDa,
-      )
-    )
-      return false;
-    const piano = pianoDiLavoro(l.id);
-    return !piano || piano.righe.length === 0;
-  };
+  const intatto = progettoIntatto;
   const daTogliere: string[] = [];
   const nuovi: Lavoro[] = [];
   const contatori = new Map<string, number>();
@@ -1506,6 +1573,24 @@ export function allineaDurata(
   // i piani dei giri tolti: erano vuoti (altrimenti il giro restava)
   if (daTogliere.length) rimuoviPianiDeiProgetti(daTogliere);
   return esito;
+}
+
+/** L'AZIENDA RINOMINATA (07/10/2026): i suoi progetti prendono il nome
+ *  nuovo. Prima restava quello del giorno dell'accettazione, e la sveglia
+ *  (che raggruppa per nome) mostrava la stessa azienda due volte. Cambia
+ *  SOLO il nome, nient'altro. */
+export function rinominaClienteNeiProgetti(clienteId: string, nome: string) {
+  if (!nome.trim()) return;
+  const tutti = read();
+  const suoi = tutti.filter((l) => l.clienteId === clienteId);
+  if (suoi.some((l) => l.cliente !== nome))
+    write(
+      tutti.map((l) =>
+        l.clienteId === clienteId && l.cliente !== nome ? { ...l, cliente: nome } : l,
+      ),
+    );
+  // i piani si legano al progetto, non all'azienda: passano da qui
+  rinominaClienteNeiPiani(suoi.map((l) => l.id), nome);
 }
 
 export function rimuoviProgettiDiPreventivo(preventivoId: string): string[] {

@@ -387,8 +387,8 @@ export function PreventivoBuilder() {
         const pezzi = [
           e.nati > 0 ? `${e.nati} ${e.nati === 1 ? "progetto nuovo" : "progetti nuovi"}` : "",
           e.aggiunti > 0 ? `${e.aggiunti} ${e.aggiunti === 1 ? "mese aggiunto" : "mesi aggiunti"}` : "",
-          e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "mese tolto" : "mesi tolti"} (non ancora lavorati)` : "",
-          e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "mese tenuto perché già lavorato" : "mesi tenuti perché già lavorati"}` : "",
+          e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "progetto tolto" : "progetti tolti"} (nessuno li aveva toccati)` : "",
+          e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "progetto tenuto perché già lavorato" : "progetti tenuti perché già lavorati"}` : "",
         ].filter(Boolean);
         setEsitoVoci(
           e.ostacolo
