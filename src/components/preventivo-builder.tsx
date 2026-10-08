@@ -61,6 +61,7 @@ import {
 import { useNumeri } from "@/lib/progressivi-store";
 import { useImpostazioni } from "@/lib/impostazioni-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
+import { ScadenzaDelContratto } from "@/components/avvisi-scadenza-contratti";
 import {
   archiviaPreventivo,
   updateInviato,
@@ -1096,6 +1097,8 @@ export function PreventivoBuilder() {
           )}
         </div>
       )}
+      {/* ⏳ da quando a quando vale il contratto, e il rinnovo (08/10/2026) */}
+      {inArchivio && <ScadenzaDelContratto p={inArchivio} />}
     </section>
   );
 }

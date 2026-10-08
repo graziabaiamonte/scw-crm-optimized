@@ -745,6 +745,9 @@ const TABELLE: Tabella[] = [
       ["data", "data"],
       ["inviatoAt", "inviato_at"],
       ["modificatoAt", "modificato_at"],
+      // 08/10/2026: la scadenza del contratto (blocco 74)
+      ["accettatoAt", "accettato_at"],
+      ["rinnovi", "rinnovi"],
       ...FIRMA,
     ],
     figli: [

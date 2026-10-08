@@ -100,6 +100,13 @@ export type PreventivoInviato = {
   /** Durata del contratto in MESI concordata col cliente: va nella zona
    *  verde del contratto compilato. */
   durataMesi?: number;
+  /** QUANDO IL CLIENTE HA ACCETTATO (08/10/2026, blocco 74): lo timbra il
+   *  primo passaggio ad «Accettato». Da qui + i mesi del contratto nasce la
+   *  scadenza; si corregge a mano se il contratto vero era partito prima. */
+  accettatoAt?: string;
+  /** I RINNOVI (08/10/2026): la durata qui sopra resta quella del primo
+   *  periodo, che va nel contratto; ogni rinnovo aggiunge i suoi mesi. */
+  rinnovi?: RinnovoContratto[];
   assegnatiA?: string[]; // persone/gruppi del CRM da tenere informati
   data: string; // ISO
   /** QUANDO È STATO MANDATO al cliente: lo timbra da sé il passaggio di stato
@@ -114,6 +121,43 @@ export type PreventivoInviato = {
   creatoDaId?: string;
   creatoDaNome?: string;
 };
+
+export type RinnovoContratto = {
+  mesi: number;
+  /** quando è stato deciso */
+  at: string;
+  daId?: string;
+  daNome?: string;
+};
+
+/** Quanti mesi copre il contratto: il primo periodo più i rinnovi (0 se il
+ *  preventivo non ha durata, cioè è tutto una tantum). */
+export function mesiDelContratto(p: PreventivoInviato): number {
+  if (!p.durataMesi) return 0;
+  return (
+    Math.round(p.durataMesi) +
+    (p.rinnovi ?? []).reduce((n, r) => n + Math.round(r.mesi), 0)
+  );
+}
+
+/**
+ * LA SCADENZA DEL CONTRATTO (08/10/2026): giorno dell'accettazione + i mesi
+ * del contratto, rinnovi compresi. Solo per i preventivi accettati che hanno
+ * una durata; gli una tantum non scadono.
+ */
+export function fineContratto(p: PreventivoInviato): Date | null {
+  const mesi = mesiDelContratto(p);
+  if (!mesi || !p.accettatoAt || statoPreventivo(p) !== "accettato") return null;
+  const d = new Date(p.accettatoAt);
+  const giorno = d.getDate();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(1);
+  d.setMonth(d.getMonth() + mesi);
+  // il 31 gennaio + 1 mese è il 28 (o 29) febbraio, non il 3 marzo
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(giorno, ultimo));
+  return d;
+}
 
 /** Lo stato del preventivo (i record vecchi non ce l'hanno: si ricava). */
 export function statoPreventivo(p: PreventivoInviato): StatoPreventivo {
@@ -242,6 +286,11 @@ export function cambiaStatoPreventivo(
     ...(stato === "inviato" && !p.inviatoAt
       ? { inviatoAt: new Date().toISOString() }
       : {}),
+    // la data dell'accettazione: anche lei una volta sola, ed è da qui che
+    // parte la scadenza del contratto (08/10/2026)
+    ...(stato === "accettato" && !p.accettatoAt
+      ? { accettatoAt: new Date().toISOString() }
+      : {}),
   });
 
   // Chi segue il preventivo ("Assegnato a") lo trova nella campana: vale
@@ -328,8 +377,9 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
     p.id,
     p.righe.map((r) => ({ codice: r.codice, quantita: r.quantita })),
   );
-  const durata = p.durataMesi
-    ? allineaDurata(p.id, p.durataMesi)
+  const mesi = mesiDelContratto(p);
+  const durata = mesi
+    ? allineaDurata(p.id, mesi)
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
   return {
     nati,
@@ -350,8 +400,8 @@ function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): numbe
     // senza una consegna concordata vale la data di oggi
     scadenza: p.scadenza ?? new Date().toISOString(),
     // quanti mesi dura il contratto: per i servizi ricorrenti è il numero
-    // di giri mensili da creare
-    durataMesi: p.durataMesi,
+    // di giri mensili da creare (rinnovi compresi)
+    durataMesi: mesiDelContratto(p) || undefined,
     righe: p.righe.map((r) => ({
       codice: r.codice,
       nome: r.nome,

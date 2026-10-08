@@ -1,0 +1,223 @@
+"use client";
+
+// ⏳ LA SCADENZA DEI CONTRATTI (08/10/2026, richiesta dell'utente).
+//
+// «Se scrivo nel preventivo durata 12 mesi, dal momento in cui il cliente
+// accetta viene fuori una scadenza a 12 mesi dal giorno dell'accettazione.
+// Poi i remind a 90, 60, 30 giorni e una settimana prima, se non è stata
+// già posticipata. Molto visibili. Al venditore e alla Proprietà.»
+//
+// · La scadenza è `fineContratto` (accettazione + mesi, rinnovi compresi).
+// · Per ogni soglia nasce UNA notifica in campana (chiave e id fissi, così
+//   due browser non fanno doppioni) e, finché chi la riceve non la segna
+//   vista, una fascia colorata in cima a ogni pagina.
+// · Rinnovare sposta la scadenza: le soglie si ricalcolano sulla data nuova
+//   e gli avvisi di quella vecchia si chiudono per tutti.
+import {
+  fineContratto,
+  mesiDelContratto,
+  updateInviato,
+  completaProgettiDiPreventivo,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
+import {
+  addNotifica,
+  addNotificaSeNuova,
+  segnaLettePerTutti,
+  segnaNonLettaPerTutti,
+} from "@/lib/notifiche-store";
+import { chiSeiAdesso, type Persona } from "@/lib/team-store";
+import { livelloDiPersona, type Gruppo } from "@/lib/gruppi-store";
+
+/** Quanti giorni prima della scadenza arriva ogni avviso. */
+export const SOGLIE_SCADENZA = [90, 60, 30, 7] as const;
+export type SogliaScadenza = (typeof SOGLIE_SCADENZA)[number];
+
+/** Le durate proposte per il rinnovo, oltre a «la stessa di prima». */
+export const DURATE_RINNOVO = [12, 24, 36] as const;
+
+const GIORNO = 86_400_000;
+
+/** Giorni da oggi alla scadenza (0 = scade oggi, negativi = già scaduto). */
+export function giorniAllaFine(fine: Date, oggi: Date = new Date()): number {
+  const o = new Date(oggi);
+  o.setHours(0, 0, 0, 0);
+  return Math.round((fine.getTime() - o.getTime()) / GIORNO);
+}
+
+/** La soglia in cui si trova il contratto oggi (la più stretta già
+ *  raggiunta), o null se mancano più di 90 giorni o è già scaduto. */
+export function sogliaDi(giorni: number): SogliaScadenza | null {
+  if (giorni < 0) return null;
+  let s: SogliaScadenza | null = null;
+  for (const x of SOGLIE_SCADENZA) if (giorni <= x) s = x;
+  return s;
+}
+
+const giornoIso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Il prefisso delle chiavi degli avvisi di un contratto. */
+const prefisso = (preventivoId: string) => `scadenza-contratto:${preventivoId}:`;
+
+/** Chiave (e id) dell'avviso di una soglia per una certa scadenza: cambia
+ *  la scadenza, cambia la chiave, e gli avvisi ripartono da capo. */
+export function chiaveAvviso(
+  preventivoId: string,
+  fine: Date,
+  soglia: SogliaScadenza,
+): string {
+  return `${prefisso(preventivoId)}${giornoIso(fine)}:${soglia}`;
+}
+
+/** La Proprietà: chi ha accesso da Proprietà dai gruppi o dalla scheda. */
+export function idsProprieta(team: Persona[], gruppi: Gruppo[]): string[] {
+  return team
+    .filter(
+      (p) =>
+        (livelloDiPersona(gruppi, p.id) ?? p.ruolo) === "admin" ||
+        p.ruolo === "admin",
+    )
+    .map((p) => p.id);
+}
+
+/** A chi vanno gli avvisi di un contratto: il venditore + la Proprietà. */
+export function destinatariScadenza(
+  p: PreventivoInviato,
+  team: Persona[],
+  gruppi: Gruppo[],
+): string[] {
+  const ids = new Set(idsProprieta(team, gruppi));
+  if (p.creatoDaId && team.some((x) => x.id === p.creatoDaId))
+    ids.add(p.creatoDaId);
+  return [...ids];
+}
+
+export type ContrattoInScadenza = {
+  preventivo: PreventivoInviato;
+  fine: Date;
+  giorni: number;
+  soglia: SogliaScadenza;
+  chiave: string;
+  destinatari: string[];
+};
+
+/** I contratti accettati che oggi sono dentro una soglia (90/60/30/7). */
+export function contrattiInScadenza(
+  preventivi: PreventivoInviato[],
+  team: Persona[],
+  gruppi: Gruppo[],
+  oggi: Date = new Date(),
+): ContrattoInScadenza[] {
+  const out: ContrattoInScadenza[] = [];
+  for (const p of preventivi) {
+    const fine = fineContratto(p);
+    if (!fine) continue;
+    const giorni = giorniAllaFine(fine, oggi);
+    const soglia = sogliaDi(giorni);
+    if (!soglia) continue;
+    out.push({
+      preventivo: p,
+      fine,
+      giorni,
+      soglia,
+      chiave: chiaveAvviso(p.id, fine, soglia),
+      destinatari: destinatariScadenza(p, team, gruppi),
+    });
+  }
+  return out.sort((a, b) => a.giorni - b.giorni);
+}
+
+export const fmtGiorno = (d: Date) =>
+  d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+export function testoAvviso(c: ContrattoInScadenza): string {
+  const quando =
+    c.giorni === 0
+      ? "scade OGGI"
+      : `scade tra ${c.giorni} giorn${c.giorni === 1 ? "o" : "i"}, il ${fmtGiorno(c.fine)}`;
+  return `⏳ Il contratto di ${c.preventivo.cliente} ${quando}: rinnovarlo?`;
+}
+
+/**
+ * Crea (se manca) la notifica della soglia di oggi. La chiama ogni CRM
+ * aperto, ma solo per i contratti di cui la persona è destinataria:
+ * costa poco e non fa doppioni (chiave e id fissi).
+ */
+export function generaAvvisiScadenza(
+  elenco: ContrattoInScadenza[],
+  utenteId: string,
+) {
+  for (const c of elenco) {
+    if (!c.destinatari.includes(utenteId)) continue;
+    addNotificaSeNuova(
+      c.chiave,
+      {
+        tipo: "preventivo",
+        testo: testoAvviso(c),
+        perIds: c.destinatari,
+        href: `/preventivi?apri=${c.preventivo.id}`,
+      },
+      c.chiave,
+    );
+  }
+}
+
+/**
+ * RINNOVA IL CONTRATTO per `mesi` mesi: si aggiunge un rinnovo (la durata
+ * del primo periodo, che sta nel contratto, non cambia), la scadenza si
+ * sposta in avanti e nascono i giri dei mesi nuovi, come quando si allunga
+ * la durata. Gli avvisi della scadenza vecchia si chiudono per tutti, e
+ * venditore e Proprietà ricevono la notizia del rinnovo.
+ */
+export function rinnovaContratto(
+  p: PreventivoInviato,
+  mesi: number,
+  team: Persona[],
+  gruppi: Gruppo[],
+): { nuovaFine: Date | null; aggiunti: number; ostacolo?: string } {
+  mesi = Math.max(1, Math.round(mesi));
+  const chi = chiSeiAdesso();
+  const rinnovi = [
+    ...(p.rinnovi ?? []),
+    { mesi, at: new Date().toISOString(), daId: chi?.id, daNome: chi?.nome },
+  ];
+  updateInviato(p.id, { rinnovi });
+  const aggiornato = { ...p, rinnovi };
+  const esito = completaProgettiDiPreventivo(p.id);
+  segnaLettePerTutti(prefisso(p.id));
+  const nuovaFine = fineContratto(aggiornato);
+  const destinatari = destinatariScadenza(p, team, gruppi).filter(
+    (x) => x !== chi?.id,
+  );
+  addNotifica({
+    tipo: "preventivo",
+    testo: `🔁 Contratto di ${p.cliente} rinnovato per ${mesi} mesi${
+      nuovaFine ? `: nuova scadenza ${fmtGiorno(nuovaFine)}` : ""
+    } (in tutto ${mesiDelContratto(aggiornato)} mesi)`,
+    daNome: chi?.nome,
+    perIds: destinatari,
+    href: `/preventivi?apri=${p.id}`,
+  });
+  return { nuovaFine, aggiunti: esito.aggiunti + esito.nati, ostacolo: esito.ostacolo };
+}
+
+/**
+ * Toglie l'ULTIMO rinnovo (un click sbagliato): la scadenza torna indietro
+ * e i giri in più se ne vanno SOLO se nessuno li ha toccati — quelli già
+ * lavorati restano, come quando si accorcia la durata.
+ */
+export function annullaUltimoRinnovo(p: PreventivoInviato): {
+  tolti: number;
+  tenuti: number;
+} {
+  const rinnovi = (p.rinnovi ?? []).slice(0, -1);
+  updateInviato(p.id, { rinnovi: rinnovi.length ? rinnovi : undefined });
+  const esito = completaProgettiDiPreventivo(p.id);
+  // la scadenza torna quella di prima: se era già dentro una soglia, il suo
+  // avviso (chiuso dal rinnovo) torna da leggere per tutti
+  const fine = fineContratto({ ...p, rinnovi });
+  const soglia = fine ? sogliaDi(giorniAllaFine(fine)) : null;
+  if (fine && soglia) segnaNonLettaPerTutti(chiaveAvviso(p.id, fine, soglia));
+  return { tolti: esito.tolti, tenuti: esito.tenuti };
+}

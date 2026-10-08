@@ -77,11 +77,14 @@ function write(next: Notifica[]) {
 
 export function addNotifica(
   n: Omit<Notifica, "id" | "createdAt" | "lettoDa">,
+  /** id fisso: due browser che creano la stessa notifica automatica nello
+   *  stesso momento scrivono la STESSA riga, non due doppioni */
+  idFisso?: string,
 ) {
   if (n.perIds.length === 0) return;
   const item: Notifica = {
     ...n,
-    id: crypto.randomUUID(),
+    id: idFisso ?? crypto.randomUUID(),
     lettoDa: [],
     createdAt: new Date().toISOString(),
   };
@@ -97,9 +100,35 @@ export function addNotifica(
 export function addNotificaSeNuova(
   chiave: string,
   n: Omit<Notifica, "id" | "createdAt" | "lettoDa" | "chiave">,
+  idFisso?: string,
 ) {
-  if (read().some((x) => x.chiave === chiave)) return;
-  addNotifica({ ...n, chiave } as Omit<Notifica, "id" | "createdAt" | "lettoDa">);
+  if (read().some((x) => x.chiave === chiave || (idFisso && x.id === idFisso)))
+    return;
+  addNotifica(
+    { ...n, chiave } as Omit<Notifica, "id" | "createdAt" | "lettoDa">,
+    idFisso,
+  );
+}
+
+/** Rimette una notifica da leggere PER TUTTI i destinatari. */
+export function segnaNonLettaPerTutti(id: string) {
+  if (!read().some((n) => n.id === id && n.lettoDa.length > 0)) return;
+  write(read().map((n) => (n.id === id ? { ...n, lettoDa: [] } : n)));
+}
+
+/** Segna come lette PER TUTTI i destinatari le notifiche automatiche la cui
+ *  chiave comincia così (es. gli avvisi di un contratto appena rinnovato:
+ *  non c'è più niente da fare per nessuno). */
+export function segnaLettePerTutti(prefissoChiave: string) {
+  let cambiate = false;
+  const next = read().map((n) => {
+    if (!n.chiave?.startsWith(prefissoChiave)) return n;
+    const mancano = n.perIds.filter((p) => !n.lettoDa.includes(p));
+    if (mancano.length === 0) return n;
+    cambiate = true;
+    return { ...n, lettoDa: [...n.lettoDa, ...mancano] };
+  });
+  if (cambiate) write(next);
 }
 
 export function segnaNotificaLetta(id: string, personaId: string) {

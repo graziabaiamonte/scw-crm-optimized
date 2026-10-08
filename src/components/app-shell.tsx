@@ -10,6 +10,7 @@ import { AlertCenter } from "@/components/alert-center";
 import { GlobalSearch } from "@/components/global-search";
 import { ContattoAlVolo } from "@/components/contatto-al-volo";
 import { PannelloRelazioni } from "@/components/pannello-relazioni";
+import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti";
 import {
   useTeam,
   useChiSei,
@@ -288,6 +289,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3 md:hidden">
               {switcher}
             </div>
+            {/* ⏳ CONTRATTI IN SCADENZA (08/10/2026): al venditore e alla
+                Proprietà, in cima a ogni pagina — «molto visibili» */}
+            <AvvisiScadenzaContratti />
             {senzaPermesso ? (
               <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
                 <h1 className="text-lg font-semibold text-amber-900">
