@@ -1535,9 +1535,31 @@ export function allineaDurata(
         ).length
       : 0;
     const mesiSerie = mesi + storia;
+    // ── DOPPIONI (08/10/2026): due giri con lo stesso numero (un «Allinea»
+    // partito da una copia vecchia della pagina ne ha rifatto uno). Si
+    // tiene quello lavorato, o il più vecchio; gli altri via se intatti ──
+    const doppi = new Set<string>();
+    const perNumero = new Map<number, Lavoro[]>();
+    for (const l of elenco)
+      perNumero.set(l.numeroGiro ?? 0, [...(perNumero.get(l.numeroGiro ?? 0) ?? []), l]);
+    for (const stessi of perNumero.values()) {
+      if (stessi.length < 2) continue;
+      const tieni =
+        stessi.find((l) => !intatto(l)) ??
+        [...stessi].sort((a, b) =>
+          (a.createdAt ?? "").localeCompare(b.createdAt ?? ""),
+        )[0];
+      for (const l of stessi)
+        if (l !== tieni && intatto(l)) {
+          doppi.add(l.id);
+          daTogliere.push(l.id);
+          esito.tolti += 1;
+        }
+    }
     // ── meno mesi: via solo gli intatti oltre la nuova fine ──
     let tenutoFinoA = mesiSerie;
     for (const l of elenco) {
+      if (doppi.has(l.id)) continue;
       if ((l.numeroGiro ?? 0) <= mesiSerie) continue;
       if (intatto(l)) {
         daTogliere.push(l.id);
