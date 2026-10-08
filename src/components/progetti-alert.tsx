@@ -54,6 +54,7 @@ import {
   giroDi,
   getLavoro,
   progettoConcluso,
+  progettoChiuso,
   statoStep,
   puoVedereProgetto,
   minutiProgetto,
@@ -246,7 +247,7 @@ export function ProgettiAlert() {
     // non lascia accettare un preventivo se un suo prodotto non ha
     // nemmeno uno step — vedi `ostacoloAdAccettare`.
     .filter((l) => (l.sezioni?.length ?? 0) > 0)
-    .filter((l) => !progettoConcluso(l))
+    .filter((l) => !progettoChiuso(l))
     // I giri mensili dei mesi lontani esistono già, ma restano fuori dalla
     // lista finché non si apre la loro finestra di preparazione: altrimenti
     // 24 mesi di canone seppellirebbero il lavoro di oggi.

@@ -24,6 +24,9 @@ import {
 import {
   useLavori,
   sistemaMesiPassati,
+  ricomponiSerie,
+  giroVuotoChiuso,
+  type Lavoro,
   chiaveMese,
   etichettaMese,
   type ContrattoPerMesi,
@@ -352,6 +355,7 @@ export function PannelloScadenzeContratti() {
 
   return (
     <div className="space-y-3">
+      <SerieDaRicomporre preventivi={preventivi} />
       <MesiPassati preventivi={preventivi} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-xs text-slate-500">
@@ -457,6 +461,95 @@ export function PannelloScadenzeContratti() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/**
+ * DUE SERIE SISTEMATE COME HA DETTO L'UTENTE (08/10/2026). Erano rimaste
+ * fuori da «Mesi passati» perché avevano giri chiusi a mano e rimasti
+ * vuoti, segnati su mesi che non tornavano:
+ *  · Spatium, Gestione Social: via il giro «luglio 2026»; agosto e
+ *    settembre restano fatti; da fare ottobre → luglio (10);
+ *  · Decam, Gestione Social: via i 5 giri vuoti segnati «ottobre», il
+ *    sesto resta come settembre fatto; da fare ottobre → luglio 2027 (10).
+ * Si tolgono solo gusci vuoti. Fatto una volta, il riquadro sparisce.
+ */
+const DA_RICOMPORRE = [
+  {
+    preventivoId: "346810c7-db01-4379-827c-c9d3aa5896d4",
+    codice: "SWGSMS1",
+    cliente: "Spatium",
+    cosa: "via il giro «luglio 2026» (vuoto); agosto e settembre restano fatti; da fare ottobre → luglio (10)",
+    togli: (giri: Lavoro[]) =>
+      giri.filter((l) => l.mese === "2026-07" && giroVuotoChiuso(l)),
+    mese: (): Record<string, string> => ({}),
+  },
+  {
+    preventivoId: "0ffea57e-29e0-40e2-a97d-ce00daef679d",
+    codice: "SWGSMS1",
+    cliente: "Decam",
+    cosa: "via i 5 giri vuoti segnati «ottobre»; uno resta come settembre fatto; da fare ottobre → luglio 2027 (10)",
+    togli: (giri: Lavoro[]) =>
+      giri.filter((l) => l.mese === "2026-10" && giroVuotoChiuso(l)),
+    mese: (giri: Lavoro[]): Record<string, string> => {
+      const settembre = giri.find((l) => !l.mese && giroVuotoChiuso(l));
+      return settembre ? { [settembre.id]: "2026-09" } : {};
+    },
+  },
+];
+
+function SerieDaRicomporre({ preventivi }: { preventivi: PreventivoInviato[] }) {
+  const lavori = useLavori();
+  const [fatto, setFatto] = useState("");
+  const da = DA_RICOMPORRE.map((r) => {
+    const giri = lavori.filter(
+      (l) =>
+        l.preventivoId === r.preventivoId &&
+        l.servizioCodice === r.codice &&
+        l.numeroGiro != null,
+    );
+    const p = preventivi.find((x) => x.id === r.preventivoId);
+    return { r, giri, togli: r.togli(giri), mesi: p ? mesiDelContratto(p) : 0 };
+  }).filter((x) => x.togli.length > 0 && x.mesi > 0);
+  if (da.length === 0 && !fatto) return null;
+
+  return (
+    <div className="space-y-2 rounded-xl border border-sky-200 bg-sky-50/60 p-3 text-xs text-sky-950">
+      {da.length > 0 && (
+        <>
+          <p>
+            <strong>Da sistemare come concordato:</strong>
+          </p>
+          <ul className="space-y-0.5">
+            {da.map(({ r }) => (
+              <li key={r.preventivoId}>
+                <strong>{r.cliente}</strong> · Gestione Social: {r.cosa}
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              const esiti = da.map(({ r, giri, togli, mesi }) => {
+                const e = ricomponiSerie({
+                  preventivoId: r.preventivoId,
+                  codice: r.codice,
+                  togli: togli.map((l) => l.id),
+                  mese: r.mese(giri),
+                  mesi,
+                });
+                return `${r.cliente}: ${e.tolti} tolti, ${e.aggiunti} mesi aggiunti`;
+              });
+              setFatto(`✓ ${esiti.join(" · ")}.`);
+            }}
+            className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+          >
+            Sistema queste serie
+          </button>
+        </>
+      )}
+      {fatto && <p className="font-medium text-emerald-800">{fatto}</p>}
     </div>
   );
 }

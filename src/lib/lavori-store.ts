@@ -243,6 +243,17 @@ export function progettoConcluso(l: Lavoro): boolean {
 }
 
 /**
+ * CHIUSO: tutto spuntato, OPPURE segnato «Completato» (08/10/2026). Fuori
+ * dalla sveglia e dai progetti aperti. Prima contava solo la spunta degli
+ * step, e un progetto chiuso a mano ma rimasto senza step (27 casi: i
+ * giri di luglio-settembre di Spatium, i 6 di Decam…) restava in sveglia
+ * in rosso con «0/0», come se fosse in ritardo.
+ */
+export function progettoChiuso(l: Lavoro): boolean {
+  return progettoConcluso(l) || l.stato === "completato";
+}
+
+/**
  * LA CATENA DELLE CAMPAGNE: questo progetto è sbloccato? Lo è sempre, salvo
  * quando punta a una campagna precedente non ancora completata (spuntata
  * tutta, o marcata «completato»). Se la precedente non si trova più, via
@@ -1848,6 +1859,62 @@ export function sistemaMesiPassati(
     if (via.length) rimuoviPianiDeiProgetti(via);
   }
   return esiti;
+}
+
+/** Un giro chiuso rimasto VUOTO: completato, senza step e senza un piano
+ *  con contenuti. È solo un guscio: toglierlo non perde niente. */
+export function giroVuotoChiuso(l: Lavoro): boolean {
+  if (l.stato !== "completato" && !l.fatto) return false;
+  if (stepDi(l).length > 0) return false;
+  const piano = pianoDiLavoro(l.id);
+  return !piano || piano.righe.length === 0;
+}
+
+/**
+ * RICOMPONE UNA SERIE DI GIRI (08/10/2026, Spatium e Decam Social, decise
+ * dall'utente): toglie i giri indicati — SOLO se gusci vuoti, gli altri
+ * restano — scrive il mese a quelli indicati, rinumera gli altri in fila
+ * (1, 2, 3…) nell'ordine di prima e poi allinea ai mesi del contratto, così
+ * nascono i giri che mancano in fondo.
+ */
+export function ricomponiSerie(params: {
+  preventivoId: string;
+  codice: string;
+  togli: string[];
+  mese?: Record<string, string>;
+  mesi: number;
+}): { tolti: number; aggiunti: number } {
+  const serie = read()
+    .filter(
+      (l) =>
+        l.preventivoId === params.preventivoId &&
+        l.servizioCodice === params.codice &&
+        l.numeroGiro != null,
+    )
+    .sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+  const via = new Set(
+    serie
+      .filter((l) => params.togli.includes(l.id) && giroVuotoChiuso(l))
+      .map((l) => l.id),
+  );
+  const restano = serie.filter((l) => !via.has(l.id));
+  const numero = new Map(restano.map((l, i) => [l.id, i + 1]));
+  write(
+    read()
+      .filter((l) => !via.has(l.id))
+      .map((l) =>
+        numero.has(l.id)
+          ? {
+              ...l,
+              numeroGiro: numero.get(l.id),
+              ...(params.mese?.[l.id] ? { mese: params.mese[l.id] } : {}),
+            }
+          : l,
+      ),
+  );
+  if (via.size) rimuoviPianiDeiProgetti([...via]);
+  const e = allineaDurata(params.preventivoId, params.mesi);
+  return { tolti: via.size, aggiunti: e.aggiunti };
 }
 
 /** L'AZIENDA RINOMINATA (07/10/2026): i suoi progetti prendono il nome

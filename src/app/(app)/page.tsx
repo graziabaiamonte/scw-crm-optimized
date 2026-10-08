@@ -27,6 +27,7 @@ import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
   useLavori,
   progettoConcluso,
+  progettoChiuso,
   finestraAperta,
   puoVedereProgetto,
   stepDi,
@@ -255,7 +256,7 @@ export default function DashboardPage() {
   // ── PROGETTI APERTI (gli stessi della sveglia) ─────────────────────────
   const progettiAperti = lavori
     .filter((l) => (l.sezioni?.length ?? 0) > 0)
-    .filter((l) => !progettoConcluso(l))
+    .filter((l) => !progettoChiuso(l))
     .filter((l) => finestraAperta(l))
     .filter(
       (l) =>
