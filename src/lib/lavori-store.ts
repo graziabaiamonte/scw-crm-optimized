@@ -1352,9 +1352,16 @@ export function esistonoProgettiDiPreventivo(preventivoId: string): boolean {
  *  contenuti. Solo un progetto così si può togliere da solo. */
 export function progettoIntatto(l: Lavoro): boolean {
   if (l.stato === "completato" || l.fatto) return false;
+  // una voce di avvio SALTATA (fatta il primo mese, segnata così in
+  // automatico) non è lavoro: contarla teneva in vita giri mai toccati
+  // (08/10/2026, i giri 6-12 del Social di Hats)
   if (
     stepDi(l).some(
-      (s) => s.fatto || s.quando || (s.minuti ?? 0) > 0 || s.duplicatoDa,
+      (s) =>
+        (s.fatto && !s.saltato) ||
+        s.quando ||
+        (s.minuti ?? 0) > 0 ||
+        s.duplicatoDa,
     )
   )
     return false;
@@ -1622,6 +1629,225 @@ export function allineaDurata(
   // i piani dei giri tolti: erano vuoti (altrimenti il giro restava)
   if (daTogliere.length) rimuoviPianiDeiProgetti(daTogliere);
   return esito;
+}
+
+/**
+ * I MESI PASSATI DEI CONTRATTI CARICATI DOPO (08/10/2026, richiesta
+ * dell'utente). I contratti accettati prima che ci fosse il CRM sono
+ * entrati a settembre: i loro giri di settembre sono stati fatti fuori dal
+ * CRM, e nella sveglia devono restare solo i mesi da fare.
+ *
+ * Per ogni serie di giri (un canone di un contratto) ogni giro va al SUO
+ * mese, uno per mese da `inizioGiri` per `mesi` mesi:
+ *  · prima i giri che un mese ce l'hanno già — scelto dall'operativo, o
+ *    quello del loro piano — e quelli già iniziati (vanno al mese di oggi:
+ *    è il lavoro che si sta facendo adesso);
+ *  · gli altri riempiono i mesi rimasti, in ordine di numero;
+ *  · i numeri si rifanno sul mese (settembre = 1 di N, ottobre = 2 di N…);
+ *  · quelli prima di `primoMeseAperto` si chiudono: gli step ancora aperti
+ *    risultano fatti e SALTATI, a zero minuti (come le voci di avvio fatte
+ *    il primo mese: non contano nei report delle ore);
+ *  · quelli che avanzano si tolgono se intatti, altrimenti restano.
+ * I «Report mensile» hanno già il loro mese: se partono prima del
+ * contratto si spostano avanti, e quelli dei mesi passati si chiudono.
+ * Una serie che non torna (un mese fuori dal contratto, due giri sullo
+ * stesso mese) non si tocca: si segnala.
+ *
+ * Con `applica` falso non scrive niente: dice solo cosa farebbe.
+ */
+export type ContrattoPerMesi = {
+  preventivoId: string;
+  cliente: string;
+  /** il mese da cui partono i giri nel CRM ("2026-09") */
+  inizioGiri: string;
+  /** quanti giri (mesi) vanno nel CRM */
+  mesi: number;
+};
+export type EsitoMesiPassati = {
+  preventivoId: string;
+  cliente: string;
+  servizio: string;
+  chiusi: number;
+  rinumerati: number;
+  tolti: number;
+  tenuti: number;
+  spostati: number;
+  /** perché la serie non è stata toccata */
+  daGuardare?: string;
+};
+export function sistemaMesiPassati(
+  contratti: ContrattoPerMesi[],
+  primoMeseAperto: string,
+  applica: boolean,
+): EsitoMesiPassati[] {
+  const esiti: EsitoMesiPassati[] = [];
+  const meseOggi = chiaveMese(new Date());
+  const patch = new Map<string, Partial<Lavoro>>();
+  const via: string[] = [];
+  const tutti = read();
+  /** già chiuso: tutto spuntato, o segnato completato (anche senza step) */
+  const chiuso = (l: Lavoro) => progettoConcluso(l) || l.stato === "completato";
+
+  /** gli step ancora aperti diventano fatti e saltati, a zero minuti */
+  const chiudi = (l: Lavoro, mese: string): Partial<Lavoro> => {
+    const quando = fineDelMese(mese).toISOString();
+    const sezioni = (l.sezioni ?? []).map((s) => ({
+      ...s,
+      step: s.step.map((st) =>
+        st.fatto
+          ? st
+          : { ...st, fatto: true, saltato: true, fattoAt: quando, minuti: 0 },
+      ),
+    }));
+    return {
+      sezioni,
+      stato: "completato",
+      fatto: true,
+      completatoAt: l.completatoAt ?? quando,
+      mese: l.mese ?? mese,
+    };
+  };
+
+  for (const c of contratti) {
+    const giri = tutti.filter(
+      (l) => l.preventivoId === c.preventivoId && l.numeroGiro != null,
+    );
+    const serie = new Map<string, Lavoro[]>();
+    for (const l of giri) {
+      const k = `${l.servizioCodice}|${l.numeroPezzo ?? 1}`;
+      serie.set(k, [...(serie.get(k) ?? []), l]);
+    }
+    const mesi = Array.from({ length: c.mesi }, (_, i) =>
+      piuMesi(c.inizioGiri, i),
+    );
+    for (const elenco of serie.values()) {
+      elenco.sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+      const e: EsitoMesiPassati = {
+        preventivoId: c.preventivoId,
+        cliente: c.cliente,
+        servizio: elenco[0].titolo,
+        chiusi: 0,
+        rinumerati: 0,
+        tolti: 0,
+        tenuti: 0,
+        spostati: 0,
+      };
+
+      // ── I REPORT: hanno già il loro mese ──
+      if (eProgettoReport(elenco[0])) {
+        const primo = elenco
+          .map((l) => l.mese)
+          .filter((m): m is string => !!m)
+          .sort()[0];
+        let sposta = 0;
+        if (primo && primo < c.inizioGiri) {
+          const [a1, m1] = primo.split("-").map(Number);
+          const [a2, m2] = c.inizioGiri.split("-").map(Number);
+          sposta = (a2 - a1) * 12 + (m2 - m1);
+        }
+        for (const l of elenco) {
+          if (!l.mese) continue;
+          const mese = sposta ? piuMesi(l.mese, sposta) : l.mese;
+          const p: Partial<Lavoro> = {};
+          if (sposta && !chiuso(l)) {
+            Object.assign(p, {
+              mese,
+              scadenza: scadenzaReport(mese),
+              apreIl: apreIlReport(mese),
+            });
+            e.spostati += 1;
+          }
+          if (mese < primoMeseAperto && !chiuso(l)) {
+            Object.assign(p, chiudi({ ...l, mese }, mese));
+            e.chiusi += 1;
+          }
+          if (Object.keys(p).length) patch.set(l.id, p);
+        }
+        if (e.chiusi || e.spostati) esiti.push(e);
+        continue;
+      }
+
+      // ── I CANONI: ogni giro al suo mese ──
+      const posto = new Map<string, Lavoro>(); // mese → giro
+      const senzaMese: Lavoro[] = [];
+      let problema = "";
+      for (const l of elenco) {
+        const piano = pianoDiLavoro(l.id);
+        // lavoro VERO in corso (non basta lo stato «in corso»: resta
+        // acceso anche per le sole voci di avvio saltate)
+        const iniziato =
+          !chiuso(l) &&
+          stepDi(l).some(
+            (s) => (s.fatto && !s.saltato) || s.quando || (s.minuti ?? 0) > 0,
+          );
+        const ancora =
+          l.mese ?? piano?.mese ?? (iniziato ? meseOggi : undefined);
+        if (!ancora) {
+          senzaMese.push(l);
+          continue;
+        }
+        if (!mesi.includes(ancora)) {
+          problema = `il giro ${l.numeroGiro} è di ${etichettaMese(ancora)}, fuori dal contratto`;
+          break;
+        }
+        if (posto.has(ancora)) {
+          problema = `due giri su ${etichettaMese(ancora)}`;
+          break;
+        }
+        posto.set(ancora, l);
+      }
+      if (problema) {
+        esiti.push({ ...e, daGuardare: problema });
+        continue;
+      }
+      for (const mese of mesi) {
+        if (posto.has(mese)) continue;
+        const l = senzaMese.shift();
+        if (!l) break;
+        posto.set(mese, l);
+      }
+      // quelli che avanzano: via se intatti, altrimenti in coda
+      const avanzati: Lavoro[] = [];
+      for (const l of senzaMese) {
+        if (progettoIntatto(l)) {
+          via.push(l.id);
+          e.tolti += 1;
+        } else avanzati.push(l);
+      }
+      const totali = mesi.length + avanzati.length;
+      mesi.forEach((mese, i) => {
+        const l = posto.get(mese);
+        if (!l) return;
+        const p: Partial<Lavoro> = {};
+        if (l.numeroGiro !== i + 1) {
+          p.numeroGiro = i + 1;
+          e.rinumerati += 1;
+        }
+        if (l.giriTotali !== totali) p.giriTotali = totali;
+        if (mese < primoMeseAperto && !chiuso(l)) {
+          Object.assign(p, chiudi(l, mese));
+          e.chiusi += 1;
+        }
+        if (Object.keys(p).length) patch.set(l.id, p);
+      });
+      avanzati.forEach((l, i) => {
+        e.tenuti += 1;
+        patch.set(l.id, { numeroGiro: mesi.length + i + 1, giriTotali: totali });
+      });
+      if (e.chiusi || e.rinumerati || e.tolti || e.tenuti) esiti.push(e);
+    }
+  }
+
+  if (applica && (patch.size > 0 || via.length > 0)) {
+    const togli = new Set(via);
+    write(
+      read()
+        .filter((l) => !togli.has(l.id))
+        .map((l) => (patch.has(l.id) ? { ...l, ...patch.get(l.id) } : l)),
+    );
+    if (via.length) rimuoviPianiDeiProgetti(via);
+  }
+  return esiti;
 }
 
 /** L'AZIENDA RINOMINATA (07/10/2026): i suoi progetti prendono il nome

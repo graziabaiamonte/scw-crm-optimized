@@ -21,7 +21,14 @@ import {
   completaProgettiDiPreventivo,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
-import { useLavori } from "@/lib/lavori-store";
+import {
+  useLavori,
+  sistemaMesiPassati,
+  chiaveMese,
+  etichettaMese,
+  type ContrattoPerMesi,
+  type EsitoMesiPassati,
+} from "@/lib/lavori-store";
 import { useNotifiche, segnaNotificaLetta } from "@/lib/notifiche-store";
 import {
   contrattiInScadenza,
@@ -345,6 +352,7 @@ export function PannelloScadenzeContratti() {
 
   return (
     <div className="space-y-3">
+      <MesiPassati preventivi={preventivi} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-xs text-slate-500">
           I contratti accettati con la loro scadenza. «Giri» dice per ogni
@@ -449,6 +457,126 @@ export function PannelloScadenzeContratti() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/** I contratti con la loro finestra di giri nel CRM, per i mesi passati. */
+function contrattiPerMesi(preventivi: PreventivoInviato[]): ContrattoPerMesi[] {
+  return preventivi
+    .filter(
+      (p) =>
+        statoPreventivo(p) === "accettato" &&
+        !!p.contrattoFine &&
+        !!p.durataMesi &&
+        !!p.accettatoAt,
+    )
+    .map((p) => {
+      const da = [p.accettatoAt!, p.contrattoInizio]
+        .filter((x): x is string => !!x)
+        .map((x) => new Date(x))
+        .sort((a, b) => b.getTime() - a.getTime())[0];
+      return {
+        preventivoId: p.id,
+        cliente: p.cliente,
+        inizioGiri: chiaveMese(da),
+        mesi: mesiDelContratto(p),
+      };
+    });
+}
+
+/**
+ * I MESI PASSATI (08/10/2026): i giri dei mesi prima di questo, fatti
+ * fuori dal CRM, si chiudono come fatti; ogni giro va al suo mese e quelli
+ * in più (intatti) si tolgono. Prima si guarda cosa farebbe, poi si applica.
+ */
+function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
+  const meseAperto = chiaveMese(new Date());
+  const [anteprima, setAnteprima] = useState<EsitoMesiPassati[] | null>(null);
+  const [fatto, setFatto] = useState("");
+  const prova = () =>
+    sistemaMesiPassati(contrattiPerMesi(preventivi), meseAperto, false);
+  const daFare = anteprima?.filter((e) => !e.daGuardare) ?? [];
+  const daGuardare = anteprima?.filter((e) => e.daGuardare) ?? [];
+  const riga = (e: EsitoMesiPassati) =>
+    [
+      e.chiusi ? `${e.chiusi} chius${e.chiusi === 1 ? "o" : "i"} come fatt${e.chiusi === 1 ? "o" : "i"}` : "",
+      e.spostati ? `${e.spostati} spostati di mese` : "",
+      e.rinumerati ? `${e.rinumerati} rinumerati sul loro mese` : "",
+      e.tolti ? `${e.tolti} tolti (in più, mai toccati)` : "",
+      e.tenuti ? `${e.tenuti} in più ma lavorati: restano` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  return (
+    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs text-amber-950">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="max-w-3xl">
+          <strong>Mesi passati.</strong> I giri dei mesi prima di{" "}
+          {etichettaMese(meseAperto)} — fatti fuori dal CRM — si chiudono come
+          fatti (step «saltati», zero minuti: non contano nelle ore) e
+          spariscono dalla sveglia. Ogni giro va al suo mese; quelli in più si
+          tolgono solo se nessuno li ha toccati.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setFatto("");
+            setAnteprima(prova());
+          }}
+          className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
+        >
+          Guarda cosa farebbe
+        </button>
+      </div>
+      {anteprima && (
+        <>
+          {daFare.length === 0 && daGuardare.length === 0 && (
+            <p>Niente da sistemare: è già tutto a posto.</p>
+          )}
+          {daFare.length > 0 && (
+            <ul className="space-y-0.5">
+              {daFare.map((e) => (
+                <li key={`${e.preventivoId}${e.servizio}`}>
+                  <strong>{e.cliente}</strong> · {e.servizio}: {riga(e)}
+                </li>
+              ))}
+            </ul>
+          )}
+          {daGuardare.length > 0 && (
+            <ul className="space-y-0.5 text-red-800">
+              {daGuardare.map((e) => (
+                <li key={`${e.preventivoId}${e.servizio}`}>
+                  ⚠️ <strong>{e.cliente}</strong> · {e.servizio}: non lo tocco,{" "}
+                  {e.daGuardare}
+                </li>
+              ))}
+            </ul>
+          )}
+          {daFare.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const fatti = sistemaMesiPassati(
+                  contrattiPerMesi(preventivi),
+                  meseAperto,
+                  true,
+                );
+                const n = fatti.reduce((t, e) => t + e.chiusi, 0);
+                setAnteprima(null);
+                setFatto(
+                  `✓ Fatto: ${n} giri dei mesi passati chiusi, ${fatti.reduce((t, e) => t + e.tolti, 0)} tolti perché in più.`,
+                );
+              }}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+            >
+              Sì, chiudi i mesi passati
+            </button>
+          )}
+        </>
+      )}
+      {fatto && <p className="font-medium text-emerald-800">{fatto}</p>}
     </div>
   );
 }
