@@ -3,30 +3,42 @@
 // ⏳ CONTRATTI IN SCADENZA — la fascia in cima a ogni pagina (08/10/2026).
 // L'utente li vuole «molto visibili»: non basta la campana. Ogni contratto
 // dentro una soglia (90/60/30/7 giorni) compare qui al venditore e alla
-// Proprietà, col colore che si scalda man mano che la data si avvicina, e si
-// rinnova da qui. «Visto» lo nasconde fino alla soglia successiva (è la
-// stessa notifica della campana: segnarla letta lì o qui è uguale).
-import { useEffect, useState } from "react";
+// Proprietà, col colore che si scalda man mano che la data si avvicina.
+// Da qui si segna la disdetta o si rinnova; «Visto» lo nasconde fino alla
+// soglia successiva (è la stessa notifica della campana).
+// Qui gira anche il RINNOVO AUTOMATICO dei contratti arrivati alla scadenza.
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import {
   useArchivioPreventivi,
-  updateInviato,
   statoPreventivo,
   fineContratto,
+  fineScritta,
   mesiDelContratto,
+  completaProgettiDiPreventivo,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
+import { useLavori } from "@/lib/lavori-store";
 import { useNotifiche, segnaNotificaLetta } from "@/lib/notifiche-store";
 import {
   contrattiInScadenza,
   generaAvvisiScadenza,
   rinnovaContratto,
+  rinnovoAutomatico,
+  daRinnovareDaSoli,
+  destinatariScadenza,
   annullaUltimoRinnovo,
+  segnaDisdetta,
+  togliDisdetta,
+  salvaDateContratto,
   giorniAllaFine,
   sogliaDi,
+  termineDisdetta,
+  cosaSuccede,
+  giornoIso,
   fmtGiorno,
   DURATE_RINNOVO,
   type ContrattoInScadenza,
@@ -41,6 +53,12 @@ const STILE: Record<number, string> = {
 
 /** Quante righe si vedono prima del «mostra tutti». */
 const MAX_APERTI = 3;
+
+/** Le durate da offrire per un rinnovo: prima quella di casa, poi 12/24/36. */
+function durateDi(p: PreventivoInviato): number[] {
+  const prima = p.rinnovoAutoMesi ?? p.durataMesi ?? 12;
+  return [prima, ...DURATE_RINNOVO.filter((m) => m !== prima)];
+}
 
 export function AvvisiScadenzaContratti() {
   const chiSei = useChiSei();
@@ -64,6 +82,34 @@ export function AvvisiScadenzaContratti() {
     generaAvvisiScadenza(elenco, chiSei.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firma, chiSei?.id]);
+
+  // 🔁 IL RINNOVO AUTOMATICO: contratti arrivati alla scadenza, senza
+  // disdetta. Ci prova il CRM di chi riceve gli avvisi; il lucchetto sul
+  // database fa sì che lo faccia uno solo. Una volta per sessione e per
+  // scadenza, anche se la pagina si ridisegna.
+  const tentati = useRef(new Set<string>());
+  const scaduti = chiSei
+    ? daRinnovareDaSoli(preventivi).filter((p) =>
+        destinatariScadenza(p, team, gruppi).includes(chiSei.id),
+      )
+    : [];
+  const firmaScaduti = scaduti
+    .map((p) => `${p.id}:${giornoIso(fineContratto(p)!)}`)
+    .join("|");
+  useEffect(() => {
+    for (const p of scaduti) {
+      const k = `${p.id}:${giornoIso(fineContratto(p)!)}`;
+      if (tentati.current.has(k)) continue;
+      tentati.current.add(k);
+      void rinnovoAutomatico(p, team, gruppi).then((r) => {
+        if (r)
+          setEsito(
+            `🔁 ${p.cliente}: contratto rinnovato in automatico per ${p.rinnovoAutoMesi} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
+          );
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firmaScaduti]);
 
   if (!chiSei) return null;
   const daVedere = elenco.filter((c) => {
@@ -92,6 +138,12 @@ export function AvvisiScadenzaContratti() {
           key={c.chiave}
           c={c}
           onVisto={() => segnaNotificaLetta(c.chiave, chiSei.id)}
+          onDisdetta={() => {
+            segnaDisdetta(c.preventivo, team, gruppi);
+            setEsito(
+              `✋ ${c.preventivo.cliente}: disdetta segnata, il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova.`,
+            );
+          }}
           onRinnova={(mesi) => {
             const r = rinnovaContratto(c.preventivo, mesi, team, gruppi);
             setEsito(
@@ -117,188 +169,21 @@ export function AvvisiScadenzaContratti() {
   );
 }
 
-/**
- * LA SCADENZA DENTRO IL PREVENTIVO ACCETTATO: da quando, per quanti mesi,
- * fino a quando. La data di accettazione si corregge qui (i contratti
- * vecchi caricati a settembre erano partiti prima), e da qui si rinnova
- * o si toglie un rinnovo fatto per sbaglio.
- */
-export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
-  const team = useTeam();
-  const gruppi = useGruppi();
-  const [scelta, setScelta] = useState<number | null>(null);
-  const [annulla, setAnnulla] = useState(false);
-  const [esito, setEsito] = useState("");
-  if (statoPreventivo(p) !== "accettato" || !p.durataMesi) return null;
-  const fine = fineContratto(p);
-  const giorni = fine ? giorniAllaFine(fine) : null;
-  const soglia = giorni != null ? sogliaDi(giorni) : null;
-  const rinnovi = p.rinnovi ?? [];
-  const stessa = p.durataMesi;
-  const durate = [stessa, ...DURATE_RINNOVO.filter((m) => m !== stessa)];
-  const bottone =
-    "rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50";
-
-  return (
-    <div
-      className={cn(
-        "mt-2 space-y-1.5 rounded-lg border px-3 py-2 text-xs",
-        soglia ? STILE[soglia] : "border-slate-200 bg-slate-50 text-slate-700",
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="font-semibold">⏳ Contratto</span>
-        <label className="flex items-center gap-1">
-          accettato il
-          <input
-            type="date"
-            value={p.accettatoAt ? giornoLocale(new Date(p.accettatoAt)) : ""}
-            onChange={(e) => {
-              if (!e.target.value) return;
-              const [a, m, g] = e.target.value.split("-").map(Number);
-              updateInviato(p.id, {
-                accettatoAt: new Date(a, m - 1, g, 12).toISOString(),
-              });
-            }}
-            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-800"
-            aria-label="Data di accettazione del contratto"
-          />
-        </label>
-        <span>
-          {p.durataMesi} mesi
-          {rinnovi.length > 0 &&
-            ` + ${rinnovi.map((r) => `${r.mesi} di rinnovo`).join(" + ")} = ${mesiDelContratto(p)} mesi`}
-        </span>
-        <span>
-          {fine ? (
-            <>
-              scade il <strong>{fmtGiorno(fine)}</strong>
-              {giorni != null &&
-                (giorni < 0
-                  ? ` · scaduto da ${-giorni} giorn${giorni === -1 ? "o" : "i"}`
-                  : giorni === 0
-                    ? " · OGGI"
-                    : ` · tra ${giorni} giorn${giorni === 1 ? "o" : "i"}`)}
-            </>
-          ) : (
-            "manca la data di accettazione"
-          )}
-        </span>
-      </div>
-      {rinnovi.length > 0 && (
-        <div className="opacity-80">
-          Rinnovi:{" "}
-          {rinnovi
-            .map(
-              (r) =>
-                `${r.mesi} mesi il ${fmtGiorno(new Date(r.at))}${r.daNome ? ` (${r.daNome})` : ""}`,
-            )
-            .join(" · ")}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-1">
-        {scelta == null && !annulla && (
-          <>
-            <span className="font-medium">Rinnova:</span>
-            {durate.map((m, i) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  setEsito("");
-                  setScelta(m);
-                }}
-                className={bottone}
-              >
-                {m} mesi{i === 0 ? " (uguale)" : ""}
-              </button>
-            ))}
-            {rinnovi.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEsito("");
-                  setAnnulla(true);
-                }}
-                className="ml-2 text-[11px] underline opacity-80"
-              >
-                Togli l&apos;ultimo rinnovo
-              </button>
-            )}
-          </>
-        )}
-        {scelta != null && (
-          <>
-            <span className="font-medium">
-              Rinnovo di {scelta} mesi: la scadenza si sposta e nascono i giri
-              dei mesi nuovi. Confermi?
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const r = rinnovaContratto(p, scelta, team, gruppi);
-                setScelta(null);
-                setEsito(
-                  r.ostacolo
-                    ? `Rinnovato, ma i mesi nuovi non sono andati nella sveglia: ${r.ostacolo}`
-                    : `✓ Rinnovato per ${scelta} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
-                );
-              }}
-              className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
-            >
-              Sì, rinnova
-            </button>
-            <button type="button" onClick={() => setScelta(null)} className={bottone}>
-              Annulla
-            </button>
-          </>
-        )}
-        {annulla && (
-          <>
-            <span className="font-medium">
-              Tolgo il rinnovo di {rinnovi[rinnovi.length - 1]?.mesi} mesi: la
-              scadenza torna indietro e i mesi in più vanno via solo se nessuno
-              li ha toccati. Confermi?
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const r = annullaUltimoRinnovo(p);
-                setAnnulla(false);
-                setEsito(
-                  `✓ Rinnovo tolto${r.tolti > 0 ? ` · ${r.tolti} mesi tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} tenuti perché già lavorati` : ""}.`,
-                );
-              }}
-              className="rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700"
-            >
-              Sì, togli
-            </button>
-            <button type="button" onClick={() => setAnnulla(false)} className={bottone}>
-              Annulla
-            </button>
-          </>
-        )}
-        {esito && <span className="font-medium">{esito}</span>}
-      </div>
-    </div>
-  );
-}
-
-const giornoLocale = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
 function RigaScadenza({
   c,
   onVisto,
+  onDisdetta,
   onRinnova,
 }: {
   c: ContrattoInScadenza;
   onVisto: () => void;
+  onDisdetta: () => void;
   onRinnova: (mesi: number) => void;
 }) {
-  const [scelta, setScelta] = useState<number | null>(null);
-  const stessa = c.preventivo.durataMesi ?? 12;
-  const durate = [stessa, ...DURATE_RINNOVO.filter((m) => m !== stessa)];
+  // "disdetta" | numero di mesi del rinnovo | null
+  const [conferma, setConferma] = useState<"disdetta" | number | null>(null);
+  const p = c.preventivo;
+  const auto = !!p.rinnovoAutoMesi;
   const forte = c.soglia === 7;
   const bottone = cn(
     "rounded-md px-2 py-1 text-[11px] font-semibold",
@@ -306,6 +191,8 @@ function RigaScadenza({
       ? "bg-white/20 text-white hover:bg-white/30"
       : "bg-white/80 text-slate-800 ring-1 ring-black/10 hover:bg-white",
   );
+  const termine = termineDisdetta(c.fine);
+  const giorniTermine = giorniAllaFine(termine);
 
   return (
     <div
@@ -319,7 +206,7 @@ function RigaScadenza({
           <span className="mr-1.5 rounded-full bg-black/10 px-1.5 py-0.5 text-[10px] font-bold uppercase">
             {c.giorni === 0 ? "oggi" : `${c.giorni} gg`}
           </span>
-          Il contratto di <strong>{c.preventivo.cliente}</strong>{" "}
+          Il contratto di <strong>{p.cliente}</strong>{" "}
           {c.giorni === 0 ? (
             <strong>scade OGGI</strong>
           ) : (
@@ -327,26 +214,50 @@ function RigaScadenza({
               scade il <strong>{fmtGiorno(c.fine)}</strong>
             </>
           )}
-          <span className="opacity-75"> · avviso dei {c.soglia} giorni</span>
+          {auto ? (
+            <>
+              {" "}
+              e <strong>si rinnova da solo per {p.rinnovoAutoMesi} mesi</strong>{" "}
+              se il cliente non dà disdetta
+              <span className="opacity-75">
+                {" "}
+                · termine per la disdetta{" "}
+                {giorniTermine === 0
+                  ? "OGGI"
+                  : giorniTermine > 0
+                    ? `il ${fmtGiorno(termine)}`
+                    : `passato (${fmtGiorno(termine)})`}
+              </span>
+            </>
+          ) : (
+            <span className="opacity-75"> · avviso dei {c.soglia} giorni</span>
+          )}
         </span>
-        {scelta == null ? (
+        {conferma == null ? (
           <span className="flex flex-wrap items-center gap-1">
-            <span className="font-medium">Rinnova:</span>
-            {durate.map((m, i) => (
+            {auto && (
+              <button
+                type="button"
+                onClick={() => setConferma("disdetta")}
+                className={bottone}
+              >
+                Disdetta ricevuta
+              </button>
+            )}
+            <span className="font-medium">
+              {auto ? "Rinnova ora:" : "Rinnova:"}
+            </span>
+            {durateDi(p).map((m) => (
               <button
                 key={m}
                 type="button"
-                onClick={() => setScelta(m)}
+                onClick={() => setConferma(m)}
                 className={bottone}
-                title={i === 0 ? "La stessa durata del contratto" : undefined}
               >
-                {m} mesi{i === 0 ? " (uguale)" : ""}
+                {m} mesi
               </button>
             ))}
-            <Link
-              href={`/preventivi?apri=${c.preventivo.id}`}
-              className={bottone}
-            >
+            <Link href={`/preventivi?apri=${p.id}`} className={bottone}>
               Apri
             </Link>
             <button type="button" onClick={onVisto} className={bottone}>
@@ -356,30 +267,440 @@ function RigaScadenza({
         ) : (
           <span className="flex flex-wrap items-center gap-1">
             <span className="font-medium">
-              Rinnovo di {scelta} mesi: nascono i giri dei mesi nuovi. Confermi?
+              {conferma === "disdetta"
+                ? `Il cliente ha dato disdetta: il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova. Confermi?`
+                : `Rinnovo di ${conferma} mesi: la scadenza si sposta e nascono i giri dei mesi nuovi. Confermi?`}
             </span>
             <button
               type="button"
               onClick={() => {
-                onRinnova(scelta);
-                setScelta(null);
+                if (conferma === "disdetta") onDisdetta();
+                else onRinnova(conferma);
+                setConferma(null);
               }}
               className={cn(
                 bottone,
                 "bg-emerald-600 text-white ring-0 hover:bg-emerald-700",
               )}
             >
-              Sì, rinnova
+              Sì, confermo
             </button>
             <button
               type="button"
-              onClick={() => setScelta(null)}
+              onClick={() => setConferma(null)}
               className={bottone}
             >
               Annulla
             </button>
           </span>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * SUPER ADMIN › CONTRATTI (08/10/2026): tutti i contratti accettati con le
+ * loro date, quanti giri dovrebbero avere e quanti ne hanno. «Allinea»
+ * aggiunge i giri che mancano e toglie SOLO quelli mai toccati (quelli già
+ * lavorati restano, anche se oltre la fine: li valuta una persona).
+ * Serve dopo aver corretto le date in blocco (blocco 75), ma resta utile
+ * per controllare a colpo d'occhio.
+ */
+export function PannelloScadenzeContratti() {
+  const preventivi = useArchivioPreventivi();
+  const lavori = useLavori();
+  const [esiti, setEsiti] = useState<Record<string, string>>({});
+  const contratti = preventivi
+    .filter((p) => statoPreventivo(p) === "accettato" && !!fineScritta(p))
+    .map((p) => {
+      const giri = lavori.filter(
+        (l) => l.preventivoId === p.id && l.numeroGiro != null,
+      );
+      const serie = new Map<string, number>();
+      for (const l of giri) {
+        const k = `${l.servizioCodice}|${l.numeroPezzo ?? 1}`;
+        serie.set(k, (serie.get(k) ?? 0) + 1);
+      }
+      const attesi = p.durataMesi ? mesiDelContratto(p) : 0;
+      const fuori = [...serie.values()].filter((n) => n !== attesi).length;
+      return { p, fine: fineContratto(p)!, serie, attesi, fuori };
+    })
+    .sort((a, b) => a.fine.getTime() - b.fine.getTime());
+  const daAllineare = contratti.filter((c) => c.fuori > 0);
+
+  const allinea = (p: PreventivoInviato) => {
+    const e = completaProgettiDiPreventivo(p.id);
+    const testo = e.ostacolo
+      ? `non allineato: ${e.ostacolo}`
+      : [
+          e.aggiunti + e.nati > 0 ? `+${e.aggiunti + e.nati}` : "",
+          e.tolti > 0 ? `−${e.tolti}` : "",
+          e.tenuti > 0 ? `${e.tenuti} tenuti (già lavorati)` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || "già a posto";
+    setEsiti((x) => ({ ...x, [p.id]: testo }));
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="max-w-3xl text-xs text-slate-500">
+          I contratti accettati con la loro scadenza. «Giri» dice per ogni
+          canone quanti mesi ci sono nella sveglia contro quanti ne servono
+          (dal mese in cui il contratto è entrato nel CRM al mese prima della
+          fine). <strong>Allinea</strong> aggiunge quelli che mancano e toglie
+          solo quelli che nessuno ha toccato.
+        </p>
+        {daAllineare.length > 0 && (
+          <button
+            type="button"
+            onClick={() => daAllineare.forEach((c) => allinea(c.p))}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+          >
+            Allinea tutti ({daAllineare.length})
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-left text-slate-500">
+            <tr>
+              <th className="px-2 py-1.5">Cliente</th>
+              <th className="px-2 py-1.5">Dal</th>
+              <th className="px-2 py-1.5">Scade</th>
+              <th className="px-2 py-1.5">Rinnovo</th>
+              <th className="px-2 py-1.5">Giri (ci sono / servono)</th>
+              <th className="px-2 py-1.5"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {contratti.map(({ p, fine, serie, attesi, fuori }) => {
+              const g = giorniAllaFine(fine);
+              return (
+                <tr key={p.id} className="border-t border-slate-100">
+                  <td className="px-2 py-1.5 font-medium">
+                    <Link
+                      href={`/preventivi?apri=${p.id}`}
+                      className="hover:underline"
+                    >
+                      {p.cliente}
+                    </Link>
+                  </td>
+                  <td className="px-2 py-1.5">
+                    {fmtGiorno(new Date(p.contrattoInizio ?? p.accettatoAt ?? p.data))}
+                  </td>
+                  <td
+                    className={cn(
+                      "px-2 py-1.5",
+                      g < 0
+                        ? "text-slate-400"
+                        : g <= 30
+                          ? "font-semibold text-red-700"
+                          : g <= 90
+                            ? "font-semibold text-amber-700"
+                            : "",
+                    )}
+                  >
+                    {fmtGiorno(fine)}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    {p.disdettaAt
+                      ? "disdetta"
+                      : p.rinnovoAutoMesi
+                        ? `auto ${p.rinnovoAutoMesi} mesi`
+                        : "—"}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    {serie.size === 0
+                      ? "nessun canone"
+                      : [...serie.entries()]
+                          .map(([k, n]) => (
+                            <span
+                              key={k}
+                              className={cn(
+                                "mr-1.5 inline-block",
+                                n !== attesi && "font-semibold text-amber-700",
+                              )}
+                            >
+                              {k.split("|")[0]} {n}/{attesi}
+                            </span>
+                          ))}
+                  </td>
+                  <td className="px-2 py-1.5 text-right">
+                    {esiti[p.id] ? (
+                      <span className="text-emerald-700">{esiti[p.id]}</span>
+                    ) : (
+                      fuori > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => allinea(p)}
+                          className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50"
+                        >
+                          Allinea
+                        </button>
+                      )
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const dataInput = (iso?: string) =>
+  iso ? giornoIso(new Date(iso)) : "";
+/** «2027-07-01» del campo data → ISO a mezzogiorno (niente salti di giorno
+ *  col fuso orario). */
+const daInput = (v: string) => {
+  const [a, m, g] = v.split("-").map(Number);
+  return new Date(a, m - 1, g, 12).toISOString();
+};
+
+/**
+ * IL CONTRATTO DENTRO IL PREVENTIVO ACCETTATO: inizio e fine scritti, il
+ * rinnovo automatico, la disdetta, i rinnovi fatti. Le date si correggono
+ * qui (salvando, i giri si allineano ai mesi giusti).
+ */
+export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
+  const team = useTeam();
+  const gruppi = useGruppi();
+  const [bozza, setBozza] = useState<{
+    inizio?: string;
+    fine?: string;
+    auto?: string;
+  }>({});
+  const [conferma, setConferma] = useState<
+    "rinnovo" | "annulla" | "disdetta" | null
+  >(null);
+  const [mesiScelti, setMesiScelti] = useState(12);
+  const [esito, setEsito] = useState("");
+  const conFine = !!fineScritta(p);
+  if (statoPreventivo(p) !== "accettato" || (!p.durataMesi && !conFine))
+    return null;
+
+  const fine = fineContratto(p);
+  const giorni = fine ? giorniAllaFine(fine) : null;
+  const soglia = giorni != null && !p.disdettaAt ? sogliaDi(giorni) : null;
+  const rinnovi = p.rinnovi ?? [];
+  const valInizio = bozza.inizio ?? dataInput(p.contrattoInizio ?? p.accettatoAt);
+  const valFine = bozza.fine ?? dataInput(fineScritta(p)?.toISOString());
+  const valAuto = bozza.auto ?? String(p.rinnovoAutoMesi ?? 0);
+  const cambiate =
+    valInizio !== dataInput(p.contrattoInizio ?? p.accettatoAt) ||
+    valFine !== dataInput(fineScritta(p)?.toISOString()) ||
+    valAuto !== String(p.rinnovoAutoMesi ?? 0);
+  const bottone =
+    "rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 ring-1 ring-slate-300 hover:bg-slate-50";
+  const campo =
+    "rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs text-slate-800";
+
+  const salva = () => {
+    const e = salvaDateContratto(p, {
+      contrattoInizio: valInizio ? daInput(valInizio) : undefined,
+      contrattoFine: valFine ? daInput(valFine) : undefined,
+      rinnovoAutoMesi: Number(valAuto) || undefined,
+    });
+    setBozza({});
+    setEsito(
+      e.ostacolo
+        ? `Date salvate, ma i giri non si sono allineati: ${e.ostacolo}`
+        : `✓ Date salvate.${e.aggiunti + e.nati > 0 ? ` ${e.aggiunti + e.nati} mesi aggiunti nella sveglia.` : ""}${e.tolti > 0 ? ` ${e.tolti} tolti (nessuno li aveva toccati).` : ""}${e.tenuti > 0 ? ` ${e.tenuti} tenuti perché già lavorati.` : ""}`,
+    );
+  };
+
+  return (
+    <div
+      className={cn(
+        "mt-2 space-y-1.5 rounded-lg border px-3 py-2 text-xs",
+        soglia ? STILE[soglia] : "border-slate-200 bg-slate-50 text-slate-700",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold">⏳ Contratto</span>
+        <label className="flex items-center gap-1">
+          dal
+          <input
+            type="date"
+            value={valInizio}
+            onChange={(e) => setBozza((b) => ({ ...b, inizio: e.target.value }))}
+            className={campo}
+            aria-label="Inizio del contratto"
+          />
+        </label>
+        <label className="flex items-center gap-1">
+          al
+          <input
+            type="date"
+            value={valFine}
+            onChange={(e) => setBozza((b) => ({ ...b, fine: e.target.value }))}
+            className={campo}
+            aria-label="Fine del contratto"
+          />
+        </label>
+        <label className="flex items-center gap-1">
+          rinnovo automatico
+          <select
+            value={valAuto}
+            onChange={(e) => setBozza((b) => ({ ...b, auto: e.target.value }))}
+            className={campo}
+          >
+            <option value="0">no</option>
+            {[6, 12, 24, 36].map((m) => (
+              <option key={m} value={m}>
+                {m} mesi
+              </option>
+            ))}
+          </select>
+        </label>
+        {cambiate && (
+          <button
+            type="button"
+            onClick={salva}
+            className="rounded-md bg-slate-900 px-2 py-1 text-[11px] font-semibold text-white hover:bg-slate-700"
+          >
+            Salva le date
+          </button>
+        )}
+      </div>
+      <div>
+        {fine ? (
+          <>
+            {rinnovi.length > 0 ? "Con i rinnovi scade" : "Scade"} il{" "}
+            <strong>{fmtGiorno(fine)}</strong>
+            {giorni != null &&
+              (giorni < 0
+                ? ` · scaduto da ${-giorni} giorn${giorni === -1 ? "o" : "i"}`
+                : giorni === 0
+                  ? " · OGGI"
+                  : ` · tra ${giorni} giorn${giorni === 1 ? "o" : "i"}`)}
+            {" · "}
+            {cosaSuccede(p)}
+            {p.durataMesi
+              ? ` · ${mesiDelContratto(p)} mesi di lavoro nel CRM`
+              : ""}
+          </>
+        ) : (
+          "Manca la data di fine"
+        )}
+      </div>
+      {rinnovi.length > 0 && (
+        <div className="opacity-80">
+          Rinnovi:{" "}
+          {rinnovi
+            .map(
+              (r) =>
+                `${r.mesi} mesi il ${fmtGiorno(new Date(r.at))}${r.auto ? " (automatico)" : r.daNome ? ` (${r.daNome})` : ""}`,
+            )
+            .join(" · ")}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1">
+        {conferma == null && (
+          <>
+            <span className="font-medium">Rinnova ora:</span>
+            {durateDi(p).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setEsito("");
+                  setMesiScelti(m);
+                  setConferma("rinnovo");
+                }}
+                className={bottone}
+              >
+                {m} mesi
+              </button>
+            ))}
+            {p.disdettaAt ? (
+              <button
+                type="button"
+                onClick={() => {
+                  togliDisdetta(p);
+                  setEsito("✓ Disdetta tolta: il contratto torna a rinnovarsi da solo.");
+                }}
+                className="ml-2 text-[11px] underline opacity-80"
+              >
+                Togli la disdetta (segnata il {fmtGiorno(new Date(p.disdettaAt))})
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setEsito("");
+                  setConferma("disdetta");
+                }}
+                className={cn(bottone, "ml-2")}
+              >
+                Disdetta ricevuta
+              </button>
+            )}
+            {rinnovi.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEsito("");
+                  setConferma("annulla");
+                }}
+                className="ml-2 text-[11px] underline opacity-80"
+              >
+                Togli l&apos;ultimo rinnovo
+              </button>
+            )}
+          </>
+        )}
+        {conferma != null && (
+          <>
+            <span className="font-medium">
+              {conferma === "rinnovo" &&
+                `Rinnovo di ${mesiScelti} mesi: la scadenza si sposta e nascono i giri dei mesi nuovi. Confermi?`}
+              {conferma === "disdetta" &&
+                `Il cliente ha dato disdetta: il contratto finisce${fine ? ` il ${fmtGiorno(fine)}` : ""} e non si rinnova. Confermi?`}
+              {conferma === "annulla" &&
+                `Tolgo il rinnovo di ${rinnovi[rinnovi.length - 1]?.mesi} mesi: la scadenza torna indietro e i mesi in più vanno via solo se nessuno li ha toccati. Confermi?`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (conferma === "rinnovo") {
+                  const r = rinnovaContratto(p, mesiScelti, team, gruppi);
+                  setEsito(
+                    r.ostacolo
+                      ? `Rinnovato, ma i mesi nuovi non sono andati nella sveglia: ${r.ostacolo}`
+                      : `✓ Rinnovato per ${mesiScelti} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
+                  );
+                } else if (conferma === "disdetta") {
+                  segnaDisdetta(p, team, gruppi);
+                  setEsito("✓ Disdetta segnata: alla scadenza il contratto finisce.");
+                } else {
+                  const r = annullaUltimoRinnovo(p);
+                  setEsito(
+                    `✓ Rinnovo tolto${r.tolti > 0 ? ` · ${r.tolti} mesi tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} tenuti perché già lavorati` : ""}.`,
+                  );
+                }
+                setConferma(null);
+              }}
+              className={cn(
+                "rounded-md px-2 py-1 text-[11px] font-semibold text-white",
+                conferma === "rinnovo"
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-red-600 hover:bg-red-700",
+              )}
+            >
+              Sì, confermo
+            </button>
+            <button type="button" onClick={() => setConferma(null)} className={bottone}>
+              Annulla
+            </button>
+          </>
+        )}
+        {esito && <span className="font-medium">{esito}</span>}
       </div>
     </div>
   );

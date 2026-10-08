@@ -70,6 +70,7 @@ import {
   ostacoloAdAccettare,
   completaProgettiDiPreventivo,
   statoPreventivo,
+  piuMesi,
   STATI_PREVENTIVO,
   STATO_PREV_LABELS,
   STATO_PREV_BADGE,
@@ -380,7 +381,26 @@ export function PreventivoBuilder() {
     let id = prev.idArchivio;
     setEsitoVoci("");
     if (id) {
-      updateInviato(id, daArchiviare());
+      // DURATA CAMBIATA SU UN CONTRATTO GIÀ ACCETTATO (08/10/2026): la fine
+      // scritta segue (inizio + mesi nuovi), e con lei i giri
+      const durataCambiata =
+        !!inArchivio &&
+        statoPreventivo(inArchivio) === "accettato" &&
+        !!prev.durataMesi &&
+        prev.durataMesi !== inArchivio.durataMesi;
+      updateInviato(id, {
+        ...daArchiviare(),
+        ...(durataCambiata
+          ? {
+              contrattoFine: piuMesi(
+                inArchivio.contrattoInizio ??
+                  inArchivio.accettatoAt ??
+                  new Date().toISOString(),
+                prev.durataMesi!,
+              ).toISOString(),
+            }
+          : {}),
+      });
       // GIÀ ACCETTATO: le voci nuove diventano subito progetti nella
       // sveglia; quelle che avevano già il loro progetto non si toccano
       if (inArchivio && statoPreventivo(inArchivio) === "accettato") {

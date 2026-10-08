@@ -40,6 +40,7 @@ import {
 import { useLavori } from "@/lib/lavori-store";
 import { usePersone } from "@/lib/persone-store";
 import { cn } from "@/lib/utils";
+import { PannelloScadenzeContratti } from "@/components/avvisi-scadenza-contratti";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import {
@@ -113,6 +114,8 @@ const TABS: Tab[] = [
   // degli step in calendario.
   { key: "motivi", label: "Motivi duplica" },
   { key: "parametri", label: "Parametri" },
+  // I CONTRATTI (08/10/2026): scadenze, rinnovo automatico e giri a confronto
+  { key: "contratti", label: "Contratti" },
   // Le tre schede Documenti/Contratti/Microsoft sono diventate UNA (sera
   // del rientro, richiesta dell'utente: «per non fare confusione»): il
   // collegamento è uno solo, i siti sono due, la storia si legge in fila.
@@ -180,6 +183,7 @@ export default function SuperAdminPage() {
       {tab === "argomenti" && <PannelloArgomenti />}
       {tab === "motivi" && <PannelloMotivi />}
       {tab === "parametri" && <PannelloParametri />}
+      {tab === "contratti" && <PannelloScadenzeContratti />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}
       {tab === "google" && <PannelloGoogle />}

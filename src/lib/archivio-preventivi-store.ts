@@ -101,11 +101,24 @@ export type PreventivoInviato = {
    *  verde del contratto compilato. */
   durataMesi?: number;
   /** QUANDO IL CLIENTE HA ACCETTATO (08/10/2026, blocco 74): lo timbra il
-   *  primo passaggio ad «Accettato». Da qui + i mesi del contratto nasce la
-   *  scadenza; si corregge a mano se il contratto vero era partito prima. */
+   *  primo passaggio ad «Accettato». È anche il mese da cui partono i giri
+   *  nel CRM (quelli di prima, per i contratti caricati dopo, si erano fatti
+   *  fuori dal CRM). */
   accettatoAt?: string;
-  /** I RINNOVI (08/10/2026): la durata qui sopra resta quella del primo
-   *  periodo, che va nel contratto; ogni rinnovo aggiunge i suoi mesi. */
+  /** IL CONTRATTO SCRITTO (08/10/2026, blocco 75): inizio e fine del primo
+   *  periodo come stanno sul contratto. Per i contratti nuovi la fine la
+   *  propone il CRM all'accettazione (accettazione + durata); per quelli
+   *  già in corso l'ha data l'utente, ed è spesso diversa (13 mesi). */
+  contrattoInizio?: string;
+  contrattoFine?: string;
+  /** RINNOVO AUTOMATICO: di quanti mesi si rinnova da solo alla scadenza se
+   *  il cliente non dà disdetta (vuoto = non si rinnova da solo). */
+  rinnovoAutoMesi?: number;
+  /** quando il cliente ha dato disdetta: alla scadenza il contratto finisce */
+  disdettaAt?: string;
+  /** I RINNOVI fatti (a mano o in automatico): ognuno sposta la fine in
+   *  avanti dei suoi mesi. La durata qui sopra resta quella del primo
+   *  periodo, che è quella scritta nel contratto. */
   rinnovi?: RinnovoContratto[];
   assegnatiA?: string[]; // persone/gruppi del CRM da tenere informati
   data: string; // ISO
@@ -128,35 +141,76 @@ export type RinnovoContratto = {
   at: string;
   daId?: string;
   daNome?: string;
+  /** rinnovo fatto dal CRM da solo alla scadenza (niente disdetta) */
+  auto?: boolean;
+  /** la fine che questo rinnovo ha allungato (YYYY-MM-DD): impedisce di
+   *  rinnovare due volte la stessa scadenza */
+  perFine?: string;
 };
 
-/** Quanti mesi copre il contratto: il primo periodo più i rinnovi (0 se il
- *  preventivo non ha durata, cioè è tutto una tantum). */
-export function mesiDelContratto(p: PreventivoInviato): number {
-  if (!p.durataMesi) return 0;
-  return (
-    Math.round(p.durataMesi) +
-    (p.rinnovi ?? []).reduce((n, r) => n + Math.round(r.mesi), 0)
-  );
-}
-
-/**
- * LA SCADENZA DEL CONTRATTO (08/10/2026): giorno dell'accettazione + i mesi
- * del contratto, rinnovi compresi. Solo per i preventivi accettati che hanno
- * una durata; gli una tantum non scadono.
- */
-export function fineContratto(p: PreventivoInviato): Date | null {
-  const mesi = mesiDelContratto(p);
-  if (!mesi || !p.accettatoAt || statoPreventivo(p) !== "accettato") return null;
-  const d = new Date(p.accettatoAt);
+/** Una data + N mesi, a mezzanotte: il 31 gennaio + 1 mese è il 28 (o 29)
+ *  febbraio, non il 3 marzo. */
+export function piuMesi(data: Date | string, mesi: number): Date {
+  const d = new Date(data);
   const giorno = d.getDate();
   d.setHours(0, 0, 0, 0);
   d.setDate(1);
-  d.setMonth(d.getMonth() + mesi);
-  // il 31 gennaio + 1 mese è il 28 (o 29) febbraio, non il 3 marzo
+  d.setMonth(d.getMonth() + Math.round(mesi));
   const ultimo = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
   d.setDate(Math.min(giorno, ultimo));
   return d;
+}
+
+/** I mesi aggiunti dai rinnovi. */
+export function mesiDeiRinnovi(p: PreventivoInviato): number {
+  return (p.rinnovi ?? []).reduce((n, r) => n + Math.round(r.mesi), 0);
+}
+
+/** La fine del PRIMO periodo: quella scritta, o accettazione + durata. */
+export function fineScritta(p: PreventivoInviato): Date | null {
+  if (p.contrattoFine) {
+    const d = new Date(p.contrattoFine);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+  if (p.durataMesi && p.accettatoAt) return piuMesi(p.accettatoAt, p.durataMesi);
+  return null;
+}
+
+/**
+ * LA SCADENZA DEL CONTRATTO (08/10/2026): la fine scritta (o accettazione +
+ * durata) spostata in avanti dai rinnovi. Solo per i preventivi accettati;
+ * gli una tantum senza una fine scritta non scadono.
+ */
+export function fineContratto(p: PreventivoInviato): Date | null {
+  if (statoPreventivo(p) !== "accettato") return null;
+  const base = fineScritta(p);
+  if (!base) return null;
+  const extra = mesiDeiRinnovi(p);
+  return extra ? piuMesi(base, extra) : base;
+}
+
+/**
+ * QUANTI MESI DI LAVORO VANNO NEL CRM, cioè quanti giri per ogni canone:
+ * dal mese in cui il contratto è entrato nel CRM (o dal suo inizio, se
+ * parte dopo) fino al mese prima della scadenza. Accettato il 26/09 con
+ * fine 01/07/2027 → settembre…giugno = 10. Per un contratto nuovo
+ * (accettato oggi, fine = oggi + 12 mesi) torna esattamente 12.
+ * Senza date torna la vecchia regola: durata + rinnovi.
+ */
+export function mesiDelContratto(p: PreventivoInviato): number {
+  if (!p.durataMesi) return 0;
+  const fine = fineContratto(p);
+  const da = [p.accettatoAt, p.contrattoInizio]
+    .filter((x): x is string => !!x)
+    .map((x) => new Date(x))
+    .sort((a, b) => b.getTime() - a.getTime())[0];
+  if (!fine || !da) return Math.round(p.durataMesi) + mesiDeiRinnovi(p);
+  const mesi =
+    (fine.getFullYear() - da.getFullYear()) * 12 +
+    (fine.getMonth() - da.getMonth()) +
+    (fine.getDate() > da.getDate() ? 1 : 0);
+  return Math.max(1, mesi);
 }
 
 /** Lo stato del preventivo (i record vecchi non ce l'hanno: si ricava). */
@@ -287,9 +341,10 @@ export function cambiaStatoPreventivo(
       ? { inviatoAt: new Date().toISOString() }
       : {}),
     // la data dell'accettazione: anche lei una volta sola, ed è da qui che
-    // parte la scadenza del contratto (08/10/2026)
+    // parte la scadenza del contratto (08/10/2026) — se c'è una durata, la
+    // fine è accettazione + durata e si rinnova da sola di 12 mesi
     ...(stato === "accettato" && !p.accettatoAt
-      ? { accettatoAt: new Date().toISOString() }
+      ? accettazione(p)
       : {}),
   });
 
@@ -334,7 +389,23 @@ export function cambiaStatoPreventivo(
       });
   }
 
-  return generaPerPreventivo(p, false);
+  // il preventivo com'è ADESSO (con la data di accettazione e la fine)
+  return generaPerPreventivo(read().find((x) => x.id === id) ?? p, false);
+}
+
+/** Rinnovo automatico proposto per ogni contratto nuovo (mesi). */
+export const RINNOVO_AUTO_PREDEFINITO = 12;
+
+/** I campi che nascono con l'accettazione. */
+function accettazione(p: PreventivoInviato): Partial<PreventivoInviato> {
+  const ora = new Date().toISOString();
+  if (!p.durataMesi) return { accettatoAt: ora };
+  return {
+    accettatoAt: ora,
+    contrattoInizio: p.contrattoInizio ?? ora,
+    contrattoFine: p.contrattoFine ?? piuMesi(ora, p.durataMesi).toISOString(),
+    rinnovoAutoMesi: p.rinnovoAutoMesi ?? RINNOVO_AUTO_PREDEFINITO,
+  };
 }
 
 /**

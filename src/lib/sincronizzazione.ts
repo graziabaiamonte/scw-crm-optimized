@@ -748,6 +748,11 @@ const TABELLE: Tabella[] = [
       // 08/10/2026: la scadenza del contratto (blocco 74)
       ["accettatoAt", "accettato_at"],
       ["rinnovi", "rinnovi"],
+      // il contratto scritto, il rinnovo automatico, la disdetta (blocco 75)
+      ["contrattoInizio", "contratto_inizio"],
+      ["contrattoFine", "contratto_fine"],
+      ["rinnovoAutoMesi", "rinnovo_auto_mesi"],
+      ["disdettaAt", "disdetta_at"],
       ...FIRMA,
     ],
     figli: [
