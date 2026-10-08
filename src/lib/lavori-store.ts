@@ -1505,6 +1505,9 @@ export function allineaTitoli(
 export function allineaDurata(
   preventivoId: string,
   mesi: number,
+  /** il mese da cui partono i giri nel CRM ("2026-09"): i giri GIÀ CHIUSI
+   *  di mesi prima sono storia e non si contano (08/10/2026, Spatium) */
+  inizioGiri?: string,
 ): { aggiunti: number; tolti: number; tenuti: number } {
   const esito = { aggiunti: 0, tolti: 0, tenuti: 0 };
   mesi = Math.max(1, Math.round(mesi));
@@ -1526,10 +1529,16 @@ export function allineaDurata(
     const ultimo = elenco[elenco.length - 1].numeroGiro ?? elenco.length;
     const primo = elenco[0];
     const report = eProgettoReport(primo);
+    const storia = inizioGiri
+      ? elenco.filter(
+          (l) => !!l.mese && l.mese < inizioGiri && progettoChiuso(l),
+        ).length
+      : 0;
+    const mesiSerie = mesi + storia;
     // ── meno mesi: via solo gli intatti oltre la nuova fine ──
-    let tenutoFinoA = mesi;
+    let tenutoFinoA = mesiSerie;
     for (const l of elenco) {
-      if ((l.numeroGiro ?? 0) <= mesi) continue;
+      if ((l.numeroGiro ?? 0) <= mesiSerie) continue;
       if (intatto(l)) {
         daTogliere.push(l.id);
         esito.tolti += 1;
@@ -1542,8 +1551,8 @@ export function allineaDurata(
     // accorciando si può essere tenuto l'8 e tolti il 6 e il 7), copiato
     // dal primo della serie ──
     const presenti = new Set(elenco.map((l) => l.numeroGiro));
-    for (let g = 1; g <= Math.max(mesi, ultimo); g++) {
-      if (presenti.has(g) || g > mesi) continue;
+    for (let g = 1; g <= Math.max(mesiSerie, ultimo); g++) {
+      if (presenti.has(g) || g > mesiSerie) continue;
       const servizio = primo.servizioCodice
         ? getServizioByCodice(primo.servizioCodice)
         : undefined;
@@ -1620,7 +1629,7 @@ export function allineaDurata(
     }
     contatori.set(
       `${primo.servizioCodice}|${primo.numeroPezzo ?? 1}`,
-      Math.max(mesi, tenutoFinoA),
+      Math.max(mesiSerie, tenutoFinoA),
     );
   }
 

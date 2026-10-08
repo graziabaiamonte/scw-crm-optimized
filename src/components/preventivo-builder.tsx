@@ -70,7 +70,7 @@ import {
   ostacoloAdAccettare,
   completaProgettiDiPreventivo,
   statoPreventivo,
-  piuMesi,
+  scadenzaDi,
   STATI_PREVENTIVO,
   STATO_PREV_LABELS,
   STATO_PREV_BADGE,
@@ -392,7 +392,7 @@ export function PreventivoBuilder() {
         ...daArchiviare(),
         ...(durataCambiata
           ? {
-              contrattoFine: piuMesi(
+              contrattoFine: scadenzaDi(
                 inArchivio.contrattoInizio ??
                   inArchivio.accettatoAt ??
                   new Date().toISOString(),

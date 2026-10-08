@@ -8,6 +8,7 @@ import {
   generaTaskDaPreventivo,
   esistonoProgettiDiPreventivo,
   allineaDurata,
+  chiaveMese,
   togliVociTolte,
   allineaTitoli,
   rimuoviProgettiDiPreventivo,
@@ -166,14 +167,27 @@ export function mesiDeiRinnovi(p: PreventivoInviato): number {
   return (p.rinnovi ?? []).reduce((n, r) => n + Math.round(r.mesi), 0);
 }
 
-/** La fine del PRIMO periodo: quella scritta, o accettazione + durata. */
+/**
+ * LA SCADENZA DI UN CONTRATTO DI N MESI CHE PARTE IN UNA CERTA DATA (08/10/2026,
+ * regola dell'utente): il piano si prepara il mese prima, quindi un contratto
+ * «dal 1° gennaio al 1° febbraio dell'anno dopo» sono 12 piani — preparati da
+ * gennaio a dicembre, coprono febbraio → gennaio — e a gennaio non c'è più
+ * niente da fare. La scadenza è il 1° del mese DOPO l'ultimo mese coperto:
+ * mese d'inizio + N + 1. Accettato a ottobre per 12 mesi → 01/11 dell'anno dopo.
+ */
+export function scadenzaDi(inizio: Date | string, mesi: number): Date {
+  const d = new Date(inizio);
+  return new Date(d.getFullYear(), d.getMonth() + Math.round(mesi) + 1, 1);
+}
+
+/** La fine del PRIMO periodo: quella scritta, o quella di regola. */
 export function fineScritta(p: PreventivoInviato): Date | null {
   if (p.contrattoFine) {
     const d = new Date(p.contrattoFine);
     d.setHours(0, 0, 0, 0);
     return d;
   }
-  if (p.durataMesi && p.accettatoAt) return piuMesi(p.accettatoAt, p.durataMesi);
+  if (p.durataMesi && p.accettatoAt) return scadenzaDi(p.accettatoAt, p.durataMesi);
   return null;
 }
 
@@ -190,26 +204,35 @@ export function fineContratto(p: PreventivoInviato): Date | null {
   return extra ? piuMesi(base, extra) : base;
 }
 
+/** Da quando partono i giri nel CRM: dal mese in cui il contratto è entrato
+ *  nel CRM, o dal suo inizio se parte dopo. */
+export function inizioGiri(p: PreventivoInviato): Date | null {
+  return (
+    [p.accettatoAt, p.contrattoInizio]
+      .filter((x): x is string => !!x)
+      .map((x) => new Date(x))
+      .sort((a, b) => b.getTime() - a.getTime())[0] ?? null
+  );
+}
+
 /**
  * QUANTI MESI DI LAVORO VANNO NEL CRM, cioè quanti giri per ogni canone:
- * dal mese in cui il contratto è entrato nel CRM (o dal suo inizio, se
- * parte dopo) fino al mese prima della scadenza. Accettato il 26/09 con
- * fine 01/07/2027 → settembre…giugno = 10. Per un contratto nuovo
- * (accettato oggi, fine = oggi + 12 mesi) torna esattamente 12.
+ * dal mese in cui partono i giri fino a DUE mesi prima del mese della
+ * scadenza (08/10/2026, regola dell'utente: il piano si prepara il mese
+ * prima, e il mese prima della scadenza è l'ultimo coperto, non lavorato).
+ * Scadenza 01/07/2027, giri da settembre → settembre…maggio = 9. Un
+ * contratto nuovo di 12 mesi (scadenza di regola) torna esattamente 12.
  * Senza date torna la vecchia regola: durata + rinnovi.
  */
 export function mesiDelContratto(p: PreventivoInviato): number {
   if (!p.durataMesi) return 0;
   const fine = fineContratto(p);
-  const da = [p.accettatoAt, p.contrattoInizio]
-    .filter((x): x is string => !!x)
-    .map((x) => new Date(x))
-    .sort((a, b) => b.getTime() - a.getTime())[0];
+  const da = inizioGiri(p);
   if (!fine || !da) return Math.round(p.durataMesi) + mesiDeiRinnovi(p);
   const mesi =
     (fine.getFullYear() - da.getFullYear()) * 12 +
-    (fine.getMonth() - da.getMonth()) +
-    (fine.getDate() > da.getDate() ? 1 : 0);
+    (fine.getMonth() - da.getMonth()) -
+    1;
   return Math.max(1, mesi);
 }
 
@@ -403,7 +426,7 @@ function accettazione(p: PreventivoInviato): Partial<PreventivoInviato> {
   return {
     accettatoAt: ora,
     contrattoInizio: p.contrattoInizio ?? ora,
-    contrattoFine: p.contrattoFine ?? piuMesi(ora, p.durataMesi).toISOString(),
+    contrattoFine: p.contrattoFine ?? scadenzaDi(ora, p.durataMesi).toISOString(),
     rinnovoAutoMesi: p.rinnovoAutoMesi ?? RINNOVO_AUTO_PREDEFINITO,
   };
 }
@@ -449,8 +472,9 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
     p.righe.map((r) => ({ codice: r.codice, quantita: r.quantita })),
   );
   const mesi = mesiDelContratto(p);
+  const da = inizioGiri(p);
   const durata = mesi
-    ? allineaDurata(p.id, mesi)
+    ? allineaDurata(p.id, mesi, da ? chiaveMese(da) : undefined)
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
   return {
     nati,

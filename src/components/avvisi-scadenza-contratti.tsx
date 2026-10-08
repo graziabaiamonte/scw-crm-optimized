@@ -18,6 +18,7 @@ import {
   fineContratto,
   fineScritta,
   mesiDelContratto,
+  inizioGiri,
   completaProgettiDiPreventivo,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
@@ -26,6 +27,7 @@ import {
   sistemaMesiPassati,
   ricomponiSerie,
   giroVuotoChiuso,
+  progettoChiuso,
   type Lavoro,
   chiaveMese,
   etichettaMese,
@@ -324,8 +326,12 @@ export function PannelloScadenzeContratti() {
   const contratti = preventivi
     .filter((p) => statoPreventivo(p) === "accettato" && !!fineScritta(p))
     .map((p) => {
+      // i giri già chiusi di mesi prima dell'ingresso nel CRM sono storia
+      const da = inizioGiri(p);
+      const storia = (l: Lavoro) =>
+        !!da && !!l.mese && l.mese < chiaveMese(da) && progettoChiuso(l);
       const giri = lavori.filter(
-        (l) => l.preventivoId === p.id && l.numeroGiro != null,
+        (l) => l.preventivoId === p.id && l.numeroGiro != null && !storia(l),
       );
       const serie = new Map<string, number>();
       for (const l of giri) {
