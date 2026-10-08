@@ -1798,7 +1798,13 @@ export function sistemaMesiPassati(
           continue;
         }
         if (!mesi.includes(ancora)) {
-          problema = `il giro ${l.numeroGiro} è di ${etichettaMese(ancora)}, fuori dal contratto`;
+          // un giro GIÀ CHIUSO di un mese prima dell'ingresso nel CRM è
+          // storia (Spatium: agosto 2026): la serie non si rinumera, ma
+          // non è un problema da segnalare
+          problema =
+            chiuso(l) && ancora < c.inizioGiri
+              ? "storia"
+              : `il giro ${l.numeroGiro} è di ${etichettaMese(ancora)}, fuori dal contratto`;
           break;
         }
         if (posto.has(ancora)) {
@@ -1806,6 +1812,18 @@ export function sistemaMesiPassati(
           break;
         }
         posto.set(ancora, l);
+      }
+      if (problema === "storia") {
+        // si chiudono solo i giri ancora aperti dei mesi passati, senza
+        // spostare niente (se ce ne sono: di solito sono già chiusi)
+        for (const l of elenco) {
+          if (l.mese && l.mese < primoMeseAperto && !chiuso(l)) {
+            patch.set(l.id, chiudi(l, l.mese));
+            e.chiusi += 1;
+          }
+        }
+        if (e.chiusi) esiti.push(e);
+        continue;
       }
       if (problema) {
         esiti.push({ ...e, daGuardare: problema });
