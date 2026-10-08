@@ -1900,6 +1900,10 @@ async function riparaPianoDoppio(
   return true;
 }
 
+/** Quanti padri per pacchetto quando si spingono i loro figli (sezioni e
+ *  step dei progetti, righe dei piani…) o si cancellano a cascata. */
+const PACCHETTO_FIGLI = 20;
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -2015,50 +2019,65 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     }
     operazioni += padri.length;
 
-    const idCambiati = basi.map((l) => String(l.id)); // già ordinati
-    for (const f of t.figli ?? []) {
-      // via i figli vecchi dei padri cambiati (dove serve: certe cascate
-      // fanno da sole), poi dentro quelli attuali
-      if (f.cancellaPer) {
-        const { error: e1 } = await conPazienza(() =>
-          supabase.from(f.tabella).delete().in(f.cancellaPer!, idCambiati),
+    // A PACCHETTI (08/10/2026): «Allinea tutti» dei contratti ha cambiato
+    // 250 progetti insieme, e togliere e riscrivere in un colpo solo le
+    // sezioni e gli step di tutti superava il tempo massimo di un'istruzione
+    // del database («statement timeout»): la spinta falliva sempre uguale e
+    // non ne usciva più. Ora i figli viaggiano a pacchetti di padri.
+    for (let da = 0; da < basi.length; da += PACCHETTO_FIGLI) {
+      const lotto = basi.slice(da, da + PACCHETTO_FIGLI);
+      const idCambiati = lotto.map((l) => String(l.id)); // già ordinati
+      for (const f of t.figli ?? []) {
+        // via i figli vecchi dei padri cambiati (dove serve: certe cascate
+        // fanno da sole), poi dentro quelli attuali
+        if (f.cancellaPer) {
+          const { error: e1 } = await conPazienza(() =>
+            supabase.from(f.tabella).delete().in(f.cancellaPer!, idCambiati),
+          );
+          if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
+        }
+        const righe = lotto.flatMap((l) =>
+          f.estrai(l).map((r) => versoTabella(f.colonne, r)),
         );
-        if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
-      }
-      const righe = basi.flatMap((l) =>
-        f.estrai(l).map((r) => versoTabella(f.colonne, r)),
-      );
-      if (righe.length > 0) {
-        // UPSERT, non insert (27/08/2026): l'inserimento secco moriva di
-        // «duplicate key» (successo su progetto_step accettando il
-        // preventivo Canobbio) e una riga avvelenata bloccava la spinta di
-        // TUTTA la tabella. Con l'upsert una chiave già presente si
-        // AGGIORNA e la spinta converge da sola. Nello stesso lotto la
-        // chiave si de-duplica prima (l'upsert rifiuta la stessa riga due
-        // volte): vince l'ultima, come nella fusione.
-        const chiavi = (f.pk ?? "id").split(",");
-        const perChiave = new Map<string, Record_>();
-        for (const r of righe)
-          perChiave.set(chiavi.map((c) => String(r[c])).join(" "), r);
-        // stesso ordine per tutti, come per i padri
-        const ordinate = [...perChiave.entries()]
-          .sort((x, y) => x[0].localeCompare(y[0]))
-          .map(([, r]) => r);
-        const { error: e2 } = await conPazienza(() =>
-          supabase.from(f.tabella).upsert(ordinate, { onConflict: f.pk ?? "id" }),
-        );
-        if (e2) return fallito(`${f.tabella}: ${conDettaglio(e2)}`);
-        operazioni += ordinate.length;
+        if (righe.length > 0) {
+          // UPSERT, non insert (27/08/2026): l'inserimento secco moriva di
+          // «duplicate key» (successo su progetto_step accettando il
+          // preventivo Canobbio) e una riga avvelenata bloccava la spinta di
+          // TUTTA la tabella. Con l'upsert una chiave già presente si
+          // AGGIORNA e la spinta converge da sola. Nello stesso lotto la
+          // chiave si de-duplica prima (l'upsert rifiuta la stessa riga due
+          // volte): vince l'ultima, come nella fusione.
+          const chiavi = (f.pk ?? "id").split(",");
+          const perChiave = new Map<string, Record_>();
+          for (const r of righe)
+            perChiave.set(chiavi.map((c) => String(r[c])).join(" "), r);
+          // stesso ordine per tutti, come per i padri
+          const ordinate = [...perChiave.entries()]
+            .sort((x, y) => x[0].localeCompare(y[0]))
+            .map(([, r]) => r);
+          const { error: e2 } = await conPazienza(() =>
+            supabase.from(f.tabella).upsert(ordinate, { onConflict: f.pk ?? "id" }),
+          );
+          if (e2) return fallito(`${f.tabella}: ${conDettaglio(e2)}`);
+          operazioni += ordinate.length;
+        }
       }
     }
   }
 
   if (daCancellare.length > 0) {
-    // i figli cadono per cascata insieme al padre
-    const { error } = await conPazienza(() =>
-      supabase.from(t.tabella).delete().in(t.pkColonna ?? "id", [...daCancellare].sort()),
-    );
-    if (error) return fallito(`${t.tabella}: ${error.message}`);
+    // i figli cadono per cascata insieme al padre — anche qui a pacchetti,
+    // perché la cascata di cento progetti sono migliaia di step
+    const tutte = [...daCancellare].sort();
+    for (let da = 0; da < tutte.length; da += PACCHETTO_FIGLI) {
+      const { error } = await conPazienza(() =>
+        supabase
+          .from(t.tabella)
+          .delete()
+          .in(t.pkColonna ?? "id", tutte.slice(da, da + PACCHETTO_FIGLI)),
+      );
+      if (error) return fallito(`${t.tabella}: ${error.message}`);
+    }
     operazioni += daCancellare.length;
     // cancellate davvero: non sono più in sospeso
     for (const id of daCancellare) volute.delete(id);
