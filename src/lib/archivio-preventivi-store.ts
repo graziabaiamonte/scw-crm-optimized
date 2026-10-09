@@ -9,6 +9,7 @@ import {
   esistonoProgettiDiPreventivo,
   allineaDurata,
   allineaClienteDelPreventivo,
+  rendiMensiliISingoli,
   chiaveMese,
   togliVociTolte,
   allineaTitoli,
@@ -474,6 +475,9 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
     p.id,
     p.righe.map((r) => ({ codice: r.codice, quantita: r.quantita })),
   );
+  // i servizi diventati mensili dopo l'accettazione: il progetto singolo
+  // diventa il giro 1 e allineaDurata fa nascere gli altri mesi (09/10/2026)
+  if (mesiDelContratto(p)) rendiMensiliISingoli(p.id);
   const mesi = mesiDelContratto(p);
   const da = inizioGiri(p);
   const durata = mesi

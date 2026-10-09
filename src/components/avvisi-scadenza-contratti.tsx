@@ -26,6 +26,7 @@ import {
   useLavori,
   sistemaMesiPassati,
   ricomponiSerie,
+  singoliDaRendereMensili,
   unificaVociReport,
   STEP_REPORT,
   giroVuotoChiuso,
@@ -352,7 +353,9 @@ export function PannelloScadenzeContratti() {
       );
       const fuori =
         [...serie.values()].filter((n) => n !== attesi).length +
-        (altraAzienda ? 1 : 0);
+        (altraAzienda ? 1 : 0) +
+        // servizi diventati mensili dopo l'accettazione (progetto singolo)
+        (p.durataMesi ? singoliDaRendereMensili(p.id).length : 0);
       return { p, fine: fineContratto(p)!, serie, attesi, fuori };
     })
     .sort((a, b) => a.fine.getTime() - b.fine.getTime());

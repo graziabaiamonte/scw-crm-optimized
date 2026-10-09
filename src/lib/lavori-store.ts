@@ -1937,6 +1937,44 @@ export function sistemaMesiPassati(
 }
 
 /**
+ * I SERVIZI DIVENTATI MENSILI DOPO L'ACCETTAZIONE (09/10/2026, SEO e
+ * Gestione Web di Bluesynt, SEO di Mista e Foundry). Il 03/10 SEO e
+ * Gestione Web sono diventati canoni, ma i contratti accettati prima
+ * avevano già il loro progetto UNICO, e «Allinea» lavora solo sui giri.
+ * Questi sono i progetti singoli, MAI TOCCATI, di un servizio che oggi si
+ * ripete ogni mese, senza una serie dello stesso servizio accanto.
+ */
+export function singoliDaRendereMensili(preventivoId: string): Lavoro[] {
+  const tutti = read().filter((l) => l.preventivoId === preventivoId);
+  return tutti.filter((l) => {
+    if (l.numeroGiro != null || eProgettoReport(l) || !l.servizioCodice) return false;
+    const s = getServizioByCodice(l.servizioCodice);
+    if (!s || !ricorrenteMensileDi(s) || eCampagna(s)) return false;
+    if (!progettoIntatto(l)) return false;
+    return !tutti.some(
+      (x) =>
+        x.servizioCodice === l.servizioCodice &&
+        (x.numeroPezzo ?? 1) === (l.numeroPezzo ?? 1) &&
+        x.numeroGiro != null,
+    );
+  });
+}
+
+/** Il progetto singolo diventa il giro 1 della sua serie: gli altri mesi
+ *  li fa nascere subito dopo «allineaDurata». Torna quanti ne ha cambiati. */
+export function rendiMensiliISingoli(preventivoId: string): number {
+  const singoli = singoliDaRendereMensili(preventivoId);
+  if (singoli.length === 0) return 0;
+  const ids = new Set(singoli.map((l) => l.id));
+  write(
+    read().map((l) =>
+      ids.has(l.id) ? { ...l, numeroGiro: 1, giriTotali: 1 } : l,
+    ),
+  );
+  return ids.size;
+}
+
+/**
  * LE VOCI REPORT DI OGGI DIVENTANO IL PROMEMORIA UNICO (09/10/2026). Si
  * toccano solo quelle ancora aperte e mai iniziate (nessun punto spuntato
  * a mano): una voce già lavorata resta com'è. Con `applica` falso conta e
