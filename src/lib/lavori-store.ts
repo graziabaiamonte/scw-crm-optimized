@@ -472,6 +472,12 @@ export function fineDelMese(mese: string): Date {
 /** La sveglia lo mostra? I giri dei mesi lontani restano fuori dai piedi
  *  finché non si apre la loro finestra di preparazione. */
 export function finestraAperta(l: Lavoro, adesso: Date = new Date()): boolean {
+  // I REPORT DEL MESE SI VEDONO DAL 1° DEL LORO MESE (09/10/2026, decisione
+  // dell'utente): quello di ottobre da subito a ottobre, da fare entro il 5
+  // novembre. Lo dice il mese della voce, uguale per tutti — prima alcuni
+  // uscivano subito e altri l'ultimo giorno del mese.
+  if (l.servizioCodice === CODICE_REPORT && l.mese)
+    return primoDelMese(l.mese) <= adesso;
   return !l.apreIl || new Date(l.apreIl) <= adesso;
 }
 
@@ -882,8 +888,9 @@ function scadenzaReport(mese: string): string {
 }
 /** Compare nella sveglia l'ultimo giorno del mese che racconta. */
 function apreIlReport(mese: string): string {
+  // dal 09/10/2026 il 1° del suo mese (vedi finestraAperta)
   const [a, m] = mese.split("-").map(Number);
-  return new Date(a, m, 0, 0, 0, 0).toISOString();
+  return new Date(a, m - 1, 1, 0, 0, 0).toISOString();
 }
 /** Chi lavora quel cliente: le persone e le figure dei suoi progetti. */
 function chiLavoraIl(lavori: Lavoro[]): {
