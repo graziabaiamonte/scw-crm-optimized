@@ -1432,7 +1432,7 @@ function RigaStep({
       )}
 
       {noteAperte && (
-        <div className="mt-1.5">
+        <div className="mt-1 rounded bg-white/70 px-1.5 py-1">
           <NoteStep lavoroId={lavoro.id} stepId={s.id} />
         </div>
       )}
