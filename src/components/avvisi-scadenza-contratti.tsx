@@ -26,6 +26,8 @@ import {
   useLavori,
   sistemaMesiPassati,
   ricomponiSerie,
+  unificaVociReport,
+  STEP_REPORT,
   giroVuotoChiuso,
   progettoChiuso,
   type Lavoro,
@@ -372,6 +374,7 @@ export function PannelloScadenzeContratti() {
 
   return (
     <div className="space-y-3">
+      <ReportUnico />
       <SerieDaRicomporre preventivi={preventivi} />
       <MesiPassati preventivi={preventivi} />
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -478,6 +481,44 @@ export function PannelloScadenzeContratti() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+/**
+ * IL REPORT DIVENTA UN PROMEMORIA SOLO (09/10/2026): le voci report aperte e
+ * mai iniziate passano al passo unico «Fare i report del mese». Il riquadro
+ * c'è finché ce n'è qualcuna da trasformare.
+ */
+function ReportUnico() {
+  // si ridisegna quando cambiano i progetti
+  useLavori();
+  const [fatto, setFatto] = useState("");
+  const quante = unificaVociReport(false);
+  if (quante === 0 && !fatto) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-violet-200 bg-violet-50/60 p-3 text-xs text-violet-950">
+      {quante > 0 ? (
+        <>
+          <p className="max-w-3xl">
+            <strong>Report: un solo promemoria.</strong> {quante} voci «Report
+            mensile» ancora da fare hanno un punto per servizio: diventano un
+            passo solo, «{STEP_REPORT}». Quelle già iniziate restano com'erano.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              const n = unificaVociReport(true);
+              setFatto(`✓ ${n} voci report trasformate nel promemoria unico.`);
+            }}
+            className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700"
+          >
+            Trasforma ({quante})
+          </button>
+        </>
+      ) : (
+        <p className="font-medium text-emerald-800">{fatto}</p>
+      )}
     </div>
   );
 }

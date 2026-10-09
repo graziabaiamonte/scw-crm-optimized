@@ -839,6 +839,34 @@ export const PREFISSO_REPORT = "report-di:";
 export function eProgettoReport(l: Pick<Lavoro, "servizioCodice">): boolean {
   return l.servizioCodice === CODICE_REPORT;
 }
+
+/**
+ * IL REPORT È UN PROMEMORIA SOLO (09/10/2026, decisione dell'utente): «1
+ * solo per tutti i servizi, è solo un remind». Niente più un punto per
+ * canone o per lavoro: una voce al mese con un solo step.
+ *  · contratti con servizi mensili: una voce ogni mese per la durata;
+ *  · lavori una tantum: la voce del mese in cui il lavoro si chiude, solo
+ *    se quel cliente quel mese non ne ha già una (dieci lavori chiusi
+ *    nello stesso mese = un report).
+ */
+export const STEP_REPORT = "Fare i report del mese (tutti i servizi)";
+const RIGA_REPORT_UNICO = `${PREFISSO_REPORT}mese`;
+export function sezioniReport(): SezioneProgetto[] {
+  return [
+    {
+      id: crypto.randomUUID(),
+      nome: SEZIONE_REPORT,
+      step: [
+        {
+          id: crypto.randomUUID(),
+          testo: STEP_REPORT,
+          fatto: false,
+          rigaPianoId: RIGA_REPORT_UNICO,
+        },
+      ],
+    },
+  ];
+}
 /** "2026-10" della data data, nell'ora di qui. */
 function meseDi(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -904,43 +932,21 @@ function baseReport(
 function segnaNelReport(l: Lavoro) {
   if (!l.preventivoId || l.numeroGiro != null || eProgettoReport(l)) return;
   const mese = meseDi(new Date());
-  const segno = `${PREFISSO_REPORT}${l.id}`;
-  const tutti = read();
-  if (
-    tutti.some((x) =>
-      (x.sezioni ?? []).some((s) => s.step.some((st) => st.rigaPianoId === segno)),
-    )
-  )
-    return;
-  const pezzo =
-    l.pezziTotali && l.pezziTotali > 1 ? ` (${l.numeroPezzo} di ${l.pezziTotali})` : "";
-  const punto: StepProgetto = {
-    id: crypto.randomUUID(),
-    testo: `Report ${l.titolo}${pezzo}`,
-    fatto: false,
-    rigaPianoId: segno,
-  };
-  const rep = tutti.find(
-    (x) => x.preventivoId === l.preventivoId && eProgettoReport(x) && x.mese === mese,
+  // c'è già il report di questo mese per questo cliente (da un contratto
+  // mensile o da un altro lavoro chiuso): basta quello
+  const gia = read().some(
+    (x) =>
+      eProgettoReport(x) &&
+      x.mese === mese &&
+      (l.clienteId
+        ? x.clienteId === l.clienteId
+        : x.preventivoId === l.preventivoId),
   );
-  if (rep) {
-    const sezioni = (rep.sezioni ?? []).length
-      ? (rep.sezioni ?? []).map((s, i) =>
-          i === 0 ? { ...s, step: [...s.step, punto] } : s,
-        )
-      : [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: [punto] }];
-    // un punto nuovo riapre la voce, se era già stata chiusa
-    updateLavoro(rep.id, {
-      sezioni,
-      stato: "in_corso",
-      fatto: false,
-      completatoAt: undefined,
-    });
-    return;
-  }
+  if (gia) return;
   addLavoro({
     ...baseReport(l.cliente, l.clienteId, l.preventivoId, mese, chiLavoraIl([l])),
-    sezioni: [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: [punto] }],
+    apreIl: apreIlReport(mese),
+    sezioni: sezioniReport(),
   });
 }
 
@@ -1177,28 +1183,9 @@ export function generaTaskDaPreventivo(params: {
         (l) => l.preventivoId === params.preventivoId && eProgettoReport(l),
       )
     : [];
-  if (canoni.size > 0 && reportEsistenti.length > 0) {
-    const adesso = meseDi(new Date());
-    for (const rep of reportEsistenti) {
-      if (rep.stato === "completato" || (rep.mese ?? "") < adesso) continue;
-      const ci = new Set(stepDi(rep).map((s) => s.rigaPianoId));
-      const nuovi = [...canoni]
-        .filter(([codice]) => !ci.has(`${PREFISSO_REPORT}canone:${codice}`))
-        .map(([codice, nome]) => ({
-          id: crypto.randomUUID(),
-          testo: `Report ${nome}`,
-          fatto: false,
-          rigaPianoId: `${PREFISSO_REPORT}canone:${codice}`,
-        }));
-      if (nuovi.length === 0) continue;
-      const sezioni = (rep.sezioni ?? []).length
-        ? (rep.sezioni ?? []).map((s, i) =>
-            i === 0 ? { ...s, step: [...s.step, ...nuovi] } : s,
-          )
-        : [{ id: crypto.randomUUID(), nome: SEZIONE_REPORT, step: nuovi }];
-      updateLavoro(rep.id, { sezioni });
-    }
-  } else if (canoni.size > 0) {
+  // dal 09/10/2026 un canone aggiunto dopo non aggiunge punti: il
+  // promemoria è uno solo per tutti i servizi
+  if (canoni.size > 0 && reportEsistenti.length === 0) {
     const mesi = Math.max(1, Math.round(params.durataMesi ?? 1));
     const primo = meseDi(new Date());
     const chi = chiLavoraIl(creati);
@@ -1211,18 +1198,7 @@ export function generaTaskDaPreventivo(params: {
           giriTotali: mesi,
           // il primo si vede subito, gli altri l'ultimo giorno del loro mese
           apreIl: g === 1 ? undefined : apreIlReport(mese),
-          sezioni: [
-            {
-              id: crypto.randomUUID(),
-              nome: SEZIONE_REPORT,
-              step: [...canoni].map(([codice, nome]) => ({
-                id: crypto.randomUUID(),
-                testo: `Report ${nome}`,
-                fatto: false,
-                rigaPianoId: `${PREFISSO_REPORT}canone:${codice}`,
-              })),
-            },
-          ],
+          sezioni: sezioniReport(),
         }),
       );
     }
@@ -1644,22 +1620,8 @@ export function allineaDurata(
         : undefined;
       let sezioni: SezioneProgetto[];
       if (report) {
-        // i report ripartono dai punti dei CANONI (gli una tantum no)
-        const punti = stepDi(primo).filter((s) =>
-          s.rigaPianoId?.startsWith(`${PREFISSO_REPORT}canone:`),
-        );
-        sezioni = [
-          {
-            id: crypto.randomUUID(),
-            nome: SEZIONE_REPORT,
-            step: punti.map((s) => ({
-              id: crypto.randomUUID(),
-              testo: s.testo,
-              fatto: false,
-              rigaPianoId: s.rigaPianoId,
-            })),
-          },
-        ];
+        // il promemoria unico del mese (09/10/2026)
+        sezioni = sezioniReport();
       } else if (servizio) {
         sezioni = sezioniDi(servizio).map((sez) => ({
           id: crypto.randomUUID(),
@@ -1972,6 +1934,31 @@ export function sistemaMesiPassati(
     if (via.length) rimuoviPianiDeiProgetti(via);
   }
   return esiti;
+}
+
+/**
+ * LE VOCI REPORT DI OGGI DIVENTANO IL PROMEMORIA UNICO (09/10/2026). Si
+ * toccano solo quelle ancora aperte e mai iniziate (nessun punto spuntato
+ * a mano): una voce già lavorata resta com'è. Con `applica` falso conta e
+ * basta.
+ */
+export function unificaVociReport(applica: boolean): number {
+  const tutti = read();
+  const da = tutti.filter((l) => {
+    if (!eProgettoReport(l) || l.stato === "completato" || l.fatto) return false;
+    const step = stepDi(l);
+    if (step.some((s) => s.fatto && !s.saltato)) return false;
+    return !(step.length === 1 && step[0].testo === STEP_REPORT);
+  });
+  if (applica && da.length) {
+    const ids = new Set(da.map((l) => l.id));
+    write(
+      tutti.map((l) =>
+        ids.has(l.id) ? { ...l, sezioni: sezioniReport(), stato: "da_fare" } : l,
+      ),
+    );
+  }
+  return da.length;
 }
 
 /** Un giro chiuso rimasto VUOTO: completato, senza step e senza un piano
