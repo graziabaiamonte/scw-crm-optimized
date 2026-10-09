@@ -31,6 +31,7 @@ import {
   useSpuntaRicordata,
 } from "@/lib/calendari-incrociati";
 import { cn } from "@/lib/utils";
+import { NoteStep } from "@/components/note-step";
 import {
   registraModifica,
   scriviMotivo,
@@ -4170,6 +4171,14 @@ function PannelloStep({
           }}
         />
       )}
+
+      {/* LE NOTE DELLO STEP (09/10/2026): le stesse della sveglia */}
+      <div className="space-y-1">
+        <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          📝 Note sullo step
+        </span>
+        <NoteStep lavoroId={lavoro.id} stepId={s.id} />
+      </div>
 
       {errore ? (
         <p className="text-[11px] font-medium text-red-700">{errore}</p>

@@ -892,6 +892,8 @@ const TABELLE: Tabella[] = [
           ["duplicatoDa", "duplicato_da"],
           ["rigaPianoOrigine", "riga_piano_origine"],
           ["motivoTipo", "motivo_tipo"],
+          // 09/10/2026: le note degli operatori sullo step (blocco 79)
+          ["note", "note"],
         ],
       },
     ],

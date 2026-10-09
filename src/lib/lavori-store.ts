@@ -119,6 +119,18 @@ export type StepProgetto = {
    * degli step fatti. Colonna `saltato` (blocco 30).
    */
   saltato?: boolean;
+  /** LE NOTE DEGLI OPERATORI (09/10/2026, richiesta dell'utente): un
+   *  piccolo diario sullo step, dalla sveglia e dal calendario. Ognuna con
+   *  chi l'ha scritta e quando. Colonna `note` (blocco 79). */
+  note?: NotaStep[];
+};
+
+export type NotaStep = {
+  id: string;
+  testo: string;
+  at: string;
+  daId?: string;
+  daNome?: string;
 };
 
 export type SezioneProgetto = {
@@ -475,6 +487,56 @@ export function titoloProgetto(l: Lavoro): string {
     ? ` · ${etichettaMese(l.mese)}`
     : "";
   return `${l.cliente ? `${l.cliente} · ` : ""}${l.titolo}${pezzo}${mese}`;
+}
+
+/** Cambia SOLO le note di uno step: niente stato del progetto ricalcolato,
+ *  niente timbri sul piano — una nota non sposta il lavoro. */
+function scriviNote(
+  lavoroId: string,
+  stepId: string,
+  cambia: (note: NotaStep[]) => NotaStep[],
+) {
+  write(
+    read().map((l) =>
+      l.id !== lavoroId || !l.sezioni
+        ? l
+        : {
+            ...l,
+            sezioni: l.sezioni.map((sez) => ({
+              ...sez,
+              step: sez.step.map((st) =>
+                st.id === stepId ? { ...st, note: cambia(st.note ?? []) } : st,
+              ),
+            })),
+          },
+    ),
+  );
+}
+
+/** Aggiunge una nota allo step (in fondo: si legge in ordine di tempo). */
+export function aggiungiNotaStep(
+  lavoroId: string,
+  stepId: string,
+  testo: string,
+  chi: { id?: string; nome?: string } | null,
+) {
+  const t = testo.trim();
+  if (!t) return;
+  scriviNote(lavoroId, stepId, (note) => [
+    ...note,
+    {
+      id: crypto.randomUUID(),
+      testo: t,
+      at: new Date().toISOString(),
+      daId: chi?.id,
+      daNome: chi?.nome,
+    },
+  ]);
+}
+
+/** Toglie una nota (chi l'ha scritta o la Proprietà). */
+export function togliNotaStep(lavoroId: string, stepId: string, notaId: string) {
+  scriviNote(lavoroId, stepId, (note) => note.filter((n) => n.id !== notaId));
 }
 
 /** Modifica uno step del progetto (programmazione, conclusione, tempo). */
@@ -1372,7 +1434,8 @@ export function progettoIntatto(l: Lavoro): boolean {
         (s.fatto && !s.saltato) ||
         s.quando ||
         (s.minuti ?? 0) > 0 ||
-        s.duplicatoDa,
+        s.duplicatoDa ||
+        (s.note?.length ?? 0) > 0,
     )
   )
     return false;

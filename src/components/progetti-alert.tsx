@@ -22,8 +22,10 @@ import {
   Trash2,
   CalendarRange,
   Search,
+  StickyNote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { NoteStep } from "@/components/note-step";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
@@ -1025,6 +1027,9 @@ function RigaStep({
   // LA DOMANDA SULL'AVVIO (09/09/2026): compare una volta sola, appena
   // questa spunta chiude la check-list di avvio del primo mese lavorato
   const [chiedi, setChiedi] = useState(false);
+  // LE NOTE DELLO STEP (09/10/2026): un diario di poche righe, a richiesta
+  const [noteAperte, setNoteAperte] = useState(false);
+  const quanteNote = s.note?.length ?? 0;
   const controllaAvvio = () => {
     if (avvioDaChiedere(getLavoro(lavoro.id))) setChiedi(true);
   };
@@ -1043,7 +1048,7 @@ function RigaStep({
   const giuIlDito = (ev: React.PointerEvent) => {
     if (!lavorabile) return;
     // sui pulsanti della riga il trascinamento non parte
-    if ((ev.target as HTMLElement).closest("button,select,input")) return;
+    if ((ev.target as HTMLElement).closest("button,select,input,textarea")) return;
     trascino.current = { x: ev.clientX, y: ev.clientY, mosso: false };
     try {
       (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
@@ -1194,6 +1199,24 @@ function RigaStep({
             fatta il primo mese
           </span>
         )}
+
+        {/* Le note: si vedono e si scrivono sempre, anche a step chiuso o
+            bloccato — non toccano il lavoro */}
+        <button
+          type="button"
+          onClick={() => setNoteAperte((v) => !v)}
+          title={quanteNote ? `${quanteNote} note — aprile` : "Scrivi una nota"}
+          className={cn(
+            "inline-flex h-5 shrink-0 items-center gap-0.5 rounded px-1 text-[10px] font-semibold",
+            quanteNote
+              ? "bg-amber-200/80 text-amber-900 hover:bg-amber-200"
+              : "bg-white/70 text-slate-500 hover:bg-white",
+            noteAperte && "ring-1 ring-slate-400",
+          )}
+        >
+          <StickyNote className="h-3 w-3" />
+          {quanteNote > 0 && quanteNote}
+        </button>
 
         {/* Quando è e quanto dura: sempre visibile una volta programmato */}
         {s.quando && (
@@ -1405,6 +1428,12 @@ function RigaStep({
               No, ogni mese
             </button>
           </div>
+        </div>
+      )}
+
+      {noteAperte && (
+        <div className="mt-1.5">
+          <NoteStep lavoroId={lavoro.id} stepId={s.id} />
         </div>
       )}
 
