@@ -28,6 +28,7 @@ import {
   rimuoviPianiDeiProgetti,
   rinominaClienteNeiPiani,
   rinominaServizioNelPiano,
+  spostaClienteNeiPiani,
 } from "@/lib/piani-store";
 import {
   STEP_FINE_CAMPAGNA,
@@ -2027,6 +2028,43 @@ export function ricomponiSerie(params: {
   if (via.size) rimuoviPianiDeiProgetti([...via]);
   const e = allineaDurata(params.preventivoId, params.mesi);
   return { tolti: via.size, aggiunti: e.aggiunti };
+}
+
+/**
+ * IL PREVENTIVO PASSATO A UN'ALTRA AZIENDA DOPO L'ACCETTAZIONE (09/10/2026,
+ * caso Unione Sportiva Novese: accettato quando il cliente era ancora
+ * Creattiva, i suoi 24 progetti restavano sotto Creattiva). I progetti e i
+ * loro piani seguono l'azienda del preventivo. Cambia SOLO a chi sono
+ * intestati, nient'altro. Torna quanti progetti ha spostato.
+ */
+export function allineaClienteDelPreventivo(
+  preventivoId: string,
+  clienteId: string | undefined,
+  nome: string,
+): number {
+  if (!clienteId && !nome.trim()) return 0;
+  const tutti = read();
+  const spostare = tutti.filter(
+    (l) =>
+      l.preventivoId === preventivoId &&
+      ((!!clienteId && l.clienteId !== clienteId) ||
+        (!!nome.trim() && l.cliente !== nome)),
+  );
+  if (spostare.length === 0) return 0;
+  const ids = new Set(spostare.map((l) => l.id));
+  write(
+    tutti.map((l) =>
+      ids.has(l.id)
+        ? {
+            ...l,
+            ...(clienteId ? { clienteId } : {}),
+            ...(nome.trim() ? { cliente: nome } : {}),
+          }
+        : l,
+    ),
+  );
+  spostaClienteNeiPiani([...ids], clienteId, nome.trim() || spostare[0].cliente || "");
+  return ids.size;
 }
 
 /** L'AZIENDA RINOMINATA (07/10/2026): i suoi progetti prendono il nome

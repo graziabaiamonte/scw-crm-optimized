@@ -339,7 +339,18 @@ export function PannelloScadenzeContratti() {
         serie.set(k, (serie.get(k) ?? 0) + 1);
       }
       const attesi = p.durataMesi ? mesiDelContratto(p) : 0;
-      const fuori = [...serie.values()].filter((n) => n !== attesi).length;
+      // progetti intestati a un'altra azienda (preventivo cambiato dopo
+      // l'accettazione): anche loro si sistemano con «Allinea»
+      const altraAzienda = lavori.some(
+        (l) =>
+          l.preventivoId === p.id &&
+          !!p.contattoId &&
+          !!l.clienteId &&
+          l.clienteId !== p.contattoId,
+      );
+      const fuori =
+        [...serie.values()].filter((n) => n !== attesi).length +
+        (altraAzienda ? 1 : 0);
       return { p, fine: fineContratto(p)!, serie, attesi, fuori };
     })
     .sort((a, b) => a.fine.getTime() - b.fine.getTime());

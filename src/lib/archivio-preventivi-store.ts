@@ -8,6 +8,7 @@ import {
   generaTaskDaPreventivo,
   esistonoProgettiDiPreventivo,
   allineaDurata,
+  allineaClienteDelPreventivo,
   chiaveMese,
   togliVociTolte,
   allineaTitoli,
@@ -461,6 +462,8 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const ostacolo = ostacoloAdAccettare(p);
   if (ostacolo) return { ...vuoto, ostacolo };
   const nati = generaPerPreventivo(p, true);
+  // l'AZIENDA cambiata dopo l'accettazione: progetti e piani la seguono
+  allineaClienteDelPreventivo(p.id, p.contattoId, p.cliente);
   // le voci RINOMINATE (07/10/2026): i progetti prendono il nome nuovo
   const rinominati = allineaTitoli(
     p.id,

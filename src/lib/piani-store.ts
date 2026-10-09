@@ -316,6 +316,29 @@ export function rinominaClienteNeiPiani(lavoroIds: string[], nome: string) {
   );
 }
 
+/** IL PREVENTIVO PASSATO A UN'ALTRA AZIENDA (09/10/2026, caso Unione Sportiva
+ *  Novese finita sotto Creattiva): i piani dei suoi progetti la seguono. */
+export function spostaClienteNeiPiani(
+  lavoroIds: string[],
+  clienteId: string | undefined,
+  nome: string,
+) {
+  if (lavoroIds.length === 0) return;
+  const suoi = new Set(lavoroIds);
+  const tutti = read();
+  const cambia = (p: (typeof tutti)[number]) =>
+    suoi.has(p.lavoroId) &&
+    (p.clienteNome !== nome || (!!clienteId && p.clienteId !== clienteId));
+  if (!tutti.some(cambia)) return;
+  write(
+    tutti.map((p) =>
+      cambia(p)
+        ? { ...p, clienteNome: nome, ...(clienteId ? { clienteId } : {}) }
+        : p,
+    ),
+  );
+}
+
 /** Il tipo di piano che un nome di servizio decide (social, blog, email,
  *  campagna Google, campagna Meta/LinkedIn). */
 function tipoDiPiano(nome: string): string {
