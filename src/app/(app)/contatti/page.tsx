@@ -44,7 +44,13 @@ import {
   type TipoRicorrenza,
   type PersonaContatto,
 } from "@/lib/persone-store";
-import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
+import { useContatti, relazioneDi, zoneVisibili, type Relazione } from "@/lib/contatti-store";
+import {
+  BadgeTipo,
+  SceltaTipo,
+  ETICHETTA_TIPO,
+  tipoPersona,
+} from "@/components/tipo-relazione";
 import { useAreeOperative, nomiAree } from "@/lib/aree-operative-store";
 import {
   CONSENSI_NEWSLETTER,
@@ -160,6 +166,16 @@ function PaginaContatti() {
         ) : (
           <span className="text-slate-300">—</span>
         ),
+    },
+    // IL TIPO (10/10/2026): il suo, o quello della sua azienda
+    {
+      key: "tipo",
+      label: "Tipo",
+      filtro: (r) => {
+        const t = tipoPersona(r, aziende).tipo;
+        return t ? ETICHETTA_TIPO[t] : "";
+      },
+      render: (r) => <BadgeTipo {...tipoPersona(r, aziende)} />,
     },
     {
       key: "ruolo",
@@ -327,6 +343,7 @@ function PaginaContatti() {
             aziende={aziendeVisibili.map((a) => ({
               id: a.id,
               nome: a.azienda || a.nome,
+              relazione: relazioneDi(a),
             }))}
             onDone={() => {
               setFormAperto(false);
@@ -357,11 +374,14 @@ function FormPersona({
   onDone,
 }: {
   persona: PersonaContatto | null;
-  aziende: { id: string; nome: string }[];
+  aziende: { id: string; nome: string; relazione: Relazione }[];
   onDone: () => void;
 }) {
   const [nome, setNome] = useState(persona?.nome ?? "");
   const [aziendaId, setAziendaId] = useState(persona?.aziendaId ?? "");
+  // vuoto = come la sua azienda
+  const [tipo, setTipo] = useState<Relazione | "">(persona?.relazione ?? "");
+  const tipoAzienda = aziende.find((a) => a.id === aziendaId)?.relazione;
   const [ruolo, setRuolo] = useState(persona?.ruolo ?? "");
   const [telefono, setTelefono] = useState(persona?.telefono ?? "");
   const [email, setEmail] = useState(persona?.email ?? "");
@@ -405,6 +425,7 @@ function FormPersona({
       aziendaId: az?.id,
       aziendaNome: az?.nome,
       ruolo: ruolo.trim() || undefined,
+      relazione: tipo || undefined,
       telefono: telefono.trim() || undefined,
       email: email.trim() || undefined,
       note: note.trim() || undefined,
@@ -533,6 +554,20 @@ function FormPersona({
           placeholder="Scrivi per cercare…"
         />
       </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Tipo
+        </span>
+        <SceltaTipo
+          value={tipo}
+          onChange={setTipo}
+          vuoto={
+            tipoAzienda
+              ? `Come l'azienda (${ETICHETTA_TIPO[tipoAzienda]})`
+              : "— non indicato —"
+          }
+        />
+      </label>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Ruolo in azienda

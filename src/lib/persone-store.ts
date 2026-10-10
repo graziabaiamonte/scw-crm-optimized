@@ -9,6 +9,7 @@ import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib
 import { firma } from "@/lib/team-store";
 import { rimuoviInterazioniDi } from "@/lib/interazioni-store";
 import { rimuoviOpportunitaDi } from "@/lib/opportunita-store";
+import type { Relazione } from "@/lib/contatti-store";
 
 export type PersonaContatto = {
   id: string;
@@ -16,6 +17,9 @@ export type PersonaContatto = {
   aziendaId?: string; // collegamento all'azienda (Contatto.id)
   aziendaNome?: string; // snapshot leggibile
   ruolo?: string; // es. "Titolare", "Resp. marketing"
+  /** IL TIPO (10/10/2026): cliente, fornitore, partner, prospect. Vuoto =
+   *  quello della sua azienda (vedi components/tipo-relazione.tsx). */
+  relazione?: Relazione;
   telefono?: string;
   email?: string;
   note?: string;

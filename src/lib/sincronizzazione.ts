@@ -516,6 +516,8 @@ const TABELLE: Tabella[] = [
       ["aziendaId", "azienda_id"],
       ["aziendaNome", "azienda_nome"],
       ["ruolo", "ruolo"],
+      // 10/10/2026: il tipo della persona (blocco 81)
+      ["relazione", "relazione"],
       ["telefono", "telefono"],
       ["email", "email"],
       ["note", "note"],

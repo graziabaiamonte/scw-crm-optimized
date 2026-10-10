@@ -16,6 +16,7 @@ import {
 } from "@/lib/contatti-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
 import { MultiScelta } from "@/components/multi-scelta";
+import { SceltaTipo } from "@/components/tipo-relazione";
 import {
   AssegnatoA,
   useNotificaModifiche,
@@ -474,6 +475,27 @@ export function SchedaAzienda({
             value={c.azienda ?? ""}
             onChange={(e) => set({ azienda: e.target.value })}
             className="input"
+          />
+        </label>
+
+        {/* IL TIPO (10/10/2026): come «sposta in zona» della Vendita —
+            diventando cliente si segna la data la prima volta */}
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-slate-500">
+            Tipo
+          </span>
+          <SceltaTipo
+            value={rel}
+            onChange={(v) => {
+              const r = v || "contatto";
+              set({
+                relazione: r,
+                clienteDal:
+                  r === "cliente"
+                    ? (salvato.clienteDal ?? new Date().toISOString())
+                    : salvato.clienteDal,
+              });
+            }}
           />
         </label>
 

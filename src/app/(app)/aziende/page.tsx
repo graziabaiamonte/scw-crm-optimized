@@ -28,6 +28,7 @@ import { useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { BadgeTipo, SceltaTipo, ETICHETTA_TIPO } from "@/components/tipo-relazione";
 import { cn } from "@/lib/utils";
 import {
   useContatti,
@@ -93,6 +94,14 @@ export default function AziendePage() {
         </button>
       ),
     },
+    // IL TIPO (10/10/2026, richiesta dell'utente): cliente, fornitore,
+    // partner o prospect, a colpo d'occhio
+    {
+      key: "tipo",
+      label: "Tipo",
+      filtro: (r) => ETICHETTA_TIPO[relazioneDi(r)],
+      render: (r) => <BadgeTipo tipo={relazioneDi(r)} />,
+    },
     {
       key: "membroDi",
       label: "Membro di",
@@ -111,8 +120,8 @@ export default function AziendePage() {
         );
       },
     },
-    // Colonne "Classificazione" e "Pipeline" tolte su richiesta (per ora non
-    // servono qui): zona e stadio restano gestibili dal profilo dell'azienda.
+    // La colonna "Pipeline" resta tolta (richiesta dell'utente): lo stadio
+    // si gestisce dal profilo dell'azienda.
     {
       key: "email",
       label: "Email",
@@ -271,9 +280,8 @@ function CreaAzienda({
 }) {
   const [ragione, setRagione] = useState("");
   const gruppi = useGruppi();
-  // Zona di default: l'azienda nasce come "contatto" (prospect) e la si sposta
-  // quando serve dal profilo — la colonna in lista è stata tolta.
-  const classificazione = "contatto" as Relazione;
+  // Il TIPO si sceglie già qui (10/10/2026): di base nasce prospect.
+  const [classificazione, setClassificazione] = useState<Relazione>("contatto");
   const [telefono, setTelefono] = useState("");
   const [email, setEmail] = useState("");
   const [settori, setSettori] = useState<string[]>([]);
@@ -376,6 +384,15 @@ function CreaAzienda({
           onChange={setSettori}
         />
       </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">
+          Tipo
+        </span>
+        <SceltaTipo
+          value={classificazione}
+          onChange={(v) => setClassificazione((v || "contatto") as Relazione)}
+        />
+      </label>
       {/* Gruppo aziendale: se questa azienda fa capo a un'altra del CRM
           (es. è cliente di un nostro cliente), la si collega qui. */}
       <div className="block lg:col-span-2">
