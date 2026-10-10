@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei, useTeam } from "@/lib/team-store";
+import { useContatti } from "@/lib/contatti-store";
+import { usePersone } from "@/lib/persone-store";
+import { ComboRicerca } from "@/components/combo-ricerca";
 import {
   STEFANO_ID,
   AREE_SCADENZE,
@@ -534,6 +537,7 @@ function RigaScadenza({
           <span className={cn("block truncate text-sm font-semibold", (fatto || saltato) && "font-medium text-slate-400")}>{o.a.titolo}</span>
           <span className="flex flex-wrap gap-x-2 text-[11px] text-slate-500">
             <span>{o.a.area}</span>
+            {nomeCollegamento(o.a) && <span className="text-slate-700">{nomeCollegamento(o.a)}</span>}
             {o.a.responsabileNome && <span>{o.a.responsabileNome}</span>}
             {importo != null && <span className="font-mono text-slate-800">{eur.format(importo)}</span>}
             {fatto && o.exec?.riferimento && <span>Rif. {o.exec.riferimento}</span>}
@@ -548,7 +552,6 @@ function RigaScadenza({
         <div className="ml-[4.25rem] mt-1 space-y-2 rounded-lg bg-slate-50 p-2.5 text-xs">
           <p className="text-slate-500">
             {regola(o.a)} · scadenza {fmtLong(o.date)}
-            {o.a.controparte ? ` · ${o.a.controparte}` : ""}
           </p>
           {o.a.note && <p className="text-slate-500">{o.a.note}</p>}
           {!saltato && (
@@ -660,6 +663,111 @@ function SceltaResponsabile({
   );
 }
 
+// ── COLLEGATA A (10/10/2026) ─────────────────────────────────────────────
+// Come nel resto del CRM: la scadenza si lega a un'azienda o a un contatto
+// (e il compito nel calendario se lo porta dietro), oppure a una descrizione
+// libera («Studio commercialista», «Agenzia delle Entrate»…).
+type Collegamento = { tipo: "azienda" | "contatto" | "libera"; id: string; testo: string };
+
+const collegamentoDi = (a?: AttivitaScadenza | null): Collegamento =>
+  a?.collegatoTipo === "contatto"
+    ? { tipo: "contatto", id: a.collegatoId ?? "", testo: "" }
+    : a?.collegatoTipo === "azienda"
+      ? { tipo: "azienda", id: a.collegatoId ?? "", testo: "" }
+      : a?.controparte
+        ? { tipo: "libera", id: "", testo: a.controparte }
+        : { tipo: "azienda", id: "", testo: "" };
+
+const nomeCollegamento = (a: AttivitaScadenza) => a.collegatoNome ?? a.controparte ?? "";
+
+/** I campi da salvare sull'attività: tutti, così cambiando tipo il vecchio va via. */
+function useDatiCollegamento() {
+  const aziende = useContatti();
+  const persone = usePersone();
+  return (c: Collegamento): Partial<AttivitaScadenza> => {
+    const vuoto = {
+      collegatoTipo: undefined,
+      collegatoId: undefined,
+      collegatoNome: undefined,
+      aziendaId: undefined,
+      aziendaNome: undefined,
+      controparte: undefined,
+    };
+    const nomeAzienda = (id?: string) => {
+      const x = aziende.find((y) => y.id === id);
+      return x ? x.azienda || x.nome : undefined;
+    };
+    if (c.tipo === "libera") return { ...vuoto, controparte: c.testo.trim() || undefined };
+    if (c.tipo === "azienda") {
+      const nome = nomeAzienda(c.id);
+      if (!nome) return vuoto;
+      return { ...vuoto, collegatoTipo: "azienda", collegatoId: c.id, collegatoNome: nome, aziendaId: c.id, aziendaNome: nome };
+    }
+    const p = persone.find((y) => y.id === c.id);
+    if (!p) return vuoto;
+    const azNome = nomeAzienda(p.aziendaId);
+    const az = azNome ?? p.aziendaNome;
+    return {
+      ...vuoto,
+      collegatoTipo: "contatto",
+      collegatoId: p.id,
+      collegatoNome: az ? `${p.nome} · ${az}` : p.nome,
+      aziendaId: azNome ? p.aziendaId : undefined,
+      aziendaNome: az,
+    };
+  };
+}
+
+function SceltaCollegamento({
+  value,
+  onChange,
+  campo,
+}: {
+  value: Collegamento;
+  onChange: (c: Collegamento) => void;
+  campo: string;
+}) {
+  const aziende = useContatti();
+  const persone = usePersone();
+  const opzioni =
+    value.tipo === "azienda"
+      ? aziende.map((a) => ({ id: a.id, label: a.azienda || a.nome }))
+      : persone.map((p) => ({ id: p.id, label: p.aziendaNome ? `${p.nome} · ${p.aziendaNome}` : p.nome }));
+  return (
+    <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] gap-1">
+      <select
+        aria-label="Collegata a"
+        value={value.tipo}
+        onChange={(e) => onChange({ tipo: e.target.value as Collegamento["tipo"], id: "", testo: "" })}
+        className={campo}
+      >
+        <option value="azienda">Azienda</option>
+        <option value="contatto">Contatto</option>
+        <option value="libera">Descrizione libera</option>
+      </select>
+      {value.tipo === "libera" ? (
+        <input
+          value={value.testo}
+          onChange={(e) => onChange({ ...value, testo: e.target.value })}
+          aria-label="Descrizione libera"
+          placeholder="es. Studio commercialista"
+          className={campo}
+        />
+      ) : (
+        <ComboRicerca
+          ariaLabel={value.tipo === "azienda" ? "Azienda" : "Contatto"}
+          className="text-sm font-normal text-slate-800 [&_button]:py-1 [&_input]:py-1"
+          valore={value.id}
+          opzioni={opzioni}
+          onChange={(id) => onChange({ ...value, id })}
+          etichettaVuoto="— Nessuno —"
+          placeholder="Scrivi per cercare…"
+        />
+      )}
+    </div>
+  );
+}
+
 function AggiungiAlVolo({
   team,
   chiSeiId,
@@ -674,7 +782,9 @@ function AggiungiAlVolo({
   const [area, setArea] = useState<string>("Fornitori");
   const [importo, setImporto] = useState("");
   const [resp, setResp] = useState(chiSeiId ?? "");
-  const campo = "w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm";
+  const [coll, setColl] = useState<Collegamento>(collegamentoDi(null));
+  const datiCollegamento = useDatiCollegamento();
+  const campo = "w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-sm font-normal text-slate-800";
   return (
     <form
       onSubmit={(e) => {
@@ -691,6 +801,7 @@ function AggiungiAlVolo({
           mesi: [],
           responsabileId: p?.id,
           responsabileNome: p?.nome,
+          ...datiCollegamento(coll),
           importo: imp ?? undefined,
           provaRichiesta: area === "Fornitori" || area === "Fisco e tasse",
           attiva: true,
@@ -699,8 +810,9 @@ function AggiungiAlVolo({
         avvisa(`Aggiunto: ${titolo.trim()}, entro ${fmtShort(parseYmd(data))}`);
         setTitolo("");
         setImporto("");
+        setColl({ tipo: coll.tipo, id: "", testo: "" });
       }}
-      className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_10rem_10rem_6rem_auto] sm:items-end"
+      className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-[minmax(0,1fr)_8.5rem_10rem_10rem_6rem] sm:items-end"
     >
       <label className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-500">
         Cosa devi ricordare
@@ -726,6 +838,10 @@ function AggiungiAlVolo({
         Importo €
         <input value={importo} onChange={(e) => setImporto(e.target.value)} inputMode="decimal" placeholder="facolt." className={campo} />
       </label>
+      <div className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-500 sm:col-span-4">
+        Collegata a
+        <SceltaCollegamento value={coll} onChange={setColl} campo={campo} />
+      </div>
       <button type="submit" className="inline-flex items-center justify-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">
         <Plus className="h-4 w-4" /> Aggiungi
       </button>
@@ -766,6 +882,7 @@ function Attivita({
         <span className="flex flex-wrap gap-x-2 text-[11px] text-slate-500">
           <span>{regola(a)}</span>
           {a.frequenza === "una_tantum" && <span>{a.area}</span>}
+          {nomeCollegamento(a) && <span className="text-slate-700">{nomeCollegamento(a)}</span>}
           {a.responsabileNome && <span>{a.responsabileNome}</span>}
           {a.importo != null && <span>{eur.format(a.importo)}</span>}
           {a.provaRichiesta && <span>chiede riferimento</span>}
@@ -846,7 +963,8 @@ function Editor({
   const [data, setData] = useState(a?.data ?? "");
   const [mesi, setMesi] = useState<number[]>(a?.mesi ?? []);
   const [resp, setResp] = useState(a ? (a.responsabileId ?? "") : (chiSei?.id ?? ""));
-  const [contro, setContro] = useState(a?.controparte ?? "");
+  const [coll, setColl] = useState<Collegamento>(collegamentoDi(a));
+  const datiCollegamento = useDatiCollegamento();
   const [importo, setImporto] = useState(a?.importo != null ? num2.format(a.importo) : "");
   const [dal, setDal] = useState(a?.dal ?? ymd(oggi0()));
   const [note, setNote] = useState(a?.note ?? "");
@@ -885,7 +1003,7 @@ function Editor({
       data: usaData ? data : undefined,
       responsabileId: p?.id,
       responsabileNome: p?.nome,
-      controparte: contro.trim() || undefined,
+      ...datiCollegamento(coll),
       importo: imp ?? undefined,
       provaRichiesta: prova,
       note: note.trim() || undefined,
@@ -978,10 +1096,10 @@ function Editor({
         Intestata a <span className="font-normal">il compito va nel suo calendario</span>
         <SceltaResponsabile value={resp} onChange={setResp} team={team} className={campo} />
       </label>
-      <label className={lab}>
-        Controparte
-        <input value={contro} onChange={(e) => setContro(e.target.value)} placeholder="es. Studio commercialista" className={campo} />
-      </label>
+      <div className={cn(lab, "sm:col-span-2")}>
+        Collegata a <span className="font-normal">azienda, contatto o descrizione libera</span>
+        <SceltaCollegamento value={coll} onChange={setColl} campo={campo} />
+      </div>
       <label className={lab}>
         Importo previsto €
         <input value={importo} onChange={(e) => setImporto(e.target.value)} inputMode="decimal" className={campo} />

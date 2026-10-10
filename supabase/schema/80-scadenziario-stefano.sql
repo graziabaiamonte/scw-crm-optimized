@@ -8,7 +8,10 @@
 --     la scadenza diventa un compito nel suo calendario;
 --   · i timbri si chiamano come nel resto del CRM (creato_at, aggiornato_at,
 --     creato_da_id / _nome, fatto_da_id / _nome);
---   · le regole: legge e scrive SOLO l'utente di Stefano.
+--   · le regole: legge e scrive SOLO l'utente di Stefano
+--   · come nel CRM, la scadenza si lega a un'azienda o a un contatto
+--     (collegato_tipo / _id / _nome, azienda_id / _nome), oppure a una
+--     descrizione libera (controparte).
 --
 -- ⚠️ Va lanciato PRIMA di pubblicare il codice nuovo.
 -- Scritto senza $$ e senza ; dentro i testi.
@@ -25,6 +28,11 @@ create table if not exists public.scadenze_attivita (
   data               date,
   responsabile_id    text references public.utenti(id) on delete set null,
   responsabile_nome  text,
+  collegato_tipo     text,
+  collegato_id       text,
+  collegato_nome     text,
+  azienda_id         text,
+  azienda_nome       text,
   controparte        text,
   importo            numeric(12,2),
   prova_richiesta    boolean not null default false,

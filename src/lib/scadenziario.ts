@@ -25,6 +25,7 @@ import {
   onScrittaAltrove,
 } from "@/lib/storage-sicuro";
 import { chiSeiAdesso } from "@/lib/team-store";
+import type { Argomento } from "@/lib/argomenti";
 import {
   applicaCompitiScadenziario,
   elencoCompiti,
@@ -64,7 +65,10 @@ export const FREQUENZE: Record<Frequenza, string> = {
   da_definire: "Da definire",
 };
 
-export type AttivitaScadenza = {
+/** A COSA SI RIFERISCE (10/10/2026): come nel resto del CRM, un'azienda o
+ *  un contatto (campi di Argomento), oppure una descrizione libera, che sta
+ *  in `controparte`. Passa anche al compito nel calendario. */
+export type AttivitaScadenza = Argomento & {
   id: string;
   titolo: string;
   area: string;
@@ -82,6 +86,7 @@ export type AttivitaScadenza = {
   /** la persona del team a cui è intestata: il compito va nel SUO calendario */
   responsabileId?: string;
   responsabileNome?: string;
+  /** la descrizione libera, quando non è legata a un'azienda o a un contatto */
   controparte?: string;
   importo?: number;
   /** serve un riferimento quando è fatto (CRO, quietanza, n. ricevuta) */
@@ -519,6 +524,12 @@ export function allineaCompitiScadenziario(): {
         entroData: o.date.toISOString(),
         assegnatoA: a.responsabileId,
         assegnatoNome: a.responsabileNome,
+        collegatoTipo: a.collegatoTipo,
+        collegatoId: a.collegatoId,
+        collegatoNome: a.collegatoNome,
+        aziendaId: a.aziendaId,
+        aziendaNome: a.aziendaNome,
+        cliente: a.collegatoNome ?? a.aziendaNome ?? a.controparte,
         note: [
           "Dallo scadenziario",
           a.area,
@@ -556,6 +567,9 @@ export function allineaCompitiScadenziario(): {
       patch.assegnatoNome = v.assegnatoNome;
     }
     if (c.note !== v.note) patch.note = v.note;
+    // legata a un'altra azienda, a un altro contatto o a un altro testo
+    for (const k of ["collegatoTipo", "collegatoId", "collegatoNome", "aziendaId", "aziendaNome", "cliente"] as const)
+      if (c[k] !== v[k]) Object.assign(patch, { [k]: v[k] });
     // la REGOLA è cambiata (data calcolata diversa da quella ricordata):
     // il compito va al giorno nuovo. Se l'ha spostato la persona, resta.
     if (c.serieCadenza !== v.serieCadenza) {
@@ -601,7 +615,7 @@ export function esportaCsv(cosa: "attivita" | "esecuzioni"): string {
     cosa === "attivita" ? attivitaStore.read() : esecuzioniStore.read();
   const colonne =
     cosa === "attivita"
-      ? ["id", "titolo", "area", "frequenza", "giorno", "giornoSettimana", "nth", "mesi", "data", "responsabileNome", "controparte", "importo", "provaRichiesta", "note", "attiva", "dal", "createdAt", "aggiornatoAt"]
+      ? ["id", "titolo", "area", "frequenza", "giorno", "giornoSettimana", "nth", "mesi", "data", "responsabileNome", "collegatoTipo", "collegatoNome", "aziendaNome", "controparte", "importo", "provaRichiesta", "note", "attiva", "dal", "createdAt", "aggiornatoAt"]
       : ["id", "attivitaId", "titolo", "area", "periodo", "scadenza", "stato", "fattoIl", "fattoDaNome", "riferimento", "importo", "nota"];
   const esc = (v: unknown) => {
     if (v == null) return "";
