@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, MoreHorizontal, X as XIcon, RefreshCw } from "lucide-react";
+import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
@@ -11,6 +11,8 @@ import { GlobalSearch } from "@/components/global-search";
 import { ContattoAlVolo } from "@/components/contatto-al-volo";
 import { PannelloRelazioni } from "@/components/pannello-relazioni";
 import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti";
+import { MotoreScadenziario } from "@/components/motore-scadenziario";
+import { STEFANO_ID } from "@/lib/scadenziario";
 import {
   useTeam,
   useChiSei,
@@ -99,8 +101,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : chiSeiOra
       ? sezioniDiPersona(gruppi, chiSeiOra.id)
       : [];
-  const nav =
+  const navGruppo =
     sezioni.length > 0 ? navDaSezioni(sezioni) : navFor(role, capabilities);
+  // LO SCADENZIARIO (10/10/2026): è di Stefano, nel menù c'è solo per lui
+  const nav =
+    chiSeiOra?.id === STEFANO_ID
+      ? [
+          ...navGruppo,
+          { href: "/scadenziario", label: "Scadenziario", icon: CalendarClock },
+        ]
+      : navGruppo;
   // PERMESSO DI ENTRARE: nascondere la voce dal menu non basta, perché ai
   // record si arriva anche dai link delle notifiche. Qui la pagina viene
   // sostituita da un avviso, così la notifica resta leggibile ma il contenuto
@@ -335,6 +345,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
       )}
+
+      {/* lo scadenziario tiene allineati i compiti nei calendari (solo
+          nel CRM di Stefano) */}
+      <MotoreScadenziario />
 
       {/* RELAZIONI — colonna di destra: compare quando si sta guardando una
           scheda e mostra quante cose ci sono collegate, divise per tipo. */}

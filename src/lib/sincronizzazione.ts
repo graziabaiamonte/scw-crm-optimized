@@ -103,6 +103,10 @@ type Tabella = {
    *  comunque e la spia resterebbe rossa per niente (successo con Kristal
    *  e i costi del capo rimasti nella cache del browser, 20/08/2026) */
   soloRuoli?: string[];
+  /** archivio PERSONALE (10/10/2026, lo scadenziario di Stefano): lo spinge
+   *  solo chi è in questo elenco. A differenza dei ruoli NON è governo: sul
+   *  conflitto vale la regola normale (la copia più fresca). */
+  soloPersone?: string[];
   /** lo store salva un OGGETTO (impostazioni, progressivi), non un elenco:
    *  qui si spezza in righe {id, …} e si rimonta al contrario */
   oggetto?: boolean;
@@ -1001,6 +1005,56 @@ const TABELLE: Tabella[] = [
   // Fatture fornitori, varie e budget campagne attribuiti a un'azienda: le
   // regole del database li fanno vedere e scrivere SOLO a Proprietà e
   // Amministrazione — per gli altri la tabella semplicemente non risponde.
+  // ── LO SCADENZIARIO DI STEFANO (10/10/2026, blocco 80) ────────────────
+  // Le regole del database lo lasciano leggere e scrivere solo a lui: per
+  // gli altri le tabelle non rispondono e qui non si spinge niente.
+  {
+    chiave: "crm-scad-attivita",
+    tabella: "scadenze_attivita",
+    soloPersone: ["ad042d22-211b-441a-830a-eeb24688daf0"],
+    colonne: [
+      ...BASE,
+      ["titolo", "titolo"],
+      ["area", "area", "Altro"],
+      ["frequenza", "frequenza", "una_tantum"],
+      ["giorno", "giorno"],
+      ["giornoSettimana", "giorno_settimana"],
+      ["nth", "nth"],
+      ["mesi", "mesi", []],
+      ["data", "data"],
+      ["responsabileId", "responsabile_id"],
+      ["responsabileNome", "responsabile_nome"],
+      ["controparte", "controparte"],
+      ["importo", "importo"],
+      ["provaRichiesta", "prova_richiesta", false],
+      ["note", "note"],
+      ["attiva", "attiva", true],
+      ["dal", "dal"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+  {
+    chiave: "crm-scad-esecuzioni",
+    tabella: "scadenze_esecuzioni",
+    soloPersone: ["ad042d22-211b-441a-830a-eeb24688daf0"],
+    colonne: [
+      ...BASE,
+      ["attivitaId", "attivita_id"],
+      ["titolo", "titolo"],
+      ["area", "area"],
+      ["periodo", "periodo"],
+      ["scadenza", "scadenza"],
+      ["stato", "stato", "fatto"],
+      ["fattoIl", "fatto_il"],
+      ["fattoDaId", "fatto_da_id"],
+      ["fattoDaNome", "fatto_da_nome"],
+      ["riferimento", "riferimento"],
+      ["importo", "importo"],
+      ["nota", "nota"],
+    ],
+  },
+
   {
     chiave: "crm-costi",
     tabella: "costi",
@@ -1918,6 +1972,11 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   if (t.soloRuoli) {
     const p = getProfiloVero();
     if (!p || (!t.soloRuoli.includes(p.ruolo) && !p.accessoTotale)) return;
+  }
+  // gli archivi personali: solo il loro padrone
+  if (t.soloPersone) {
+    const p = getProfiloVero();
+    if (!p || !t.soloPersone.includes(p.id)) return;
   }
   const supabase = createClient();
   const foto = fotografie.get(t.chiave) ?? new Map<string, string>();

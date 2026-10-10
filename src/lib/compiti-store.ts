@@ -291,6 +291,53 @@ export function contaSerieCompiti(serieId: string): number {
   return read().filter((c) => c.serieId === serieId && !c.fatto).length;
 }
 
+/**
+ * I COMPITI DELLO SCADENZIARIO (10/10/2026): li scrive solo il motore dello
+ * scadenziario (vedi scadenziario.ts), tutti insieme e SENZA notifiche — a
+ * ogni giro nascono i compiti dei giorni che entrano nella finestra dei
+ * 60, e una notifica per ognuno sarebbe solo rumore.
+ *  · aggiunti: compiti nuovi, con l'id già deciso (fisso: niente doppioni)
+ *  · aggiornati: ritocchi a compiti esistenti
+ *  · fatti: spunta messa o tolta
+ *  · togli: via per id · togliPrefisso: via quelli ANCORA DA FARE con quel
+ *    prefisso (attività cancellata). I compiti già fatti restano: sono storia.
+ */
+export function applicaCompitiScadenziario(op: {
+  aggiunti?: Compito[];
+  aggiornati?: { id: string; patch: Partial<Compito> }[];
+  fatti?: { id: string; fatto: boolean }[];
+  togli?: string[];
+  togliPrefisso?: string;
+}) {
+  const ora = new Date().toISOString();
+  const via = new Set(op.togli ?? []);
+  const patch = new Map((op.aggiornati ?? []).map((x) => [x.id, x.patch]));
+  const fatti = new Map((op.fatti ?? []).map((x) => [x.id, x.fatto]));
+  const nuovi = (op.aggiunti ?? []).filter((c) => !read().some((x) => x.id === c.id));
+  let next = read()
+    .filter(
+      (c) =>
+        !via.has(c.id) &&
+        !(op.togliPrefisso && c.id.startsWith(op.togliPrefisso) && !c.fatto),
+    )
+    .map((c) => {
+      let x = c;
+      if (patch.has(c.id)) x = { ...x, ...patch.get(c.id) };
+      if (fatti.has(c.id) && x.fatto !== fatti.get(c.id)) {
+        const f = fatti.get(c.id)!;
+        x = { ...x, fatto: f, conclusoAt: f ? ora : undefined };
+      }
+      return x;
+    });
+  if (nuovi.length) next = [...nuovi, ...next];
+  write(next);
+}
+
+/** Tutti i compiti, letti freschi (per i moduli, non per i componenti). */
+export function elencoCompiti(): Compito[] {
+  return read();
+}
+
 export function removeCompito(id: string) {
   write(read().filter((c) => c.id !== id));
 }
