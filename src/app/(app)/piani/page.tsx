@@ -42,7 +42,6 @@ import {
   pianoEmailMarketing,
   pianoCampagnaPubblicitaria,
   assicuraSezioniCampagna,
-  ARGOMENTI,
   TIPOLOGIE_POST,
   testoDelCanale,
   canaliInOrdine,
@@ -64,7 +63,10 @@ import {
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
-import { useArgomentiPiano } from "@/lib/argomenti-piano-store";
+import {
+  useArgomentiPiano,
+  argomentiPerCliente,
+} from "@/lib/argomenti-piano-store";
 import {
   ImpostazioniCampagnaBox,
   SezioniCampagnaGoogle,
@@ -254,13 +256,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   // cosa è successo all'OK: quante righe sono finite in calendario
   const [esitoOk, setEsitoOk] = useState<string | null>(null);
   // Le voci della tendina «Argomento» vengono dall'anagrafica di Super Admin
-  // (29/09/2026). Finché la copia non è arrivata dal database si ripiega
-  // sulle voci di partenza, così la tendina non resta mai vuota.
-  const anagraficaArgomenti = useArgomentiPiano();
-  const argomenti =
-    anagraficaArgomenti.length > 0
-      ? anagraficaArgomenti.map((a) => a.nome)
-      : ARGOMENTI;
+  // (29/09/2026). Dal 12/10/2026 sono PER CLIENTE: si vedono SOLO quelle
+  // del cliente di questo piano («ogni cliente vedrà solo i suoi e basta»).
+  const argomenti = argomentiPerCliente(useArgomentiPiano(), p.clienteId);
   // la tendina si allarga sulla voce più lunga (in anagrafica o già scritta
   // su una riga): aggiungendo in Super Admin un argomento lungo, si legge
   // per intero senza toccare il codice. Mai più stretta di prima (10.5rem).
@@ -823,7 +821,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                     style={{ minWidth: larghezzaArgomento }}
                     className="input px-1 py-0.5 text-[10px]"
                   >
-                    <option value="">—</option>
+                    <option value="">
+                      {argomenti.length > 0
+                        ? "—"
+                        : "— nessun argomento per questo cliente —"}
+                    </option>
                     {r.argomento && !argomenti.includes(r.argomento) && (
                       <option value={r.argomento}>{r.argomento}</option>
                     )}
