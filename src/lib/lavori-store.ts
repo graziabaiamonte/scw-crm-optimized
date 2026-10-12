@@ -1345,6 +1345,11 @@ export function duplicaStep(
     minuti?: number;
     motivo?: string;
     motivoTipo?: string;
+    /** A CHI VA LA COPIA (12/10/2026): se manca, alla stessa persona
+     *  dell'originale; chi duplica per lavorarci lo dà a sé, e le ore della
+     *  copia finiscono a lui. */
+    assegnatoA?: string;
+    assegnatoNome?: string;
   },
 ): boolean {
   const lavoro = read().find((l) => l.id === lavoroId);
@@ -1359,8 +1364,8 @@ export function duplicaStep(
     fatto: false,
     minuti: dati.minuti ?? orig.minuti,
     quando: dati.quando,
-    assegnatoA: orig.assegnatoA,
-    assegnatoNome: orig.assegnatoNome,
+    assegnatoA: "assegnatoA" in dati ? dati.assegnatoA : orig.assegnatoA,
+    assegnatoNome: "assegnatoA" in dati ? dati.assegnatoNome : orig.assegnatoNome,
     ...(dati.motivo?.trim() ? { motivo: dati.motivo.trim() } : {}),
     ...(dati.motivoTipo?.trim() ? { motivoTipo: dati.motivoTipo.trim() } : {}),
     duplicatoDa: orig.duplicatoDa ?? orig.id,

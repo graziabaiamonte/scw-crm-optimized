@@ -1869,6 +1869,14 @@ function DuplicaAppuntamentoForm({
   );
   const [minuti, setMinuti] = useState(durataEvento(evento));
   const [errore, setErrore] = useState("");
+  // CHI LO FA (12/10/2026, richiesta dell'utente): «se Kristal duplica un
+  // appuntamento di un altro e poi ci va a fare delle attività» le ore della
+  // copia devono essere sue. Di base la copia va a chi duplica; volendo,
+  // resta alle stesse persone dell'originale o va a un altro.
+  const team = useTeam();
+  const chiSei = useChiSei();
+  const nomiOriginale = (evento.personaNomi ?? []).join(", ");
+  const [chi, setChi] = useState(chiSei?.id ?? "__originale");
 
   return (
     <div className="space-y-2.5">
@@ -1892,6 +1900,26 @@ function DuplicaAppuntamentoForm({
         />
       </label>
       <ScegliDurata minuti={minuti} onCambia={setMinuti} />
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium text-slate-500">
+          Chi lo fa <span className="text-slate-400">(le ore vanno a lui)</span>
+        </span>
+        <select
+          value={chi}
+          onChange={(ev) => setChi(ev.target.value)}
+          className="input text-sm"
+          aria-label="Chi fa la copia"
+        >
+          <option value="__originale">
+            Come l&apos;originale{nomiOriginale ? `: ${nomiOriginale}` : ""}
+          </option>
+          {team.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nome}
+            </option>
+          ))}
+        </select>
+      </label>
       {errore && <p className="text-xs font-medium text-red-600">{errore}</p>}
       <div className="flex items-center justify-end gap-2 pt-1">
         <button
@@ -1908,9 +1936,13 @@ function DuplicaAppuntamentoForm({
               setErrore("Scegli il giorno e l'ora della copia.");
               return;
             }
+            const persona = team.find((p) => p.id === chi);
             duplicaEvento(evento.id, {
               quando: new Date(quando).toISOString(),
               minuti,
+              ...(persona
+                ? { personaIds: [persona.id], personaNomi: [persona.nome] }
+                : {}),
             });
             onFatto();
           }}
@@ -4218,6 +4250,13 @@ function DuplicaStepForm({
       : MOTIVI_DUPLICA_DI_PARTENZA;
   const [motivoTipo, setMotivoTipo] = useState("");
   const [errore, setErrore] = useState("");
+  // A CHI VA LA COPIA (12/10/2026, richiesta dell'utente): «se Kristal
+  // duplica uno step di un altro e poi ci va a fare delle attività» la copia
+  // deve stare nel SUO calendario e le ore essere sue. Di base va a chi
+  // duplica; si può lasciare a chi aveva l'originale o darla a un altro.
+  const team = useTeam();
+  const chiSei = useChiSei();
+  const [chi, setChi] = useState(chiSei?.id ?? s.assegnatoA ?? "");
 
   const invia = () => {
     if (!quando) {
@@ -4228,11 +4267,14 @@ function DuplicaStepForm({
       setErrore("Scegli il motivo della duplica.");
       return;
     }
+    const persona = team.find((p) => p.id === chi);
     duplicaStep(lavoro.id, s.id, {
       quando: new Date(quando).toISOString(),
       minuti: durata,
       motivo,
       motivoTipo,
+      assegnatoA: persona?.id,
+      assegnatoNome: persona?.nome,
     });
     onFatto(
       `Step duplicato: «${s.testo}» anche ${new Date(quando).toLocaleString(
@@ -4282,6 +4324,21 @@ function DuplicaStepForm({
           ))}
         </select>
       </div>
+      <select
+        value={chi}
+        onChange={(ev) => setChi(ev.target.value)}
+        aria-label="A chi va la copia"
+        title="Chi la fa: la copia va nel suo calendario e le ore sono sue"
+        className="w-full rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
+      >
+        <option value="">A chi va la copia: nessuno</option>
+        {team.map((p) => (
+          <option key={p.id} value={p.id}>
+            A chi va la copia: {p.nome}
+            {p.id === s.assegnatoA ? " (come l'originale)" : ""}
+          </option>
+        ))}
+      </select>
       <select
         value={motivoTipo}
         onChange={(ev) => {

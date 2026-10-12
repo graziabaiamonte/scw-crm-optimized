@@ -135,7 +135,13 @@ export function addEvento(e: Omit<Evento, "id" | "createdAt" | "fatto">) {
  */
 export function duplicaEvento(
   id: string,
-  dati: { quando: string; minuti?: number },
+  dati: {
+    quando: string;
+    minuti?: number;
+    /** CHI LO FA (12/10/2026): se mancano, gli stessi dell'originale */
+    personaIds?: string[];
+    personaNomi?: string[];
+  },
 ): Evento | null {
   const orig = read().find((e) => e.id === id);
   if (!orig) return null;
@@ -152,6 +158,9 @@ export function duplicaEvento(
     ...resto,
     quando: dati.quando,
     minuti: dati.minuti ?? orig.minuti,
+    ...(dati.personaIds
+      ? { personaIds: dati.personaIds, personaNomi: dati.personaNomi }
+      : {}),
   });
 }
 
