@@ -106,10 +106,12 @@ import {
   contaSerieEventi,
   duplicaEvento,
   durataEvento,
+  orePartecipante,
   DURATA_EVENTO_DEFAULT,
   type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
+import { aggiornaStepChiedendo } from "@/components/domanda-ore";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
 import {
   useMotiviDuplica,
@@ -826,8 +828,9 @@ export default function CalendarioPage() {
           l.creatoDaId,
         ),
         fatto,
+        // spuntando lo step di un ALTRO si chiede chi l'ha fatto (12/10/2026)
         completa: () =>
-          aggiornaStep(l.id, s.id, {
+          void aggiornaStepChiedendo(l, s, {
             fatto: !fatto,
             fattoAt: fatto ? undefined : new Date().toISOString(),
             // chi lo conclude, per i report di "chi ha fatto cosa"
@@ -836,7 +839,7 @@ export default function CalendarioPage() {
             // il tempo è quello del blocco in agenda: si scrive, così resta
             // memorizzato anche quando valeva quello di fabbrica (01/10/2026)
             ...(fatto ? {} : { minuti: durataStep(s) }),
-          }),
+          }, chiSei),
         dettaglio: `${sezione.nome}${l.scadenza ? `\nConsegna del progetto: ${new Date(l.scadenza).toLocaleDateString("it-IT")}` : ""}`,
         step: { lavoro: l, step: s, sezione: sezione.nome },
         sposta: (nuova) => {
@@ -859,12 +862,18 @@ export default function CalendarioPage() {
           });
           return null;
         },
+        // allungando lo step di un ALTRO si chiede di chi è il tempo in più
         ridimensiona: (minuti) =>
-          aggiornaStep(l.id, s.id, {
-            minuti: aMezzOre(minuti),
-            assegnatoA: s.assegnatoA ?? chiSei?.id,
-            assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
-          }),
+          void aggiornaStepChiedendo(
+            l,
+            s,
+            {
+              minuti: aMezzOre(minuti),
+              assegnatoA: s.assegnatoA ?? chiSei?.id,
+              assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+            },
+            chiSei,
+          ),
       });
     });
 
@@ -3005,10 +3014,17 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
               📋 {e.dettaglio}
             </p>
           )}
-          {e.personeNomi && e.personeNomi.length > 0 && (
-            <p className="text-xs text-slate-500">
-              👥 {e.personeNomi.join(", ")}
-            </p>
+          {/* LE ORE DI CIASCUNO (12/10/2026): negli appuntamenti con le
+              persone del team, ognuno mette le sue — contano nei report */}
+          {e.evento && (e.evento.personaIds?.length ?? 0) > 0 ? (
+            <OreDeiPartecipanti evento={e.evento} />
+          ) : (
+            e.personeNomi &&
+            e.personeNomi.length > 0 && (
+              <p className="text-xs text-slate-500">
+                👥 {e.personeNomi.join(", ")}
+              </p>
+            )
           )}
           <div className="flex flex-wrap items-center gap-1.5">
             {e.statoTask && (
@@ -3535,6 +3551,51 @@ function ModificaTaskForm({
 const DURATE_APPUNTAMENTO = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
 
 /** La tendina «Durata», uguale nel modulo che crea e in quello che corregge. */
+/** Le ore di ciascun partecipante di un appuntamento: di base la durata,
+ *  ognuno corregge le sue (e, se un collega è assente, anche le sue). */
+function OreDeiPartecipanti({ evento }: { evento: Evento }) {
+  const ids = evento.personaIds ?? [];
+  const nomi = evento.personaNomi ?? [];
+  const durata = durataEvento(evento);
+  return (
+    <div className="space-y-1 rounded-md bg-white p-2 text-xs">
+      <p className="font-medium text-slate-600">
+        👥 Le ore di ciascuno{" "}
+        <span className="font-normal text-slate-400">
+          (di base {oreMinuti(durata)}; contano nei report del cliente)
+        </span>
+      </p>
+      {ids.map((id, i) => {
+        const proprie = evento.minutiPersone?.[id];
+        return (
+          <label key={id} className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-slate-700">
+              {nomi[i] ?? id}
+            </span>
+            <select
+              value={typeof proprie === "number" ? proprie : -1}
+              onChange={(ev) => {
+                const v = Number(ev.target.value);
+                orePartecipante(evento.id, id, v < 0 ? null : v);
+              }}
+              aria-label={`Ore di ${nomi[i] ?? id}`}
+              className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+            >
+              <option value={-1}>come l&apos;appuntamento ({oreMinuti(durata)})</option>
+              <option value={0}>nessuna (non c&apos;era)</option>
+              {DURATE_STEP.map((m) => (
+                <option key={m} value={m}>
+                  {oreMinuti(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function ScegliDurata({
   minuti,
   onCambia,
@@ -4052,7 +4113,8 @@ function PannelloStep({
       return;
     }
     setErrore("");
-    aggiornaStep(lavoro.id, s.id, {
+    // se lo step è di un ALTRO, chiede di chi sono le ore (12/10/2026)
+    void aggiornaStepChiedendo(lavoro, s, {
       quando: new Date(quando).toISOString(),
       minuti: durata,
       // chi se l'è preso (se non era già di qualcuno) e, quando lo chiude,
@@ -4074,8 +4136,9 @@ function PannelloStep({
               fattoDaId: undefined,
               fattoDaNome: undefined,
             }),
+    }, chiSei).then((fatto) => {
+      if (fatto) setSalvato(true);
     });
-    setSalvato(true);
   };
 
   return (

@@ -47,6 +47,10 @@ export type Evento = Argomento & {
   minuti?: number;
   personaIds?: string[]; // partecipanti (team)
   personaNomi?: string[];
+  /** LE ORE DI CIASCUNO (12/10/2026, richiesta dell'utente: «ognuno
+   *  dovrebbe mettere le sue ore»): minuti per partecipante. Chi non ne ha
+   *  vale la durata dell'appuntamento. Contano nei report dei clienti. */
+  minutiPersone?: Record<string, number>;
   note?: string;
   creatoDaId?: string;
   creatoDaNome?: string;
@@ -153,6 +157,8 @@ export function duplicaEvento(
     serieId: _serieId,
     serieCadenza: _serieCadenza,
     serieSenzaFine: _serieSenzaFine,
+    // le ore di ciascuno sono di QUELL'appuntamento, non della copia
+    minutiPersone: _minutiPersone,
     ...resto
   } = orig;
   return addEvento({
@@ -215,6 +221,28 @@ export function toggleEventoFatto(id: string) {
   const prima = read().find((e) => e.id === id);
   write(read().map((e) => (e.id === id ? { ...e, fatto: !e.fatto } : e)));
   if (prima) spuntaEvento(prima, !prima.fatto);
+}
+
+/** Le ore di un partecipante (vuoto = la durata dell'appuntamento). */
+export function orePartecipante(id: string, personaId: string, minuti: number | null) {
+  write(
+    read().map((e) => {
+      if (e.id !== id) return e;
+      const tutte = { ...(e.minutiPersone ?? {}) };
+      if (minuti == null) delete tutte[personaId];
+      else tutte[personaId] = minuti;
+      return {
+        ...e,
+        minutiPersone: Object.keys(tutte).length ? tutte : undefined,
+      };
+    }),
+  );
+}
+
+/** Le ore che contano per un partecipante. */
+export function minutiDi(e: Evento, personaId: string): number {
+  const m = e.minutiPersone?.[personaId];
+  return typeof m === "number" && m >= 0 ? m : durataEvento(e);
 }
 
 /** La spunta nel diario (12/10/2026): chi l'ha messa o tolta, e quando. */

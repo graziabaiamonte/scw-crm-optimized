@@ -1273,18 +1273,33 @@ const TABELLE: Tabella[] = [
           ((e.personaIds as string[]) ?? []).map((id) => ({
             eventoId: e.id,
             utenteId: id,
+            // 12/10/2026: le ore di ciascuno (blocco 84)
+            minuti: (e.minutiPersone as Record<string, number> | undefined)?.[id],
           })),
         colonne: [
           ["eventoId", "evento_id"],
           ["utenteId", "utente_id"],
+          ["minuti", "minuti"],
         ],
       },
     ],
     monta: (locale, figli) => {
-      const ids = (figli.evento_partecipanti ?? [])
-        .filter((r) => r.eventoId === locale.id)
-        .map((r) => r.utenteId);
-      return ids.length > 0 ? { ...locale, personaIds: ids } : locale;
+      const righe = (figli.evento_partecipanti ?? []).filter(
+        (r) => r.eventoId === locale.id,
+      );
+      const ids = righe.map((r) => r.utenteId);
+      const minuti = Object.fromEntries(
+        righe
+          .filter((r) => typeof r.minuti === "number")
+          .map((r) => [String(r.utenteId), Number(r.minuti)]),
+      );
+      return ids.length > 0
+        ? {
+            ...locale,
+            personaIds: ids,
+            ...(Object.keys(minuti).length ? { minutiPersone: minuti } : {}),
+          }
+        : locale;
     },
   },
 

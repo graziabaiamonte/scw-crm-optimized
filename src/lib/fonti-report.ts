@@ -45,7 +45,7 @@ import {
 } from "@/lib/contratti-store";
 import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
 import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
-import { useEventi, durataEvento, type Evento } from "@/lib/eventi-store";
+import { useEventi, durataEvento, minutiDi, type Evento } from "@/lib/eventi-store";
 import { useCompiti, type Compito } from "@/lib/compiti-store";
 import {
   useModifiche,
@@ -216,9 +216,9 @@ function stepFatti(d: DatiFonti) {
  * dei clienti». Prima le ore uscivano SOLO dagli step dei progetti.
  * Contano, come gli step, quando sono FATTI:
  *  · gli appuntamenti legati a un'azienda (anche le copie fatte con
- *    «Duplica», che sono appuntamenti come gli altri), con la loro durata —
- *    una riga per ogni persona del team presente, perché sono ore di
- *    lavoro di ognuno (due persone a un incontro di un'ora = due ore);
+ *    «Duplica», che sono appuntamenti come gli altri) — una riga per ogni
+ *    persona del team presente, con le SUE ore (12/10/2026: «ognuno mette
+ *    le sue»; chi non le ha messe vale la durata dell'appuntamento);
  *  · i compiti legati a un'azienda, con le ore effettive scritte alla
  *    conclusione.
  * Le copie di uno STEP fatte con «Duplica» stanno già nel progetto e
@@ -259,7 +259,7 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
         azienda,
         titolo: e.titolo,
         operatore: p.nome,
-        minuti: durataEvento(e),
+        minuti: p.id ? minutiDi(e, p.id) : durataEvento(e),
         quando: e.quando,
       }),
     );
@@ -636,7 +636,10 @@ export const FONTI: FonteReport[] = [
         quando: s.fattoAt ?? s.quando ?? "",
         motivo: s.motivo ?? "",
         motivoTipo: s.motivoTipo ?? "",
-        rilavorazione: s.duplicatoDa ? "sì" : "no",
+        // le copie «a più mani» (tempo di un collega sullo stesso step) non
+        // sono rilavorazioni (12/10/2026)
+        rilavorazione:
+          s.duplicatoDa && s.motivoTipo !== "Lavoro a più mani" ? "sì" : "no",
         daPiano: s.rigaPianoOrigine ? "sì" : "no",
         modifiche: diarioDi(d.modifiche, s.id).quante,
         motiviModifiche: diarioDi(d.modifiche, s.id).motivi,

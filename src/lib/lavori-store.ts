@@ -1363,6 +1363,9 @@ export function duplicaStep(
      *  copia finiscono a lui. */
     assegnatoA?: string;
     assegnatoNome?: string;
+    /** la copia nasce già fatta, da questa persona (12/10/2026: «lui il
+     *  suo tempo, io il resto», vedi components/domanda-ore.tsx) */
+    fatta?: { daId?: string; daNome?: string };
   },
 ): boolean {
   const lavoro = read().find((l) => l.id === lavoroId);
@@ -1374,7 +1377,14 @@ export function duplicaStep(
   const copia: StepProgetto = {
     id: crypto.randomUUID(),
     testo: orig.testo,
-    fatto: false,
+    fatto: !!dati.fatta,
+    ...(dati.fatta
+      ? {
+          fattoAt: new Date().toISOString(),
+          fattoDaId: dati.fatta.daId,
+          fattoDaNome: dati.fatta.daNome,
+        }
+      : {}),
     minuti: dati.minuti ?? orig.minuti,
     quando: dati.quando,
     assegnatoA: "assegnatoA" in dati ? dati.assegnatoA : orig.assegnatoA,

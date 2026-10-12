@@ -25,6 +25,7 @@ import {
   StickyNote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { aggiornaStepChiedendo } from "@/components/domanda-ore";
 import { NoteStep } from "@/components/note-step";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
@@ -1135,7 +1136,8 @@ function RigaStep({
       return;
     }
     setErrore("");
-    aggiornaStep(lavoro.id, s.id, {
+    // se lo step è di un ALTRO, chiede di chi sono le ore (12/10/2026)
+    void aggiornaStepChiedendo(lavoro, s, {
       quando: new Date(quando).toISOString(),
       minuti: durata,
       ...(concludi
@@ -1149,9 +1151,11 @@ function RigaStep({
         : { fatto: false, fattoAt: undefined, fattoDaId: undefined, fattoDaNome: undefined }),
       assegnatoA: s.assegnatoA ?? chiSei?.id,
       assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+    }, chiSei).then((fatto) => {
+      if (!fatto) return;
+      setApri(false);
+      if (concludi) controllaAvvio();
     });
-    setApri(false);
-    if (concludi) controllaAvvio();
   };
 
   return (
@@ -1373,7 +1377,8 @@ function RigaStep({
             type="button"
             disabled={tempo < 0}
             onClick={() => {
-              aggiornaStep(lavoro.id, s.id, {
+              // se lo step è di un ALTRO, chiede chi l'ha fatto (12/10/2026)
+              void aggiornaStepChiedendo(lavoro, s, {
                 fatto: true,
                 fattoAt: new Date().toISOString(),
                 fattoDaId: chiSei?.id,
@@ -1382,9 +1387,11 @@ function RigaStep({
                 minuti: tempo,
                 assegnatoA: s.assegnatoA ?? chiSei?.id,
                 assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+              }, chiSei).then((fatto) => {
+                if (!fatto) return;
+                setChiediTempo(false);
+                controllaAvvio();
               });
-              setChiediTempo(false);
-              controllaAvvio();
             }}
             title={tempo < 0 ? "Scegli prima il tempo" : "Segna come fatto"}
             className="rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
