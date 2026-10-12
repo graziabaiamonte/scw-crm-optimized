@@ -117,6 +117,7 @@ import {
   confermaSpostamento,
   quandoLeggibile,
 } from "@/components/domanda-ore";
+import { PannelloTimer } from "@/components/timer-step";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
 import {
   useMotiviDuplica,
@@ -4219,6 +4220,8 @@ function PannelloStep({
           {stato === "fatto" ? "Fatto" : "Da fare"}
         </span>
       </div>
+      {/* IL TIMER e i tempi di lavoro (12/10/2026): solo da fare */}
+      {!s.fatto && <PannelloTimer lavoro={lavoro} s={s} />}
       <p className="text-[11px] text-slate-500">
         {titoloProgetto(lavoro)}
         {lavoro.scadenza && (

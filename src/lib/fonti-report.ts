@@ -47,6 +47,7 @@ import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
 import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
 import { useEventi, durataEvento, minutiDi, type Evento } from "@/lib/eventi-store";
 import { useCompiti, type Compito } from "@/lib/compiti-store";
+import { useTempiStep, type TempoStep } from "@/lib/tempi-step-store";
 import {
   useModifiche,
   COSA_MODIFICATA_LABELS,
@@ -129,6 +130,8 @@ export type DatiFonti = {
   tickets: Ticket[];
   eventi: Evento[];
   compiti: Compito[];
+  /** i tempi del timer degli step (12/10/2026) */
+  tempi: TempoStep[];
   modifiche: Modifica[];
   servizi: Servizio[];
   impostazioni: Impostazioni;
@@ -149,6 +152,7 @@ export function useDatiFonti(): DatiFonti {
     tickets: useTickets(),
     eventi: useEventi(),
     compiti: useCompiti(),
+    tempi: useTempiStep(),
     modifiche: useModifiche(),
     servizi: useServizi(),
     impostazioni: useImpostazioni(),
@@ -200,13 +204,52 @@ const rigaNelMese = (r: RigaPreventivo): number => {
   }
 };
 
-/** Gli step FATTI di tutti i progetti, spianati (per ore e rendiconto). */
-function stepFatti(d: DatiFonti) {
-  return d.lavori.flatMap((l) =>
-    stepDi(l)
-      .filter((s) => s.fatto && !s.saltato)
-      .map((s) => ({ lavoro: l, step: s })),
-  );
+/**
+ * LE ORE DEGLI STEP (12/10/2026, il timer). Uno step con dei tempi salvati
+ * conta QUELLI — subito, anche se è ancora in corso, ognuno nel suo giorno e
+ * alla sua persona, coi minuti esatti (decisione dell'utente). Uno step
+ * senza tempi conta come prima: quando è fatto, col suo tempo.
+ */
+function oreDegliStep(d: DatiFonti) {
+  const perStep = new Map<string, TempoStep[]>();
+  for (const t of d.tempi)
+    perStep.set(t.stepId, [...(perStep.get(t.stepId) ?? []), t]);
+  const out: {
+    id: string;
+    lavoro: Lavoro;
+    step: ReturnType<typeof stepDi>[number];
+    operatore: string;
+    minuti: number;
+    quando: string;
+    daTimer: boolean;
+  }[] = [];
+  for (const l of d.lavori)
+    for (const s of stepDi(l)) {
+      const ts = perStep.get(s.id);
+      if (ts?.length) {
+        for (const t of ts)
+          out.push({
+            id: t.id,
+            lavoro: l,
+            step: s,
+            operatore: t.personaNome ?? "—",
+            minuti: t.minuti,
+            quando: t.giorno,
+            daTimer: true,
+          });
+      } else if (s.fatto && !s.saltato) {
+        out.push({
+          id: s.id,
+          lavoro: l,
+          step: s,
+          operatore: s.fattoDaNome ?? s.assegnatoNome ?? "—",
+          minuti: durataStep(s),
+          quando: s.fattoAt ?? s.quando ?? "",
+          daTimer: false,
+        });
+      }
+    }
+  return out;
 }
 
 /**
@@ -542,7 +585,11 @@ export const FONTI: FonteReport[] = [
             avanzamento: step.length > 0 ? fatti.length / step.length : 0,
             stepFatti: fatti.length,
             stepTotali: step.length,
-            tempoFatto: fatti.reduce((s, x) => s + durataStep(x), 0),
+            // il timer (12/10/2026): i tempi salvati contano da subito
+            tempoFatto: oreDegliStep({ ...d, lavori: [l] }).reduce(
+              (s, x) => s + x.minuti,
+              0,
+            ),
             oreBudget: l.oreBudget ?? null,
             assegnati: (l.assegnatiNomi ?? []).join(", "),
             scadenza: l.scadenza ?? "",
@@ -624,16 +671,17 @@ export const FONTI: FonteReport[] = [
       { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
     ],
     righe: (d) => [
-      ...stepFatti(d).map(({ lavoro: l, step: s }) => ({
-        id: s.id,
-        operatore: s.fattoDaNome ?? s.assegnatoNome ?? "—",
-        tipo: "Step",
+      // gli step: coi tempi del timer una riga per ogni volta (12/10/2026)
+      ...oreDegliStep(d).map(({ id, lavoro: l, step: s, operatore, minuti, quando, daTimer }) => ({
+        id,
+        operatore,
+        tipo: daTimer ? (s.fatto ? "Step (timer)" : "Step in corso (timer)") : "Step",
         cliente: l.cliente ?? "",
         progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
         step: s.testo,
-        minuti: durataStep(s),
-        mese: mese(s.fattoAt ?? s.quando),
-        quando: s.fattoAt ?? s.quando ?? "",
+        minuti,
+        mese: mese(quando),
+        quando,
         motivo: s.motivo ?? "",
         motivoTipo: s.motivoTipo ?? "",
         // le copie «a più mani» (tempo di un collega sullo stesso step) non
@@ -959,10 +1007,11 @@ export const FONTI: FonteReport[] = [
         return v;
       };
       // 1) le ORE: gli step fatti, al mese della spunta
-      stepFatti(d).forEach(({ lavoro: l, step: s }) => {
-        const m = mese(s.fattoAt ?? s.quando);
+      // (col timer, 12/10/2026: i tempi salvati, nel loro mese)
+      oreDegliStep(d).forEach(({ lavoro: l, minuti, quando }) => {
+        const m = mese(quando);
         if (!m) return;
-        cella(l.clienteId, l.cliente ?? "—", m).minuti += durataStep(s);
+        cella(l.clienteId, l.cliente ?? "—", m).minuti += minuti;
       });
       // …e il lavoro FUORI dai progetti: appuntamenti fatti e compiti
       // conclusi legati all'azienda (12/10/2026)

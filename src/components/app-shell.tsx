@@ -13,6 +13,7 @@ import { PannelloRelazioni } from "@/components/pannello-relazioni";
 import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti";
 import { MotoreScadenziario } from "@/components/motore-scadenziario";
 import { DomandaOre } from "@/components/domanda-ore";
+import { SpiaTimer } from "@/components/timer-step";
 import { STEFANO_ID } from "@/lib/scadenziario";
 import {
   useTeam,
@@ -252,6 +253,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <CALENDARIO.icon className="h-5 w-5" />
           </Link>
+          <SpiaTimer />
           <AlertCenter />
 
           {/* CHI STA USANDO IL CRM: sempre visibile in alto a destra */}

@@ -1303,6 +1303,37 @@ const TABELLE: Tabella[] = [
     },
   },
 
+  // ── IL TIMER DEGLI STEP E I TEMPI DI LAVORO (12/10/2026, blocco 85) ──
+  {
+    chiave: "crm-step-timer",
+    tabella: "step_timer",
+    colonne: [
+      ...BASE,
+      ["stepId", "step_id"],
+      ["lavoroId", "progetto_id"],
+      ["personaId", "persona_id"],
+      ["personaNome", "persona_nome"],
+      ["accumulatoSec", "accumulato_sec", 0],
+      ["avviatoAt", "avviato_at"],
+      ["createdAt", "creato_at"],
+      ["aggiornatoAt", "aggiornato_at"],
+    ],
+  },
+  {
+    chiave: "crm-step-tempi",
+    tabella: "step_tempi",
+    colonne: [
+      ...BASE,
+      ["stepId", "step_id"],
+      ["lavoroId", "progetto_id"],
+      ["personaId", "persona_id"],
+      ["personaNome", "persona_nome"],
+      ["minuti", "minuti", 0],
+      ["giorno", "giorno"],
+      ["origine", "origine", "timer"],
+      ...FIRMA,
+    ],
+  },
   // ── COMPITI (con le check-list doppie) ────────────────────────────────
   {
     chiave: "crm-modifiche",

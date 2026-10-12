@@ -30,6 +30,13 @@ import {
   confermaSpostamento,
   quandoLeggibile,
 } from "@/components/domanda-ore";
+import { PulsanteTimer, PannelloTimer } from "@/components/timer-step";
+import {
+  useTempiStep,
+  haTempi,
+  timerDi,
+  secondiTimer,
+} from "@/lib/tempi-step-store";
 import { NoteStep } from "@/components/note-step";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
@@ -1044,6 +1051,11 @@ function RigaStep({
   // LE NOTE DELLO STEP (09/10/2026): un diario di poche righe, a richiesta
   const [noteAperte, setNoteAperte] = useState(false);
   const quanteNote = s.note?.length ?? 0;
+  // IL TIMER DELLO STEP (12/10/2026): con dei tempi salvati e non ancora
+  // fatto, lo step è IN CORSO
+  const [timerAperto, setTimerAperto] = useState(false);
+  const tempiStep = useTempiStep();
+  const inCorso = !s.fatto && tempiStep.some((t) => t.stepId === s.id);
   const controllaAvvio = () => {
     if (avvioDaChiedere(getLavoro(lavoro.id))) setChiedi(true);
   };
@@ -1224,6 +1236,14 @@ function RigaStep({
         >
           {s.testo}
         </span>
+        {inCorso && (
+          <span
+            title="Ci si sta lavorando: ha già dei tempi salvati"
+            className="shrink-0 rounded-full bg-amber-500 px-1.5 text-[10px] font-bold uppercase tracking-wide text-white"
+          >
+            in corso
+          </span>
+        )}
         {s.saltato && (
           <span
             title="Fatta il primo mese del servizio: qui non conta ore"
@@ -1233,6 +1253,14 @@ function RigaStep({
           </span>
         )}
 
+        {/* il timer: solo sugli step ancora da fare e lavorabili */}
+        {!s.fatto && lavorabile && (
+          <PulsanteTimer
+            s={s}
+            aperto={timerAperto}
+            onApri={() => setTimerAperto((v) => !v)}
+          />
+        )}
         {/* Le note: si vedono e si scrivono sempre, anche a step chiuso o
             bloccato — non toccano il lavoro */}
         <button
@@ -1302,6 +1330,25 @@ function RigaStep({
                     return;
                   }
                   setApri(false);
+                  // col TIMER il tempo c'è già: si chiude subito, col totale
+                  // dei tempi arrotondato alla mezz'ora (12/10/2026)
+                  if (
+                    haTempi(s.id) ||
+                    (chiSei && secondiTimer(timerDi(chiSei.id, s.id)) > 0)
+                  ) {
+                    void aggiornaStepChiedendo(lavoro, s, {
+                      fatto: true,
+                      fattoAt: new Date().toISOString(),
+                      fattoDaId: chiSei?.id,
+                      fattoDaNome: chiSei?.nome,
+                      quando: quandoOra,
+                      assegnatoA: s.assegnatoA ?? chiSei?.id,
+                      assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+                    }, chiSei).then((fatto) => {
+                      if (fatto) controllaAvvio();
+                    });
+                    return;
+                  }
                   setTempo(typeof s.minuti === "number" && s.minuti > 0 ? s.minuti : -1);
                   setChiediTempo((v) => !v);
                 }}
@@ -1314,6 +1361,13 @@ function RigaStep({
           </span>
         )}
       </div>
+
+      {/* IL TIMER e i tempi di lavoro dello step */}
+      {timerAperto && !s.fatto && (
+        <div className="mt-1.5">
+          <PannelloTimer lavoro={lavoro} s={s} />
+        </div>
+      )}
 
       {/* Riquadro: giorno e ora + tempo di realizzo (mezz'ore) */}
       {apri && (

@@ -14,6 +14,15 @@
 import { useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import {
+  timerDi,
+  secondiTimer,
+  salvaTimer,
+  haTempi,
+  totaleMinuti,
+  elencoTempiStep,
+  allaMezzOraInEccesso,
+} from "@/lib/tempi-step-store";
+import {
   aggiornaStep,
   duplicaStep,
   durataStep,
@@ -73,6 +82,24 @@ export async function confermaSpostamento(
   return scelta === "si";
 }
 
+/** Una conferma semplice (Sì / No) nella stessa finestra. */
+export async function chiediConferma(
+  titolo: string,
+  testo: string,
+  si: string,
+  no = "No",
+): Promise<boolean> {
+  const scelta = await chiedi({
+    titolo,
+    testo,
+    opzioni: [
+      { valore: "si", etichetta: si },
+      { valore: "no", etichetta: no },
+    ],
+  });
+  return scelta === "si";
+}
+
 /** Giorno e ora leggibili, per la conferma. */
 export const quandoLeggibile = (d: Date, conOra = true) =>
   d.toLocaleString("it-IT", {
@@ -99,6 +126,22 @@ export async function aggiornaStepChiedendo(
   patch: Partial<StepProgetto>,
   chi: Persona,
 ): Promise<boolean> {
+  // IL TIMER (12/10/2026): chiudendo uno step si salva prima il tempo che
+  // il mio timer sta ancora contando; poi, se lo step ha dei tempi, le ore
+  // sono già di chi le ha fatte — niente domanda — e in calendario va il
+  // totale arrotondato per eccesso alla mezz'ora
+  if (patch.fatto === true && !s.fatto) {
+    if (chi && secondiTimer(timerDi(chi.id, s.id)) > 0)
+      salvaTimer(s.id, lavoro.id, chi.id, chi, chi);
+    if (haTempi(s.id)) {
+      aggiornaStep(lavoro.id, s.id, {
+        ...patch,
+        minuti: allaMezzOraInEccesso(totaleMinuti(elencoTempiStep(), s.id)),
+        ...(chi ? { fattoDaId: chi.id, fattoDaNome: chi.nome } : {}),
+      });
+      return true;
+    }
+  }
   const suo = s.assegnatoA && chi && s.assegnatoA !== chi.id;
   if (!suo || !chi) {
     aggiornaStep(lavoro.id, s.id, patch);
