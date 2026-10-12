@@ -648,6 +648,8 @@ const TABELLE: Tabella[] = [
     colonne: [
       ...BASE,
       ["nome", "nome"],
+      // 12/10/2026: i clienti a cui è legato l'argomento (blocco 83)
+      ["aziendeIds", "aziende_ids", []],
       ["createdAt", "creato_at"],
     ],
   },

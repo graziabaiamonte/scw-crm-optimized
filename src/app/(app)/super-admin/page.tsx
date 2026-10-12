@@ -29,7 +29,10 @@ import {
   addArgomentoPiano,
   rinominaArgomentoPiano,
   removeArgomentoPiano,
+  clientiArgomentoPiano,
 } from "@/lib/argomenti-piano-store";
+import { useContatti } from "@/lib/contatti-store";
+import { ComboRicerca } from "@/components/combo-ricerca";
 import { usePiani } from "@/lib/piani-store";
 import {
   useMotiviDuplica,
@@ -2934,30 +2937,243 @@ function PannelloVoci({
 const volte = (n: number, una: string, tante: string) =>
   n === 1 ? una : tante.replace("#", String(n));
 
+// GLI ARGOMENTI DEL PIANO PER CLIENTE (12/10/2026, richiesta dell'utente):
+// «gli operativi non devono ritrovarsi tutto l'elenco ma solo gli argomenti
+// di quel cliente». Ogni argomento si lega a UNO O PIÙ clienti; i filtri in
+// alto mostrano quelli di un cliente, o quelli ancora senza cliente.
 function PannelloArgomenti() {
   const argomenti = useArgomentiPiano();
   const piani = usePiani();
+  const aziende = useContatti();
+  // "" = tutti, "__nessuno" = senza cliente, altrimenti l'id del cliente
+  const [filtro, setFiltro] = useState("");
+  const [nuovo, setNuovo] = useState("");
+  const [confermaId, setConfermaId] = useState<string | null>(null);
+  const nomeAzienda = (id: string) => {
+    const a = aziende.find((x) => x.id === id);
+    return a ? a.azienda || a.nome : "Azienda non più presente";
+  };
+  const clientiDi = (a: { aziendeIds?: string[] }) => a.aziendeIds ?? [];
+  const opzioniAziende = aziende
+    .map((a) => ({ id: a.id, label: a.azienda || a.nome }))
+    .sort((x, y) => x.label.localeCompare(y.label, "it"));
+  // i clienti che hanno già argomenti, con quanti
+  const perCliente = new Map<string, number>();
+  for (const a of argomenti)
+    for (const id of clientiDi(a)) perCliente.set(id, (perCliente.get(id) ?? 0) + 1);
+  const senzaCliente = argomenti.filter((a) => clientiDi(a).length === 0).length;
+  const voci = argomenti.filter((a) =>
+    filtro === ""
+      ? true
+      : filtro === "__nessuno"
+        ? clientiDi(a).length === 0
+        : clientiDi(a).includes(filtro),
+  );
+  const clienteFiltro = filtro && filtro !== "__nessuno" ? filtro : "";
+  const uso = (nome: string) =>
+    volte(
+      piani.reduce(
+        (n, p) => n + p.righe.filter((r) => r.argomento === nome).length,
+        0,
+      ),
+      "usato in 1 riga",
+      "usato in # righe",
+    );
+  const invia = () => {
+    addArgomentoPiano(nuovo, clienteFiltro ? [clienteFiltro] : []);
+    setNuovo("");
+  };
+  const chip = (id: string, etichetta: string, n: number) => (
+    <button
+      key={id || "tutti"}
+      type="button"
+      onClick={() => {
+        setFiltro(id);
+        setConfermaId(null);
+      }}
+      className={cn(
+        "rounded-full border px-2.5 py-0.5 text-xs font-medium",
+        filtro === id
+          ? "border-slate-900 bg-slate-900 text-white"
+          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+      )}
+    >
+      {etichetta} <span className="opacity-60">{n}</span>
+    </button>
+  );
+
   return (
-    <PannelloVoci
-      titolo="Gli argomenti del piano editoriale"
-      spiegazione="Sono le voci della tendina «Argomento» nelle righe dei piani mensili. Le voci nuove si aggiungono qui e compaiono subito in tutti i piani. Rinominare o eliminare una voce non cambia le righe già scritte."
-      voci={argomenti}
-      aggiungi={addArgomentoPiano}
-      rinomina={rinominaArgomentoPiano}
-      togli={removeArgomentoPiano}
-      uso={(nome) =>
-        volte(
-          piani.reduce(
-            (n, p) => n + p.righe.filter((r) => r.argomento === nome).length,
-            0,
-          ),
-          "usato in 1 riga",
-          "usato in # righe",
-        )
-      }
-      esempio="Nuovo argomento: es. Dietro le quinte…"
-      confermaTesto="Confermi? Le righe già scritte restano"
-    />
+    <div className="max-w-4xl space-y-3">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+        <Tags className="h-4 w-4" /> Gli argomenti del piano editoriale
+      </p>
+      <p className="text-xs text-slate-500">
+        Sono le voci della tendina «Argomento» nelle righe dei piani mensili.
+        Lega ogni argomento ai clienti che lo usano (uno o più): nel piano di
+        un cliente compariranno solo i suoi. Rinominare o eliminare una voce
+        non cambia le righe già scritte.
+      </p>
+
+      <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+        <div className="grid gap-1 sm:grid-cols-[7rem_minmax(0,22rem)] sm:items-center">
+          <span className="text-xs font-medium text-slate-500">
+            Mostra il cliente
+          </span>
+          <ComboRicerca
+            ariaLabel="Mostra gli argomenti del cliente"
+            className="[&_button]:py-1.5 [&_input]:py-1.5"
+            valore={clienteFiltro}
+            opzioni={opzioniAziende}
+            onChange={(id) => {
+              setFiltro(id);
+              setConfermaId(null);
+            }}
+            etichettaVuoto="— tutti gli argomenti —"
+            placeholder="Scrivi il nome del cliente…"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {chip("", "Tutti", argomenti.length)}
+          {senzaCliente > 0 && chip("__nessuno", "Senza cliente", senzaCliente)}
+          {[...perCliente.entries()]
+            .map(([id, n]) => ({ id, n, nome: nomeAzienda(id) }))
+            .sort((x, y) => x.nome.localeCompare(y.nome, "it"))
+            .map((c) => chip(c.id, c.nome, c.n))}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <p className="border-b border-slate-100 bg-slate-50/60 px-3 py-1.5 text-xs font-semibold text-slate-600">
+          {filtro === ""
+            ? "Tutti gli argomenti"
+            : filtro === "__nessuno"
+              ? "Argomenti senza cliente: legali ai clienti che li usano, oppure eliminali"
+              : `Argomenti di ${nomeAzienda(filtro)}`}
+        </p>
+        {voci.length === 0 && (
+          <p className="px-3 py-4 text-sm text-slate-400">
+            {clienteFiltro
+              ? "Nessun argomento per questo cliente: crealo qui sotto, oppure aggiungi il cliente a un argomento che c'è già (dalla vista «Tutti»)."
+              : "Nessun argomento ancora: crea il primo qui sotto."}
+          </p>
+        )}
+        <ul className="divide-y divide-slate-100">
+          {voci.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
+              <div className="w-48 shrink-0">
+              <input
+                defaultValue={a.nome}
+                onBlur={(e) => {
+                  if (
+                    e.target.value.trim() &&
+                    e.target.value.trim() !== a.nome
+                  )
+                    rinominaArgomentoPiano(a.id, e.target.value);
+                }}
+                aria-label={`Nome della voce ${a.nome}`}
+                className="input py-1 text-sm"
+              />
+              </div>
+              <span className="w-24 shrink-0 text-xs text-slate-400">
+                {uso(a.nome)}
+              </span>
+              {/* I CLIENTI dell'argomento: uno o più, ognuno si toglie con la x */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                {clientiDi(a).length === 0 && (
+                  <span className="text-xs font-medium text-amber-700">
+                    nessun cliente
+                  </span>
+                )}
+                {clientiDi(a).map((id) => (
+                  <span
+                    key={id}
+                    className="inline-flex items-center gap-1 rounded-full bg-indigo-50 py-0.5 pl-2 pr-1 text-xs text-indigo-800"
+                  >
+                    {nomeAzienda(id)}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        clientiArgomentoPiano(
+                          a.id,
+                          clientiDi(a).filter((x) => x !== id),
+                        )
+                      }
+                      title="Togli questo cliente"
+                      aria-label={`Togli ${nomeAzienda(id)} da ${a.nome}`}
+                      className="rounded-full p-0.5 hover:bg-indigo-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+                <div className="w-40">
+                  <ComboRicerca
+                    ariaLabel={`Aggiungi un cliente a ${a.nome}`}
+                    className="text-xs [&_button]:py-0.5 [&_input]:py-0.5"
+                    valore=""
+                    opzioni={opzioniAziende.filter(
+                      (o) => !clientiDi(a).includes(o.id),
+                    )}
+                    onChange={(id) => {
+                      if (id) clientiArgomentoPiano(a.id, [...clientiDi(a), id]);
+                    }}
+                    etichettaVuoto="+ cliente"
+                    placeholder="Cliente…"
+                  />
+                </div>
+              </div>
+              {confermaId === a.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeArgomentoPiano(a.id);
+                    setConfermaId(null);
+                  }}
+                  className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                >
+                  Confermi? Le righe già scritte restano
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfermaId(a.id)}
+                  title="Elimina la voce"
+                  aria-label={`Elimina la voce ${a.nome}`}
+                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-3 py-2">
+          <input
+            value={nuovo}
+            onChange={(e) => setNuovo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              invia();
+            }}
+            placeholder={
+              clienteFiltro
+                ? `Nuovo argomento di ${nomeAzienda(clienteFiltro)}…`
+                : "Nuovo argomento: es. Dietro le quinte…"
+            }
+            className="input max-w-sm py-1 text-sm"
+          />
+          <button
+            type="button"
+            onClick={invia}
+            disabled={!nuovo.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            <Plus className="h-3.5 w-3.5" /> Aggiungi
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
