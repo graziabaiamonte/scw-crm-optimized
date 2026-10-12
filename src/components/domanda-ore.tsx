@@ -50,6 +50,38 @@ function rispondi(v: string | null) {
   r?.risolvi(v);
 }
 
+/**
+ * SPOSTARE COL DITO CHIEDE CONFERMA (12/10/2026, richiesta dell'utente: «dal
+ * telefono gli appuntamenti si spostano cliccandoci sopra per sbaglio,
+ * piuttosto domandi se spostare o meno»). Col mouse si sposta come sempre;
+ * col dito (o la penna) prima si chiede. Torna true se si può spostare.
+ */
+export async function confermaSpostamento(
+  tocco: boolean,
+  cosa: string,
+  dove: string,
+): Promise<boolean> {
+  if (!tocco) return true;
+  const scelta = await chiedi({
+    titolo: "Spostare?",
+    testo: `«${cosa}» → ${dove}`,
+    opzioni: [
+      { valore: "si", etichetta: "Sì, sposta" },
+      { valore: "no", etichetta: "No, lascia dov'è" },
+    ],
+  });
+  return scelta === "si";
+}
+
+/** Giorno e ora leggibili, per la conferma. */
+export const quandoLeggibile = (d: Date, conOra = true) =>
+  d.toLocaleString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    ...(conOra ? { hour: "2-digit", minute: "2-digit" } : {}),
+  });
+
 /** Il motivo delle copie nate per «il tempo in più è mio»: non sono
  *  rilavorazioni, è lo stesso lavoro fatto a più mani. */
 export const MOTIVO_A_PIU_MANI = "Lavoro a più mani";

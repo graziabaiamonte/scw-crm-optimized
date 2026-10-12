@@ -25,7 +25,11 @@ import {
   StickyNote,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { aggiornaStepChiedendo } from "@/components/domanda-ore";
+import {
+  aggiornaStepChiedendo,
+  confermaSpostamento,
+  quandoLeggibile,
+} from "@/components/domanda-ore";
 import { NoteStep } from "@/components/note-step";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
@@ -1053,13 +1057,24 @@ function RigaStep({
   // calendario sotto: le colonne dei giorni si riconoscono dal loro
   // `data-giorno`, e l'altezza di un'ora dal `data-ora-h`.
   const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
-  const trascino = useRef<{ x: number; y: number; mosso: boolean } | null>(null);
+  const trascino = useRef<{
+    x: number;
+    y: number;
+    mosso: boolean;
+    /** col dito: lo spostamento chiede conferma (12/10/2026) */
+    tocco: boolean;
+  } | null>(null);
 
   const giuIlDito = (ev: React.PointerEvent) => {
     if (!lavorabile) return;
     // sui pulsanti della riga il trascinamento non parte
     if ((ev.target as HTMLElement).closest("button,select,input,textarea")) return;
-    trascino.current = { x: ev.clientX, y: ev.clientY, mosso: false };
+    trascino.current = {
+      x: ev.clientX,
+      y: ev.clientY,
+      mosso: false,
+      tocco: ev.pointerType !== "mouse",
+    };
     try {
       (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
     } catch {
@@ -1105,12 +1120,17 @@ function RigaStep({
       return;
     }
     setErrore("");
-    aggiornaStep(lavoro.id, s.id, {
-      quando: nuova.toISOString(),
-      minuti: durataStep(s),
-      assegnatoA: s.assegnatoA ?? chiSei?.id,
-      assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
-    });
+    void confermaSpostamento(t.tocco, s.testo, quandoLeggibile(nuova)).then(
+      (ok) => {
+        if (!ok) return;
+        aggiornaStep(lavoro.id, s.id, {
+          quando: nuova.toISOString(),
+          minuti: durataStep(s),
+          assegnatoA: s.assegnatoA ?? chiSei?.id,
+          assegnatoNome: s.assegnatoNome ?? chiSei?.nome,
+        });
+      },
+    );
   };
 
   // Apre il riquadro coi valori già pronti: se lo step non è mai stato messo

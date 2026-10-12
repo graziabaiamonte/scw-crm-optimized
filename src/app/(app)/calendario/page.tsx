@@ -107,11 +107,16 @@ import {
   duplicaEvento,
   durataEvento,
   orePartecipante,
+  cambiaPartecipanti,
   DURATA_EVENTO_DEFAULT,
   type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
-import { aggiornaStepChiedendo } from "@/components/domanda-ore";
+import {
+  aggiornaStepChiedendo,
+  confermaSpostamento,
+  quandoLeggibile,
+} from "@/components/domanda-ore";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
 import {
   useMotiviDuplica,
@@ -2140,7 +2145,13 @@ function VistaMese({
   const [trascinato, setTrascinato] = useState<string | null>(null);
   const [sopra, setSopra] = useState<string | null>(null);
   const [avviso, setAvviso] = useState("");
-  const partenza = useRef<{ x: number; y: number; mosso: boolean } | null>(null);
+  const partenza = useRef<{
+    x: number;
+    y: number;
+    mosso: boolean;
+    /** preso col dito: lo spostamento chiede conferma (12/10/2026) */
+    tocco: boolean;
+  } | null>(null);
 
   const giornoSotto = (x: number, y: number): string | null => {
     const el = document.elementFromPoint(x, y);
@@ -2150,7 +2161,12 @@ function VistaMese({
 
   const prendi = (ev: React.PointerEvent, e: EventoCal) => {
     if (ev.button !== 0 || !e.sposta) return;
-    partenza.current = { x: ev.clientX, y: ev.clientY, mosso: false };
+    partenza.current = {
+      x: ev.clientX,
+      y: ev.clientY,
+      mosso: false,
+      tocco: ev.pointerType !== "mouse",
+    };
     setTrascinato(e.id);
     setAvviso("");
     try {
@@ -2184,7 +2200,11 @@ function VistaMese({
     const [a, m, g] = arrivo.split("-").map(Number);
     const nuova = new Date(e.data);
     nuova.setFullYear(a, m - 1, g);
-    setAvviso(e.sposta?.(nuova) ?? "");
+    void confermaSpostamento(p.tocco, e.titolo, quandoLeggibile(nuova, false)).then(
+      (ok) => {
+        if (ok) setAvviso(e.sposta?.(nuova) ?? "");
+      },
+    );
   };
 
   return (
@@ -2418,6 +2438,8 @@ function GrigliaOraria({
     deltaGiorni: number;
     durata: number;
     mosso: boolean;
+    /** preso col dito: lo spostamento chiede conferma (12/10/2026) */
+    tocco: boolean;
   } | null>(null);
   const [avviso, setAvviso] = useState("");
 
@@ -2456,6 +2478,7 @@ function GrigliaOraria({
       deltaGiorni: 0,
       durata: durataDi(e),
       mosso: false,
+      tocco: ev.pointerType !== "mouse",
     });
   };
 
@@ -2494,14 +2517,27 @@ function GrigliaOraria({
       return;
     }
     if (t.modo === "durata") {
-      e.ridimensiona?.(t.durata);
+      void confermaSpostamento(
+        t.tocco,
+        e.titolo,
+        `durata ${oreMinuti(t.durata)}`,
+      ).then((ok) => {
+        if (ok) e.ridimensiona?.(t.durata);
+      });
       return;
     }
     const nuova = new Date(e.data);
     nuova.setDate(nuova.getDate() + t.deltaGiorni);
     nuova.setMinutes(nuova.getMinutes() + t.deltaMin);
-    const errore = e.sposta?.(nuova);
-    setAvviso(errore ?? "");
+    void confermaSpostamento(
+      t.tocco,
+      e.titolo,
+      quandoLeggibile(nuova, t.modo !== "banda"),
+    ).then((ok) => {
+      if (!ok) return;
+      const errore = e.sposta?.(nuova);
+      setAvviso(errore ?? "");
+    });
   };
 
   return (
@@ -3648,10 +3684,15 @@ function ModificaAppuntamentoForm({
   onDone: () => void;
 }) {
   const chiSei = useChiSei();
+  const team = useTeam();
+  const gruppi = useGruppi();
   const [titolo, setTitolo] = useState(evento.titolo);
   const [quando, setQuando] = useState(perInputLocale(new Date(evento.quando)));
   const [minuti, setMinuti] = useState(durataEvento(evento));
   const [note, setNote] = useState(evento.note ?? "");
+  // CHI PARTECIPA si cambia anche dopo (12/10/2026): chi entra ora riceve
+  // la notifica, come alla creazione
+  const [persone, setPersone] = useState<string[]>(evento.personaIds ?? []);
   const [errore, setErrore] = useState("");
 
   const salva = () => {
@@ -3671,6 +3712,17 @@ function ModificaAppuntamentoForm({
       minuti,
       note: note.trim() || undefined,
     });
+    // i partecipanti, solo se sono cambiati (un gruppo vale i suoi membri)
+    const invitati = personeDa(persone, gruppi);
+    const scelti = team.filter((p) => invitati.includes(p.id));
+    const primaIds = [...(evento.personaIds ?? [])].sort().join(",");
+    if (scelti.map((p) => p.id).sort().join(",") !== primaIds)
+      cambiaPartecipanti(
+        evento.id,
+        scelti.map((p) => p.id),
+        scelti.map((p) => p.nome),
+        chiSei,
+      );
     // lo spostamento si legge nel diario, come quando si trascina
     const giorno = (d: Date) =>
       d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
@@ -3710,6 +3762,12 @@ function ModificaAppuntamentoForm({
         />
       </label>
       <ScegliDurata minuti={minuti} onCambia={setMinuti} />
+      <AssegnatoA
+        value={persone}
+        onChange={setPersone}
+        label="Chi partecipa"
+        hint="Chi aggiungi ora riceve la notifica e se lo vede in calendario. Vale anche un gruppo di lavoro."
+      />
       <textarea
         rows={2}
         value={note}

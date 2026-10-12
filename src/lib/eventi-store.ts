@@ -223,6 +223,49 @@ export function toggleEventoFatto(id: string) {
   if (prima) spuntaEvento(prima, !prima.fatto);
 }
 
+/**
+ * CHI PARTECIPA, ANCHE DOPO (12/10/2026, richiesta dell'utente: «Kristal ha
+ * creato un appuntamento con Diletta, dopo un giorno vuole far partecipare
+ * anche me ma non si può più»). Si cambiano i partecipanti di un impegno
+ * già in calendario; chi entra adesso riceve la notifica, come alla
+ * creazione. Le ore di chi esce non contano più.
+ */
+export function cambiaPartecipanti(
+  id: string,
+  ids: string[],
+  nomi: string[],
+  chi?: { id?: string; nome?: string } | null,
+) {
+  const prima = read().find((e) => e.id === id);
+  if (!prima) return;
+  const nuovi = ids.filter(
+    (x) => !(prima.personaIds ?? []).includes(x) && x !== chi?.id,
+  );
+  const ore = Object.fromEntries(
+    Object.entries(prima.minutiPersone ?? {}).filter(([k]) => ids.includes(k)),
+  );
+  write(
+    read().map((e) =>
+      e.id === id
+        ? {
+            ...e,
+            personaIds: ids.length ? ids : undefined,
+            personaNomi: ids.length ? nomi : undefined,
+            minutiPersone: Object.keys(ore).length ? ore : undefined,
+          }
+        : e,
+    ),
+  );
+  if (nuovi.length > 0)
+    addNotifica({
+      tipo: "evento",
+      testo: `${chi?.nome ?? "Qualcuno"} ti ha aggiunto a: ${prima.titolo}`,
+      daNome: chi?.nome,
+      perIds: nuovi,
+      href: "/calendario",
+    });
+}
+
 /** Le ore di un partecipante (vuoto = la durata dell'appuntamento). */
 export function orePartecipante(id: string, personaId: string, minuti: number | null) {
   write(
