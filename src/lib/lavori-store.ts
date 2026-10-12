@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import type { Capability } from "@/lib/roles";
 import { addNotifica } from "@/lib/notifiche-store";
+import { registraSpunta } from "@/lib/modifiche-store";
 import {
   getServizioByCodice,
   oreStimate,
@@ -561,6 +562,8 @@ export function aggiornaStep(
   } | null = null;
   // il lavoro che con questa spunta si è appena chiuso (per i report)
   let appenaChiuso: Lavoro | null = null;
+  // la spunta messa o tolta, per il diario (12/10/2026)
+  let spunta: Parameters<typeof registraSpunta>[0] | null = null;
   write(
     read().map((l) => {
       if (l.id !== lavoroId || !l.sezioni) return l;
@@ -569,6 +572,15 @@ export function aggiornaStep(
         step: sez.step.map((s) => {
           if (s.id !== stepId) return s;
           const nuovo = { ...s, ...patch };
+          if (patch.fatto !== undefined && !!patch.fatto !== !!s.fatto)
+            spunta = {
+              tipo: "step",
+              riferimentoId: s.id,
+              lavoroId: l.id,
+              titolo: s.testo,
+              cliente: l.cliente,
+              fatto: !!patch.fatto,
+            };
           if (nuovo.rigaPianoId && patch.fatto !== undefined) {
             rigaDaTimbrare = {
               rigaId: nuovo.rigaPianoId,
@@ -593,6 +605,7 @@ export function aggiornaStep(
       return next;
     }),
   );
+  if (spunta) registraSpunta(spunta);
   // I REPORT DEL MESE (03/10/2026): un lavoro una tantum appena chiuso
   // mette il suo punto nella voce report di questo mese
   if (appenaChiuso) segnaNelReport(appenaChiuso);

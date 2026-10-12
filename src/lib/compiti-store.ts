@@ -7,6 +7,7 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { timbra } from "@/lib/timbro";
 import { addNotifica } from "@/lib/notifiche-store";
+import { registraSpunta } from "@/lib/modifiche-store";
 import type { Argomento } from "@/lib/argomenti";
 import {
   dateRicorrenti,
@@ -166,10 +167,26 @@ export function duplicaCompito(
 }
 
 export function updateCompito(id: string, patch: Partial<Compito>) {
+  const prima = read().find((c) => c.id === id);
   write(read().map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  if (prima && patch.fatto !== undefined && !!patch.fatto !== !!prima.fatto)
+    spuntaCompito(prima, !!patch.fatto);
+}
+
+/** La spunta nel diario (12/10/2026): chi l'ha messa o tolta, e quando. */
+function spuntaCompito(c: Compito, fatto: boolean) {
+  registraSpunta({
+    tipo: "compito",
+    riferimentoId: c.id,
+    titolo: c.titolo,
+    cliente: c.aziendaNome ?? c.cliente,
+    fatto,
+  });
 }
 
 export function toggleCompito(id: string) {
+  const prima = read().find((c) => c.id === id);
+  if (prima) spuntaCompito(prima, !prima.fatto);
   write(
     read().map((c) =>
       c.id === id

@@ -21,6 +21,7 @@
 // cos'è cambiato e per mano di chi.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
+import { chiSeiAdesso } from "@/lib/team-store";
 
 /** Su cosa si è messo mano. */
 export type TipoModificato = "step" | "consegna" | "compito" | "evento";
@@ -113,6 +114,34 @@ export function registraModifica(
   const id = crypto.randomUUID();
   write([{ ...m, id, createdAt: new Date().toISOString() }, ...read()]);
   return id;
+}
+
+/**
+ * LE SPUNTE NEL DIARIO (12/10/2026, richiesta dell'utente: «che non si
+ * perda nulla»). Chi segna «Fatto» e chi toglie la spunta, e quando: se
+ * una spunta sparisce, il diario dice chi l'aveva messa e chi l'ha tolta.
+ */
+export function registraSpunta(m: {
+  tipo: TipoModificato;
+  riferimentoId: string;
+  lavoroId?: string;
+  titolo?: string;
+  cliente?: string;
+  fatto: boolean;
+}) {
+  const chi = chiSeiAdesso();
+  registraModifica({
+    tipo: m.tipo,
+    riferimentoId: m.riferimentoId,
+    lavoroId: m.lavoroId,
+    titolo: m.titolo,
+    cliente: m.cliente,
+    cosa: "stato",
+    da: m.fatto ? "Da fare" : "Fatto",
+    a: m.fatto ? "Fatto" : "Da fare",
+    chiId: chi?.id,
+    chiNome: chi?.nome,
+  });
 }
 
 /** Il motivo arriva DOPO: si modifica subito, si spiega con calma. */

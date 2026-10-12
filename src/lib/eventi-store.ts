@@ -14,6 +14,7 @@ import {
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { timbra } from "@/lib/timbro";
 import { addNotifica } from "@/lib/notifiche-store";
+import { registraSpunta } from "@/lib/modifiche-store";
 
 export type Evento = Argomento & {
   id: string;
@@ -204,11 +205,27 @@ export function esciDaEvento(id: string, personaId: string): number {
 
 /** Modifica un impegno (usata dal calendario per spostarlo trascinandolo). */
 export function updateEvento(id: string, patch: Partial<Evento>) {
+  const prima = read().find((e) => e.id === id);
   write(read().map((e) => (e.id === id ? { ...e, ...patch } : e)));
+  if (prima && patch.fatto !== undefined && !!patch.fatto !== !!prima.fatto)
+    spuntaEvento(prima, !!patch.fatto);
 }
 
 export function toggleEventoFatto(id: string) {
+  const prima = read().find((e) => e.id === id);
   write(read().map((e) => (e.id === id ? { ...e, fatto: !e.fatto } : e)));
+  if (prima) spuntaEvento(prima, !prima.fatto);
+}
+
+/** La spunta nel diario (12/10/2026): chi l'ha messa o tolta, e quando. */
+function spuntaEvento(e: Evento, fatto: boolean) {
+  registraSpunta({
+    tipo: "evento",
+    riferimentoId: e.id,
+    titolo: e.titolo,
+    cliente: e.aziendaNome ?? e.contattoNome,
+    fatto,
+  });
 }
 
 /**
