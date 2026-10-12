@@ -282,9 +282,10 @@ export function ProgettiAlert() {
   // riga resta spazio per il servizio e i progetti a video sono il triplo.
   // UN BLOCCO SOLO PER CLIENTE (31/08/2026): prima si raggruppava per
   // righe consecutive, e ordinando per data lo stesso cliente compariva
-  // due o tre volte. La mappa tiene l'ordine di PRIMA COMPARSA: siccome
-  // l'elenco è già ordinato per consegna, i clienti escono con davanti
-  // quello che scade prima, e dentro ogni blocco resta l'ordine di data.
+  // due o tre volte. Dentro ogni blocco resta l'ordine di consegna.
+  // I CLIENTI IN ORDINE DI NOME (12/10/2026, richiesta dell'utente: «i
+  // progetti nella sveglia ordinati sempre per nome cliente»): prima
+  // uscivano con davanti quello che scadeva prima. «Senza cliente» in fondo.
   const gruppiCliente = new Map<string, Lavoro[]>();
   progetti.forEach((l) => {
     const nome = l.cliente || "Senza cliente";
@@ -296,7 +297,15 @@ export function ProgettiAlert() {
   // Ora, SOLO se i preventivi sono più di uno, compare un secondo cappello
   // richiudibile. Con un preventivo solo non si aggiunge niente: sarebbe
   // un livello in più per dire una cosa ovvia.
-  const perCliente = [...gruppiCliente].map(([cliente, lavori]) => {
+  const perCliente = [...gruppiCliente]
+    .sort(([a], [b]) =>
+      a === "Senza cliente"
+        ? 1
+        : b === "Senza cliente"
+          ? -1
+          : a.localeCompare(b, "it", { sensitivity: "base", numeric: true }),
+    )
+    .map(([cliente, lavori]) => {
     const perPrev = new Map<string, Lavoro[]>();
     lavori.forEach((l) => {
       const k = l.preventivoId ?? "";
