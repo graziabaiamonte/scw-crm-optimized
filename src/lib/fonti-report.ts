@@ -45,7 +45,7 @@ import {
 } from "@/lib/contratti-store";
 import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
 import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
-import { useEventi, type Evento } from "@/lib/eventi-store";
+import { useEventi, durataEvento, type Evento } from "@/lib/eventi-store";
 import { useCompiti, type Compito } from "@/lib/compiti-store";
 import {
   useModifiche,
@@ -207,6 +207,80 @@ function stepFatti(d: DatiFonti) {
       .filter((s) => s.fatto && !s.saltato)
       .map((s) => ({ lavoro: l, step: s })),
   );
+}
+
+/**
+ * IL LAVORO FUORI DAI PROGETTI (12/10/2026, richiesta dell'utente): «se si
+ * mettono appuntamenti a calendario legati a un'azienda, o si fa Duplica di
+ * un appuntamento, mettendo le ore, queste vanno tenute in conto nei report
+ * dei clienti». Prima le ore uscivano SOLO dagli step dei progetti.
+ * Contano, come gli step, quando sono FATTI:
+ *  · gli appuntamenti legati a un'azienda (anche le copie fatte con
+ *    «Duplica», che sono appuntamenti come gli altri), con la loro durata —
+ *    una riga per ogni persona del team presente, perché sono ore di
+ *    lavoro di ognuno (due persone a un incontro di un'ora = due ore);
+ *  · i compiti legati a un'azienda, con le ore effettive scritte alla
+ *    conclusione.
+ * Le copie di uno STEP fatte con «Duplica» stanno già nel progetto e
+ * contano da sole quando si spuntano.
+ */
+type LavoroFuori = {
+  id: string;
+  tipo: "Appuntamento" | "Compito";
+  aziendaId?: string;
+  azienda: string;
+  titolo: string;
+  operatore: string;
+  minuti: number;
+  quando: string;
+};
+
+function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
+  const out: LavoroFuori[] = [];
+  for (const e of d.eventi) {
+    const aziendaId = e.aziendaId ?? e.contattoId;
+    if (!e.fatto || !aziendaId) continue;
+    const azienda =
+      e.aziendaNome ??
+      e.contattoNome ??
+      nomeAzienda(d.aziende.find((a) => a.id === aziendaId));
+    const ids = e.personaIds ?? [];
+    const nomi = e.personaNomi ?? [];
+    // senza partecipanti segnati conta una volta, per chi l'ha messo
+    const chi =
+      ids.length > 0
+        ? ids.map((id, i) => ({ id, nome: nomi[i] ?? "—" }))
+        : [{ id: e.creatoDaId ?? "", nome: e.creatoDaNome ?? "—" }];
+    chi.forEach((p, i) =>
+      out.push({
+        id: `ev-${e.id}-${p.id || i}`,
+        tipo: "Appuntamento",
+        aziendaId,
+        azienda,
+        titolo: e.titolo,
+        operatore: p.nome,
+        minuti: durataEvento(e),
+        quando: e.quando,
+      }),
+    );
+  }
+  for (const c of d.compiti) {
+    if (!c.fatto || !c.aziendaId || !c.oreEffettive) continue;
+    out.push({
+      id: `cp-${c.id}`,
+      tipo: "Compito",
+      aziendaId: c.aziendaId,
+      azienda:
+        c.aziendaNome ??
+        c.cliente ??
+        nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId)),
+      titolo: c.titolo,
+      operatore: c.assegnatoNome ?? "—",
+      minuti: Math.round(c.oreEffettive * 60),
+      quando: c.conclusoAt ?? c.entroData,
+    });
+  }
+  return out;
 }
 
 // ── LE FONTI ────────────────────────────────────────────────────────────
@@ -434,7 +508,7 @@ export const FONTI: FonteReport[] = [
     nome: "Progetti e giri",
     unita: "progetti",
     descrizione:
-      "I lavori nati dai preventivi accettati, con avanzamento e ore.",
+      "I lavori nati dai preventivi accettati, con avanzamento e ore. In più, per ogni azienda e mese, una riga «Appuntamenti e compiti» con le ore fatte fuori dai progetti.",
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "titolo", nome: "Progetto", tipo: "testo" },
@@ -452,8 +526,8 @@ export const FONTI: FonteReport[] = [
       { id: "modifiche", nome: "Volte modificato", tipo: "numero" },
       { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
     ],
-    righe: (d) =>
-      d.lavori
+    righe: (d) => [
+      ...d.lavori
         .filter((l) => (l.sezioni?.length ?? 0) > 0)
         .map((l) => {
           const step = stepDi(l);
@@ -476,6 +550,47 @@ export const FONTI: FonteReport[] = [
             motiviModifiche: diarioDi(d.modifiche, l.id).motivi,
           };
         }),
+      // il lavoro FUORI dai progetti (12/10/2026): una riga per azienda e
+      // mese, così il tempo del cliente torna anche in questo elenco
+      ...(() => {
+        const banco = new Map<
+          string,
+          { azienda: string; mese: string; quante: number; minuti: number; chi: Set<string> }
+        >();
+        for (const x of lavoroFuoriProgetti(d)) {
+          const m = mese(x.quando);
+          const k = `${x.aziendaId ?? x.azienda}|${m}`;
+          const v = banco.get(k) ?? {
+            azienda: x.azienda,
+            mese: m,
+            quante: 0,
+            minuti: 0,
+            chi: new Set<string>(),
+          };
+          v.quante += 1;
+          v.minuti += x.minuti;
+          v.chi.add(x.operatore);
+          banco.set(k, v);
+        }
+        return [...banco.entries()].map(([k, v]) => ({
+          id: `fuori-${k}`,
+          cliente: v.azienda,
+          titolo: "Appuntamenti e compiti",
+          servizio: "",
+          mese: v.mese,
+          stato: "Fatto",
+          avanzamento: 1,
+          stepFatti: v.quante,
+          stepTotali: v.quante,
+          tempoFatto: v.minuti,
+          oreBudget: null,
+          assegnati: [...v.chi].join(", "),
+          scadenza: "",
+          modifiche: 0,
+          motiviModifiche: "",
+        }));
+      })(),
+    ],
   },
 
   {
@@ -483,9 +598,11 @@ export const FONTI: FonteReport[] = [
     nome: "Step fatti (chi e quanto)",
     unita: "step",
     descrizione:
-      "Una riga per ogni step concluso: chi l'ha fatto e il tempo a calendario — la base di «quanto tempo ci mette un operatore».",
+      "Una riga per ogni step concluso: chi l'ha fatto e il tempo a calendario — la base di «quanto tempo ci mette un operatore». Ci sono anche gli appuntamenti fatti legati a un'azienda (una riga per persona presente) e i compiti conclusi con le ore effettive.",
     campi: [
       { id: "operatore", nome: "Operatore", tipo: "testo" },
+      // 12/10/2026: Step, Appuntamento o Compito
+      { id: "tipo", nome: "Tipo di lavoro", tipo: "testo" },
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "step", nome: "Step", tipo: "testo" },
@@ -506,10 +623,11 @@ export const FONTI: FonteReport[] = [
       { id: "modifiche", nome: "Volte modificato", tipo: "numero" },
       { id: "motiviModifiche", nome: "Motivi delle modifiche", tipo: "testo" },
     ],
-    righe: (d) =>
-      stepFatti(d).map(({ lavoro: l, step: s }) => ({
+    righe: (d) => [
+      ...stepFatti(d).map(({ lavoro: l, step: s }) => ({
         id: s.id,
         operatore: s.fattoDaNome ?? s.assegnatoNome ?? "—",
+        tipo: "Step",
         cliente: l.cliente ?? "",
         progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
         step: s.testo,
@@ -523,6 +641,24 @@ export const FONTI: FonteReport[] = [
         modifiche: diarioDi(d.modifiche, s.id).quante,
         motiviModifiche: diarioDi(d.modifiche, s.id).motivi,
       })),
+      ...lavoroFuoriProgetti(d).map((x) => ({
+        id: x.id,
+        operatore: x.operatore,
+        tipo: x.tipo,
+        cliente: x.azienda,
+        progetto: x.tipo === "Appuntamento" ? "Appuntamenti" : "Compiti",
+        step: x.titolo,
+        minuti: x.minuti,
+        mese: mese(x.quando),
+        quando: x.quando,
+        motivo: "",
+        motivoTipo: "",
+        rilavorazione: "no",
+        daPiano: "no",
+        modifiche: 0,
+        motiviModifiche: "",
+      })),
+    ],
   },
 
   {
@@ -825,6 +961,13 @@ export const FONTI: FonteReport[] = [
         if (!m) return;
         cella(l.clienteId, l.cliente ?? "—", m).minuti += durataStep(s);
       });
+      // …e il lavoro FUORI dai progetti: appuntamenti fatti e compiti
+      // conclusi legati all'azienda (12/10/2026)
+      lavoroFuoriProgetti(d).forEach((x) => {
+        const m = mese(x.quando);
+        if (!m) return;
+        cella(x.aziendaId, x.azienda || "—", m).minuti += x.minuti;
+      });
       // 2) i COSTI esterni, al mese della loro data
       d.costi.forEach((c) => {
         const nome =
@@ -917,6 +1060,8 @@ export const FONTI: FonteReport[] = [
       { id: "azienda", nome: "Azienda", tipo: "testo" },
       { id: "partecipanti", nome: "Partecipanti", tipo: "testo" },
       { id: "fatto", nome: "Fatto", tipo: "testo" },
+      // 12/10/2026: quanto dura (una volta, non per persona)
+      { id: "minuti", nome: "Durata", tipo: "durata" },
     ],
     righe: (d) =>
       d.eventi.map((e) => ({
@@ -924,7 +1069,8 @@ export const FONTI: FonteReport[] = [
         titolo: e.titolo,
         quando: e.quando,
         mese: mese(e.quando),
-        azienda: e.contattoNome ?? "",
+        minuti: durataEvento(e),
+        azienda: e.aziendaNome ?? e.contattoNome ?? "",
         partecipanti: (e.personaNomi ?? []).join(", "),
         fatto: e.fatto ? "Sì" : "No",
       })),
