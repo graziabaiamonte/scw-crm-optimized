@@ -1996,6 +1996,71 @@ async function riparaPianoDoppio(
  *  step dei progetti, righe dei piani…) o si cancellano a cascata. */
 const PACCHETTO_FIGLI = 20;
 
+/**
+ * ✋ SI SCRIVE SOLO QUELLO CHE È CAMBIATO QUI (12/10/2026, richiesta
+ * dell'utente: «implementa tutto quello che serve affinché non si perda
+ * nulla, ora ci stanno lavorando seriamente»).
+ *
+ * Prima, cambiato uno step, il browser CANCELLAVA tutti gli step di quel
+ * progetto dal database e li riscriveva dalla sua copia (lo stesso per le
+ * righe dei piani, dei preventivi…), e riscriveva anche tutti i campi del
+ * progetto. Con una copia vecchia — una scheda aperta da ore — sparivano
+ * le righe aggiunte dai colleghi e tornavano indietro le loro spunte.
+ *
+ * Ora ogni browser ricorda come ha VISTO ogni riga (dal database, o dopo la
+ * sua ultima spinta riuscita) e manda su solo:
+ *  · le righe figlie nuove o cambiate qui;
+ *  · la cancellazione delle sole righe figlie che c'erano e qui sono state
+ *    tolte;
+ *  · del padre, SOLO i campi cambiati qui (il timbro non conta): se una
+ *    copia vecchia cambia la consegna, non riporta indietro lo stato messo
+ *    da un collega.
+ * Quello che hanno fatto gli altri, e che questa copia non ha mai visto,
+ * resta dov'è.
+ */
+type VistoFiglio = { firma: string; chiave: Record_ };
+const vistiPadri = new Map<string, Map<string, Record_>>();
+const vistiFigli = new Map<string, Map<string, Map<string, VistoFiglio>>>();
+const chiaveFiglio = (pk: string, r: Record_) =>
+  pk
+    .split(",")
+    .map((c) => String(r[c]))
+    .join(" ");
+const soloChiave = (pk: string, r: Record_): Record_ =>
+  Object.fromEntries(pk.split(",").map((c) => [c, r[c]]));
+/** I campi del padre cambiati rispetto a come li ha visti questo browser
+ *  (il timbro escluso: cambia da solo a ogni scrittura). */
+const campiCambiati = (ora: Record_, prima: Record_): string[] =>
+  Object.keys(ora).filter(
+    (c) =>
+      c !== "aggiornato_at" &&
+      JSON.stringify(ora[c] ?? null) !== JSON.stringify(prima[c] ?? null),
+  );
+/** Ricorda come sono fatti, adesso, questi padri e i loro figli. */
+function ricordaVisti(t: Tabella, padri: Record_[]) {
+  const vp = vistiPadri.get(t.tabella) ?? new Map<string, Record_>();
+  vistiPadri.set(t.tabella, vp);
+  for (const l of padri) {
+    const base = t.prima ? t.prima(l) : l;
+    const id = String(base.id ?? "");
+    if (!id) continue;
+    vp.set(id, versoTabella(t.colonne, base));
+    for (const f of t.figli ?? []) {
+      const pk = f.pk ?? "id";
+      const vf =
+        vistiFigli.get(f.tabella) ?? new Map<string, Map<string, VistoFiglio>>();
+      vistiFigli.set(f.tabella, vf);
+      const righe = new Map<string, VistoFiglio>();
+      for (const r of f.estrai(base).map((x) => versoTabella(f.colonne, x)))
+        righe.set(chiaveFiglio(pk, r), {
+          firma: impronta(JSON.stringify(r)),
+          chiave: soloChiave(pk, r),
+        });
+      vf.set(id, righe);
+    }
+  }
+}
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -2102,10 +2167,49 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       }
       return e.details ? `${e.message} — ${e.details}` : e.message;
     };
-    segnaNostre(t.tabella, t.pkColonna ?? "id", padri);
-    const { error } = await conPazienza(() =>
-      supabase.from(t.tabella).upsert(padri, { onConflict: t.pkColonna ?? "id" }),
-    );
+    // IL PADRE: intero solo se nuovo (mai visto qui); se esisteva già, si
+    // mandano SOLO i campi cambiati qui. Se è cambiato soltanto uno step o
+    // una riga, il progetto (o il piano) non si tocca affatto.
+    const pkPadre = t.pkColonna ?? "id";
+    const visti = vistiPadri.get(t.tabella);
+    const nuovi: Record_[] = [];
+    const ritocchi: { chiave: string; campi: Record_ }[] = [];
+    padri.forEach((p, i) => {
+      const prima = visti?.get(String(basi[i].id ?? ""));
+      if (!prima) {
+        nuovi.push(p);
+        return;
+      }
+      const campi = campiCambiati(p, prima);
+      if (campi.length > 0)
+        ritocchi.push({
+          chiave: String(p[pkPadre]),
+          campi: Object.fromEntries(campi.map((c) => [c, p[c] ?? null])),
+        });
+    });
+    segnaNostre(t.tabella, pkPadre, [
+      ...nuovi,
+      ...ritocchi.map((x) => ({ [pkPadre]: x.chiave })),
+    ]);
+    let error: { message: string; details?: string | null; code?: string } | null =
+      null;
+    if (nuovi.length > 0) {
+      const esito = await conPazienza(() =>
+        supabase.from(t.tabella).upsert(nuovi, { onConflict: pkPadre }),
+      );
+      error = esito.error;
+    }
+    // i ritocchi a gruppetti, uno per riga: ognuno porta solo i suoi campi
+    for (let i = 0; !error && i < ritocchi.length; i += 10) {
+      const esiti = await Promise.all(
+        ritocchi.slice(i, i + 10).map((x) =>
+          conPazienza(() =>
+            supabase.from(t.tabella).update(x.campi).eq(pkPadre, x.chiave),
+          ),
+        ),
+      );
+      error = esiti.find((e) => e.error)?.error ?? null;
+    }
     if (error) {
       // collegamento a qualcosa che non c'è più: si toglie e si riprova,
       // senza fermare tutta la tabella (11/09/2026)
@@ -2115,7 +2219,7 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       if (await riparaPianoDoppio(t, error, elenco)) return;
       return fallito(`${t.tabella}: ${conDettaglio(error)}`);
     }
-    operazioni += padri.length;
+    operazioni += nuovi.length + ritocchi.length;
 
     // A PACCHETTI (08/10/2026): «Allinea tutti» dei contratti ha cambiato
     // 250 progetti insieme, e togliere e riscrivere in un colpo solo le
@@ -2124,47 +2228,104 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // non ne usciva più. Ora i figli viaggiano a pacchetti di padri.
     for (let da = 0; da < basi.length; da += PACCHETTO_FIGLI) {
       const lotto = basi.slice(da, da + PACCHETTO_FIGLI);
-      const idCambiati = lotto.map((l) => String(l.id)); // già ordinati
       for (const f of t.figli ?? []) {
-        // le righe di adesso, segnate come nostre PRIMA di toccare il
-        // database: la cancellazione e la riscrittura tornano come avvisi
-        const righeNostre = lotto.flatMap((l) =>
-          f.estrai(l).map((r) => versoTabella(f.colonne, r)),
-        );
-        segnaNostre(f.tabella, f.pk ?? "id", righeNostre);
-        // via i figli vecchi dei padri cambiati (dove serve: certe cascate
-        // fanno da sole), poi dentro quelli attuali
-        if (f.cancellaPer) {
-          const { error: e1 } = await conPazienza(() =>
-            supabase.from(f.tabella).delete().in(f.cancellaPer!, idCambiati),
-          );
-          if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
+        const pk = f.pk ?? "id";
+        const visti = vistiFigli.get(f.tabella);
+        // stessa chiave due volte nello stesso lotto: vince l'ultima, come
+        // nella fusione (l'upsert rifiuta la stessa riga due volte)
+        const daScrivere = new Map<string, Record_>();
+        const padreDi = new Map<string, string>();
+        const daTogliere: Record_[] = [];
+        for (const l of lotto) {
+          const prima = visti?.get(String(l.id));
+          const ora = new Map<string, Record_>();
+          for (const r of f.estrai(l).map((x) => versoTabella(f.colonne, x)))
+            ora.set(chiaveFiglio(pk, r), r);
+          // nuove o cambiate QUI (un padre mai visto: tutte)
+          for (const [k, r] of ora)
+            if (!prima || prima.get(k)?.firma !== impronta(JSON.stringify(r))) {
+              daScrivere.set(k, r);
+              padreDi.set(k, String(l.id));
+            }
+          // tolte QUI: c'erano quando le ha viste questo browser, ora no
+          if (prima)
+            for (const [k, v] of prima) if (!ora.has(k)) daTogliere.push(v.chiave);
         }
-        const righe = righeNostre;
-        if (righe.length > 0) {
-          // UPSERT, non insert (27/08/2026): l'inserimento secco moriva di
-          // «duplicate key» (successo su progetto_step accettando il
-          // preventivo Canobbio) e una riga avvelenata bloccava la spinta di
-          // TUTTA la tabella. Con l'upsert una chiave già presente si
-          // AGGIORNA e la spinta converge da sola. Nello stesso lotto la
-          // chiave si de-duplica prima (l'upsert rifiuta la stessa riga due
-          // volte): vince l'ultima, come nella fusione.
-          const chiavi = (f.pk ?? "id").split(",");
-          const perChiave = new Map<string, Record_>();
-          for (const r of righe)
-            perChiave.set(chiavi.map((c) => String(r[c])).join(" "), r);
-          // stesso ordine per tutti, come per i padri
-          const ordinate = [...perChiave.entries()]
-            .sort((x, y) => x[0].localeCompare(y[0]))
-            .map(([, r]) => r);
-          const { error: e2 } = await conPazienza(() =>
-            supabase.from(f.tabella).upsert(ordinate, { onConflict: f.pk ?? "id" }),
+        // stesso ordine per tutti, come per i padri
+        const ordinate = [...daScrivere.entries()]
+          .sort((x, y) => x[0].localeCompare(y[0]))
+          .map(([, r]) => r);
+        // segnate come nostre PRIMA di toccare il database: tornano come avvisi
+        segnaNostre(f.tabella, pk, [...ordinate, ...daTogliere]);
+        if (daTogliere.length > 0) {
+          if (pk === "id") {
+            const ids = daTogliere.map((r) => String(r.id)).sort();
+            for (let i = 0; i < ids.length; i += 100) {
+              const { error: e1 } = await conPazienza(() =>
+                supabase.from(f.tabella).delete().in("id", ids.slice(i, i + 100)),
+              );
+              if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
+            }
+          } else {
+            // chiave fatta di più colonne (es. preventivo + ordine): una
+            // alla volta, sono sempre poche
+            for (const chiave of daTogliere) {
+              const { error: e1 } = await conPazienza(() =>
+                supabase.from(f.tabella).delete().match(chiave),
+              );
+              if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
+            }
+          }
+          operazioni += daTogliere.length;
+        }
+        if (ordinate.length > 0) {
+          // UPSERT, non insert (27/08/2026): una chiave già presente si
+          // AGGIORNA e la spinta converge da sola
+          let { error: e2 } = await conPazienza(() =>
+            supabase.from(f.tabella).upsert(ordinate, { onConflict: pk }),
           );
+          // IL PADRE TOLTO DA UN COLLEGA (12/10/2026): qui se ne cambiava una
+          // riga mentre altrove lo si cancellava. Prima la spinta riscriveva
+          // tutto il padre e lo faceva risorgere; ora il padre non si
+          // riscrive più, e le sue righe non hanno dove stare. Si chiede al
+          // database quali padri esistono ancora: le righe dei soli padri
+          // spariti si lasciano cadere, le altre si riprovano. Se nessun
+          // padre è sparito, l'errore è un altro e si vede come sempre.
+          if (e2 && e2.code === "23503") {
+            const ids = [...new Set(padreDi.values())];
+            const { data: vivi, error: e3 } = await supabase
+              .from(t.tabella)
+              .select(pkPadre)
+              .in(pkPadre, ids);
+            const esistono = new Set(
+              ((vivi ?? []) as unknown as Record_[]).map((r) => String(r[pkPadre])),
+            );
+            const spariti = ids.filter((id) => !esistono.has(id));
+            if (!e3 && spariti.length > 0) {
+              console.warn(
+                `[sincronizzazione] ${f.tabella}: righe di ${spariti.length} elementi tolti altrove — lasciate cadere`,
+              );
+              const restano = [...daScrivere.entries()]
+                .filter(([k]) => esistono.has(padreDi.get(k) ?? ""))
+                .sort((x, y) => x[0].localeCompare(y[0]))
+                .map(([, r]) => r);
+              e2 =
+                restano.length > 0
+                  ? (
+                      await conPazienza(() =>
+                        supabase.from(f.tabella).upsert(restano, { onConflict: pk }),
+                      )
+                    ).error
+                  : null;
+            }
+          }
           if (e2) return fallito(`${f.tabella}: ${conDettaglio(e2)}`);
           operazioni += ordinate.length;
         }
       }
     }
+    // da qui in avanti questa è la versione che il database conosce
+    ricordaVisti(t, cambiati);
   }
 
   if (daCancellare.length > 0) {
@@ -2310,6 +2471,8 @@ export async function avviaSincronizzazione(): Promise<boolean> {
       const locale = versoStore(t.colonne, r as Record_);
       return t.monta ? t.monta(locale, figliLocali) : locale;
     });
+    // com'è ogni riga nel database: le spinte manderanno solo le differenze
+    ricordaVisti(t, dalDbTutti);
     // le cancellate per sempre non entrano nella fusione; restano però
     // nella fotografia (qui sotto), così la prima spinta le ricancella
     // dal database se qualche browser le aveva fatte risorgere
