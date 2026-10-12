@@ -1624,6 +1624,33 @@ let accesa = false;
 // quando abbiamo spinto noi l'ultima volta: gli echi delle NOSTRE scritture
 // tornano indietro dal realtime e non devono suonare come "novità"
 let ultimaSpintaAt = 0;
+// LE NOSTRE RIGHE APPENA SPINTE (12/10/2026). Prima ogni avviso del database
+// arrivato entro 8 secondi da una QUALSIASI nostra spinta si scartava come
+// «eco»: chi lavorava spingendo spesso (gli operativi che spuntano step uno
+// dietro l'altro) perdeva i cambi dei colleghi finché non ricaricava, e lo
+// stesso report dava totali diversi da una persona all'altra. Ora l'eco si
+// riconosce dalla RIGA (tabella + chiave): solo le righe spinte da questo
+// browser negli ultimi 30 secondi si ignorano. L'orario resta il ripiego
+// per gli avvisi che non portano la chiave.
+const nostreRighe = new Map<string, number>();
+const ECO_MS = 30000;
+const chiaveRiga = (tabella: string, pk: string, r: Record_ | null | undefined) => {
+  if (!r) return null;
+  const colonne = pk.split(",");
+  if (colonne.some((c) => r[c] === undefined || r[c] === null)) return null;
+  return `${tabella}|${colonne.map((c) => String(r[c])).join(" ")}`;
+};
+function segnaNostre(tabella: string, pk: string, righe: Record_[]) {
+  const ora = Date.now();
+  for (const r of righe) {
+    const k = chiaveRiga(tabella, pk, r);
+    if (k) nostreRighe.set(k, ora);
+  }
+  // pulizia: le vecchie non servono più
+  if (nostreRighe.size > 20000)
+    for (const [k, quando] of nostreRighe)
+      if (ora - quando > ECO_MS) nostreRighe.delete(k);
+}
 
 /**
  * L'elenco di una tabella. `testo` serve quando il salvataggio locale è
@@ -2075,6 +2102,7 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       }
       return e.details ? `${e.message} — ${e.details}` : e.message;
     };
+    segnaNostre(t.tabella, t.pkColonna ?? "id", padri);
     const { error } = await conPazienza(() =>
       supabase.from(t.tabella).upsert(padri, { onConflict: t.pkColonna ?? "id" }),
     );
@@ -2098,6 +2126,12 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       const lotto = basi.slice(da, da + PACCHETTO_FIGLI);
       const idCambiati = lotto.map((l) => String(l.id)); // già ordinati
       for (const f of t.figli ?? []) {
+        // le righe di adesso, segnate come nostre PRIMA di toccare il
+        // database: la cancellazione e la riscrittura tornano come avvisi
+        const righeNostre = lotto.flatMap((l) =>
+          f.estrai(l).map((r) => versoTabella(f.colonne, r)),
+        );
+        segnaNostre(f.tabella, f.pk ?? "id", righeNostre);
         // via i figli vecchi dei padri cambiati (dove serve: certe cascate
         // fanno da sole), poi dentro quelli attuali
         if (f.cancellaPer) {
@@ -2106,9 +2140,7 @@ async function spingi(t: Tabella, elenco: Record_[]) {
           );
           if (e1) return fallito(`${f.tabella}: ${conDettaglio(e1)}`);
         }
-        const righe = lotto.flatMap((l) =>
-          f.estrai(l).map((r) => versoTabella(f.colonne, r)),
-        );
+        const righe = righeNostre;
         if (righe.length > 0) {
           // UPSERT, non insert (27/08/2026): l'inserimento secco moriva di
           // «duplicate key» (successo su progetto_step accettando il
@@ -2139,6 +2171,12 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // i figli cadono per cascata insieme al padre — anche qui a pacchetti,
     // perché la cascata di cento progetti sono migliaia di step
     const tutte = [...daCancellare].sort();
+    const colonnaPk = (t.pkColonna ?? "id").split(",")[0];
+    segnaNostre(
+      t.tabella,
+      colonnaPk,
+      tutte.map((id) => ({ [colonnaPk]: id })),
+    );
     for (let da = 0; da < tutte.length; da += PACCHETTO_FIGLI) {
       const { error } = await conPazienza(() =>
         supabase
@@ -2604,22 +2642,34 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   // la scheda in secondo piano, al ritorno la trova già ricaricata; chi
   // ci sta lavorando vede il pulsante e ricarica quando vuole — mai
   // strappargli la pagina di mano mentre scrive.
-  const tabelle = new Set<string>();
+  // tabella → la sua chiave, per riconoscere l'eco riga per riga
+  const tabelle = new Map<string, string>();
   for (const t of TABELLE) {
-    tabelle.add(t.tabella);
-    for (const f of t.figli ?? []) tabelle.add(f.tabella);
+    tabelle.set(t.tabella, t.pkColonna ?? "id");
+    for (const f of t.figli ?? []) tabelle.set(f.tabella, f.pk ?? "id");
   }
   const canale = supabase.channel("crm-novita");
-  for (const nome of tabelle) {
+  for (const [nome, pk] of tabelle) {
     canale.on(
       "postgres_changes",
       { event: "*", schema: "public", table: nome },
-      () => {
+      (avviso: { new?: Record_; old?: Record_ }) => {
         // in uscita non si ricarica più niente
         if (fermata) return;
-        // entro pochi secondi da una nostra spinta è quasi certamente
-        // l'eco che rimbalza: si ignora
-        if (Date.now() - ultimaSpintaAt < 8000) return;
+        // è l'eco di una riga spinta da noi? (la nuova per inserimenti e
+        // modifiche, la vecchia per le cancellazioni)
+        const riga =
+          avviso.new && Object.keys(avviso.new).length > 0
+            ? avviso.new
+            : avviso.old;
+        const k = chiaveRiga(nome, pk, riga);
+        if (k) {
+          const quando = nostreRighe.get(k);
+          if (quando && Date.now() - quando < ECO_MS) return;
+        } else if (Date.now() - ultimaSpintaAt < 8000) {
+          // senza chiave non si sa di chi è: vale la regola di prima
+          return;
+        }
         // scheda in secondo piano: si ricarica SUBITO, così al ritorno è
         // già fresca (prima aspettava il rientro — 24/08/2026)
         if (document.visibilityState === "hidden") {
