@@ -36,9 +36,13 @@ update public.aziende set unita_in = '02b6f9bb-c643-4f96-a8a4-7266c22a43c6', arc
 where id = '5b81fa33-405f-4bdd-8fb0-26660ed4bccd' and unita_in is null;
 
 -- 5. il diario
+-- (il codice del diario è un uuid: se ne fa uno nuovo, una volta sola)
 insert into public.modifiche (id, tipo, riferimento_id, titolo, cliente, cosa, da, a, chi_nome, creato_at)
-values ('unione-delama-20261013', 'azienda', '02b6f9bb-c643-4f96-a8a4-7266c22a43c6', 'De Lama Spa', 'De Lama Spa', 'unione', 'delama', 'De Lama Spa', 'Proprietà (blocco 90)', now())
-on conflict (id) do nothing;
+select gen_random_uuid(), 'azienda', '02b6f9bb-c643-4f96-a8a4-7266c22a43c6', 'De Lama Spa', 'De Lama Spa', 'unione', 'delama', 'De Lama Spa', 'Proprietà (blocco 90)', now()
+where not exists (
+  select 1 from public.modifiche
+  where cosa = 'unione' and da = 'delama' and riferimento_id = '02b6f9bb-c643-4f96-a8a4-7266c22a43c6'
+);
 
 -- controllo: delama archiviata, De Lama Spa con telefono e email, niente più legato a delama
 select
