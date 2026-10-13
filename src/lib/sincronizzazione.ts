@@ -2249,7 +2249,16 @@ async function spingi(t: Tabella, elenco: Record_[]) {
       if (campi.length > 0)
         ritocchi.push({
           chiave: String(p[pkPadre]),
-          campi: Object.fromEntries(campi.map((c) => [c, p[c] ?? null])),
+          campi: {
+            ...Object.fromEntries(campi.map((c) => [c, p[c] ?? null])),
+            // IL TIMBRO VA CON I CAMPI (13/10/2026): il timbro non conta per
+            // decidere SE scrivere, ma quando si scrive deve salire anche
+            // lui. Senza, la riga sul database restava con l'ora vecchia (o
+            // nessuna) e la copia vecchia di un altro browser risultava
+            // «più fresca» e ci tornava sopra (caso dell'appuntamento di
+            // Galamozzi rimandato su «delama»).
+            ...(p.aggiornato_at != null ? { aggiornato_at: p.aggiornato_at } : {}),
+          },
         });
     });
     segnaNostre(t.tabella, pkPadre, [
