@@ -18,6 +18,10 @@ import {
   Upload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  AvvisoAziendeSimili,
+  useControlloDoppioni,
+} from "@/components/avviso-aziende-simili";
 import { useRole } from "@/components/role-context";
 import {
   addContatto,
@@ -530,6 +534,12 @@ function NuovoContattoForm({
   const [valore, setValore] = useState("");
   const [tags, setTags] = useState("");
   const [motivoPerdita, setMotivoPerdita] = useState("");
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio)
+  const doppioni = useControlloDoppioni({
+    nome: azienda.trim() || nome.trim(),
+    telefono,
+  });
+  const [insistito, setInsistito] = useState(false);
 
   // Campi mostrati in base al tipo — così il venditore vede solo l'essenziale.
   const showTime = isContatti && tipo !== "lead";
@@ -554,6 +564,10 @@ function NuovoContattoForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!nome.trim() && !azienda.trim()) return;
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     const valoreNum = valore.trim() ? Number(valore.replace(",", ".")) : NaN;
     addContatto({
       // Fuori dalla zona Contatti il "tipo" è solo un contenitore neutro.
@@ -647,6 +661,12 @@ function NuovoContattoForm({
           />
         </Field>
       </div>
+      <AvvisoAziendeSimili
+        simili={doppioni.simili}
+        daControllare={doppioni.daControllare}
+        onConferma={doppioni.conferma}
+        insistito={insistito}
+      />
 
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Telefono">

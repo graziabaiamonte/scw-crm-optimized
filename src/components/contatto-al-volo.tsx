@@ -22,6 +22,10 @@ import { useAreeOperative } from "@/lib/aree-operative-store";
 import { registraStep, pianificaStep, apriOpportunita, alleNove } from "@/lib/vendite";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { CampoRisentire } from "@/components/diario-contatto";
+import {
+  AvvisoAziendeSimili,
+  useControlloDoppioni,
+} from "@/components/avviso-aziende-simili";
 
 export function ContattoAlVolo() {
   const { role } = useRole();
@@ -42,6 +46,20 @@ export function ContattoAlVolo() {
     null,
   );
   const scatola = useRef<HTMLDivElement>(null);
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio): conta solo se l'azienda
+  // scritta è NUOVA — quella col nome esatto si aggancia già da sé
+  const aziendaScritta = aziendaTesto.trim().toLowerCase();
+  const nuovaAzienda =
+    !!aziendaScritta &&
+    !aziende.some(
+      (a) =>
+        zoneVisibili(role).includes(relazioneDi(a)) &&
+        (a.azienda || a.nome).toLowerCase() === aziendaScritta,
+    );
+  const doppioni = useControlloDoppioni(
+    nuovaAzienda ? { nome: aziendaTesto, telefono, email } : { nome: "" },
+  );
+  const [insistito, setInsistito] = useState(false);
 
   // si chiude con Esc o cliccando fuori
   useEffect(() => {
@@ -87,6 +105,10 @@ export function ContattoAlVolo() {
       return;
     }
     setErrore("");
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     // L'AZIENDA: se il nome scritto è già in anagrafica si aggancia
     // quella; altrimenti nasce un'azienda nuova nella zona Contatti,
     // segnata a freddo, col nominativo come referente.
@@ -257,6 +279,15 @@ export function ContattoAlVolo() {
                 <option key={a.id} value={a.nome} />
               ))}
             </datalist>
+            <AvvisoAziendeSimili
+              simili={doppioni.simili}
+              daControllare={doppioni.daControllare}
+              onConferma={doppioni.conferma}
+              // «usa quella»: il nome esatto, così il contatto si aggancia
+              onScegli={(a) => setAziendaTesto(a.azienda || a.nome)}
+              etichettaScegli="Usa quella"
+              insistito={insistito}
+            />
             <input
               value={nota}
               onChange={(e) => setNota(e.target.value)}

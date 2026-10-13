@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import {
   addContatto,
+  useContatti,
   zoneVisibili,
   RELAZIONE_SINGOLARE,
   RELAZIONE_LABELS,
@@ -21,6 +22,7 @@ import {
   CAMPI_IMPORT,
   type CampoImport,
 } from "@/lib/import-utils";
+import { aziendeSimili, type AziendaSimile } from "@/lib/aziende-simili";
 
 type Mapping = Partial<Record<CampoImport, number>>;
 
@@ -44,6 +46,10 @@ export function ImportaAnagrafica({
   const [avvisoPdf, setAvvisoPdf] = useState(false);
   const [caricando, setCaricando] = useState(false);
   const [fatto, setFatto] = useState(0);
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio): le righe che somigliano a
+  // un'azienda già nel CRM di base NON si importano
+  const tutte = useContatti();
+  const [ancheSimili, setAncheSimili] = useState(false);
 
   const headers = useMemo(() => {
     if (rows.length === 0) return [];
@@ -114,11 +120,32 @@ export function ImportaAnagrafica({
 
   const validi = dataRows.filter(rigaValida);
   const scartati = dataRows.length - validi.length;
+  // per ogni riga valida, l'azienda del CRM a cui somiglia di più (se c'è)
+  const simili = useMemo(
+    () =>
+      new Map<string[], AziendaSimile>(
+        dataRows.filter(rigaValida).flatMap((r) => {
+          const s = aziendeSimili(
+            {
+              nome: valore(r, "azienda") || valore(r, "nome"),
+              telefono: valore(r, "telefono") || undefined,
+              email: valore(r, "email") || undefined,
+            },
+            tutte,
+            1,
+          )[0];
+          return s ? [[r, s] as const] : [];
+        }),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- valore/rigaValida leggono solo mapping
+    [dataRows, mapping, tutte],
+  );
+  const daImportare = ancheSimili ? validi : validi.filter((r) => !simili.has(r));
   const mappaturaVuota = Object.keys(mapping).length === 0;
 
   const importa = () => {
     let n = 0;
-    validi.forEach((r) => {
+    daImportare.forEach((r) => {
       addContatto({
         tipo: zona === "contatto" ? "lead" : "da_fare",
         relazione: zona,
@@ -324,6 +351,34 @@ export function ImportaAnagrafica({
                 )}
               </div>
 
+              {/* Le righe che somigliano ad aziende già nel CRM */}
+              {simili.size > 0 && (
+                <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
+                  <p className="font-semibold">
+                    ⚠️ {simili.size} {simili.size === 1 ? "riga somiglia" : "righe somigliano"} ad
+                    aziende già nel CRM: di base non si importano, per non
+                    avere doppioni (e cartelle doppie su SharePoint).
+                  </p>
+                  <ul className="max-h-32 space-y-0.5 overflow-y-auto">
+                    {[...simili.entries()].map(([r, s], i) => (
+                      <li key={i}>
+                        «{valore(r, "azienda") || valore(r, "nome")}» → già c&apos;è{" "}
+                        <strong>{s.azienda.azienda || s.azienda.nome}</strong>{" "}
+                        <span className="text-amber-700">({s.perche})</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={ancheSimili}
+                      onChange={(e) => setAncheSimili(e.target.checked)}
+                    />
+                    Sono aziende diverse: importa anche queste
+                  </label>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -335,10 +390,10 @@ export function ImportaAnagrafica({
                 <button
                   type="button"
                   onClick={importa}
-                  disabled={validi.length === 0 || mappaturaVuota}
+                  disabled={daImportare.length === 0 || mappaturaVuota}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
                 >
-                  <Check className="h-4 w-4" /> Importa {validi.length} in{" "}
+                  <Check className="h-4 w-4" /> Importa {daImportare.length} in{" "}
                   {RELAZIONE_SINGOLARE[zona]}
                 </button>
               </div>

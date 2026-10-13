@@ -11,6 +11,10 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import L from "leaflet";
+import {
+  AvvisoAziendeSimili,
+  useControlloDoppioni,
+} from "@/components/avviso-aziende-simili";
 import "leaflet/dist/leaflet.css";
 import { Search, MapPin, TriangleAlert, Plus } from "lucide-react";
 import {
@@ -144,8 +148,15 @@ function PoiPopupForm({ poi }: { poi: Poi }) {
   const [settore, setSettore] = useState(categoria);
   const [stage, setStage] = useState<PipelineStage>("nuovo");
   const [fatto, setFatto] = useState(false);
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio)
+  const doppioni = useControlloDoppioni({ nome: t.name, telefono: tel });
+  const [insistito, setInsistito] = useState(false);
 
   const aggiungi = () => {
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     addContatto({
       tipo: "lead",
       nome: t.name,
@@ -209,6 +220,14 @@ function PoiPopupForm({ poi }: { poi: Poi }) {
           ))}
         </select>
       </label>
+      <div style={{ marginTop: 6 }}>
+        <AvvisoAziendeSimili
+          simili={doppioni.simili}
+          daControllare={doppioni.daControllare}
+          onConferma={doppioni.conferma}
+          insistito={insistito}
+        />
+      </div>
       <button
         type="button"
         onClick={aggiungi}
@@ -298,9 +317,16 @@ export default function MappaClienti() {
     .filter((x): x is { c: Contatto; pos: [number, number] } => x.pos !== null);
 
   const esistente = trovato ? esistenteVicino(trovato, contatti) : undefined;
+  // ESISTE GIÀ? (13/10/2026): anche col nome scritto diverso
+  const doppioni = useControlloDoppioni({ nome: trovato?.nome ?? "" });
+  const [insistito, setInsistito] = useState(false);
 
   const aggiungiLead = () => {
     if (!trovato) return;
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     addContatto({
       tipo: "lead",
       nome: trovato.nome,
@@ -380,13 +406,21 @@ export default function MappaClienti() {
               </Link>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={aggiungiLead}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              <Plus className="h-4 w-4" /> Aggiungi come lead qui
-            </button>
+            <div className="space-y-2">
+              <AvvisoAziendeSimili
+                simili={doppioni.simili}
+                daControllare={doppioni.daControllare}
+                onConferma={doppioni.conferma}
+                insistito={insistito}
+              />
+              <button
+                type="button"
+                onClick={aggiungiLead}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                <Plus className="h-4 w-4" /> Aggiungi come lead qui
+              </button>
+            </div>
           )}
         </div>
       )}

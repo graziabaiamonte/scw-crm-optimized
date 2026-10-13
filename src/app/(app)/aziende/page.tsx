@@ -31,6 +31,10 @@ import { ComboRicerca } from "@/components/combo-ricerca";
 import { BadgeTipo, SceltaTipo, ETICHETTA_TIPO } from "@/components/tipo-relazione";
 import { cn } from "@/lib/utils";
 import {
+  AvvisoAziendeSimili,
+  useControlloDoppioni,
+} from "@/components/avviso-aziende-simili";
+import {
   useContatti,
   addContatto,
   removeContatto,
@@ -239,7 +243,11 @@ export default function AziendePage() {
       </div>
 
       {creaAperto && !aperta && (
-        <CreaAzienda aziende={righe} onDone={() => setCreaAperto(false)} />
+        <CreaAzienda
+          aziende={righe}
+          onDone={() => setCreaAperto(false)}
+          onApri={apriScheda}
+        />
       )}
 
       {/* O l'elenco O la scheda: aperta un'azienda, la lista generale sparisce. */}
@@ -274,9 +282,12 @@ export default function AziendePage() {
 function CreaAzienda({
   aziende,
   onDone,
+  onApri,
 }: {
   aziende: Contatto[];
   onDone: () => void;
+  /** «Apri quella»: l'azienda simile che c'è già */
+  onApri: (a: Contatto) => void;
 }) {
   const [ragione, setRagione] = useState("");
   const gruppi = useGruppi();
@@ -292,6 +303,9 @@ function CreaAzienda({
   const [assegnati, setAssegnati] = useState<string[]>(
     useAssegnatoIniziale(),
   );
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio)
+  const doppioni = useControlloDoppioni({ nome: ragione, telefono, email });
+  const [insistito, setInsistito] = useState(false);
 
   const salva = () => {
     // Senza ragione sociale non si salva: prima non succedeva nulla e
@@ -301,6 +315,10 @@ function CreaAzienda({
       return;
     }
     setErrore("");
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     const creata = addContatto({
       tipo: classificazione === "contatto" ? "lead" : "da_fare",
       relazione: classificazione,
@@ -353,6 +371,17 @@ function CreaAzienda({
         />
         <AvvisoCampo testo={errore} />
       </label>
+      {doppioni.simili.length > 0 && (
+        <div className="sm:col-span-2 lg:col-span-5">
+          <AvvisoAziendeSimili
+            simili={doppioni.simili}
+            daControllare={doppioni.daControllare}
+            onConferma={doppioni.conferma}
+            onScegli={onApri}
+            insistito={insistito}
+          />
+        </div>
+      )}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Telefono

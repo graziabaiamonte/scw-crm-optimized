@@ -63,6 +63,10 @@ import { useImpostazioni } from "@/lib/impostazioni-store";
 import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
 import { ScadenzaDelContratto } from "@/components/avvisi-scadenza-contratti";
 import {
+  AvvisoAziendeSimili,
+  useControlloDoppioni,
+} from "@/components/avviso-aziende-simili";
+import {
   archiviaPreventivo,
   updateInviato,
   useArchivioPreventivi,
@@ -1393,6 +1397,9 @@ function NuovaAziendaLampo({
   const [email, setEmail] = useState("");
   const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
   const [errore, setErrore] = useState("");
+  // ESISTE GIÀ? (13/10/2026, il caso Canobbio: due aziende, due cartelle)
+  const doppioni = useControlloDoppioni({ nome: ragione, telefono, email });
+  const [insistito, setInsistito] = useState(false);
 
   const salva = () => {
     if (!ragione.trim()) {
@@ -1400,6 +1407,10 @@ function NuovaAziendaLampo({
       return;
     }
     setErrore("");
+    if (doppioni.daControllare) {
+      setInsistito(true);
+      return;
+    }
     const creata = addContatto({
       tipo: "lead",
       relazione: "contatto",
@@ -1465,6 +1476,20 @@ function NuovaAziendaLampo({
           className="input"
         />
       </label>
+      {doppioni.simili.length > 0 && (
+        <div className="sm:col-span-3">
+          <AvvisoAziendeSimili
+            simili={doppioni.simili}
+            daControllare={doppioni.daControllare}
+            onConferma={doppioni.conferma}
+            // dal preventivo si collega quella che c'è già, senza crearne
+            // un'altra (e un'altra cartella su SharePoint)
+            onScegli={(a) => onCreata(a.id, a.azienda || a.nome)}
+            etichettaScegli="Usa quella nel preventivo"
+            insistito={insistito}
+          />
+        </div>
+      )}
       <div className="sm:col-span-3">
         <AssegnatoA value={assegnati} onChange={setAssegnati} />
       </div>
