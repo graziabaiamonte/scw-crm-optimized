@@ -18,7 +18,12 @@
 // giorni, aggiunti man mano). Spuntato da una parte = spuntato dall'altra;
 // cancellato o «non dovuto» qui = via anche dal calendario. Lo tiene
 // allineato `allineaCompitiScadenziario`, che gira SOLO nel CRM di Stefano.
-import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
+import {
+  rinominaInElenco,
+  CAMPI_AZIENDA,
+  spostaInElenco,
+  CODICI_AZIENDA,
+} from "@/lib/nome-azienda-copie";
 import { useSyncExternalStore } from "react";
 import {
   salvaLocale,
@@ -648,6 +653,19 @@ export function rinominaAziendaInScadenziario(
     vecchio,
     CAMPI_AZIENDA,
   );
+  if (n > 0 && !prova) attivitaStore.write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): le scadenze del doppione passano
+ *  all'azienda che resta. */
+export function spostaAziendaInScadenziario(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(attivitaStore.read(), daId, inId, nome, CODICI_AZIENDA);
   if (n > 0 && !prova) attivitaStore.write(next);
   return n;
 }

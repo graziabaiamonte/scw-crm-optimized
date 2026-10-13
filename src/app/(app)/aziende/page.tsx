@@ -333,6 +333,8 @@ function CreaAzienda({
       clienteDal:
         classificazione === "cliente" ? new Date().toISOString() : undefined,
     });
+    // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
+    doppioni.avvisaSeCreata(ragione);
     // Avvisa negli Alert chi è stato messo in "Assegnato a"
     avvisaAssegnati({
       ids: assegnati,

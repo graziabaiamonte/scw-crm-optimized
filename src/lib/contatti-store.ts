@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei contatti — salva nel browser (localStorage), nessun database.
 // Quando collegheremo Supabase, questo verrà sostituito dalle query reali.
@@ -203,6 +204,14 @@ export type Contatto = {
   cartellaSpId?: string;
   cartellaSpNome?: string;
   cartellaSpUrl?: string;
+  /**
+   * L'AZIENDA UNITA IN UN'ALTRA (13/10/2026, blocco 89): era un doppione,
+   * tutto quello che aveva è passato all'azienda `unitaIn`. Resta
+   * ARCHIVIATA: sparisce da elenchi, ricerche e tendine (useContatti non
+   * la dà più) ma si ritrova dal diario. Non si cancella: non si perde niente.
+   */
+  unitaIn?: string;
+  archiviataAt?: string;
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;
@@ -473,10 +482,46 @@ function subscribe(l: () => void) {
 }
 
 // Hook React: la lista si aggiorna ovunque quando cambia.
+// le archiviate (unite in un'altra) non si vedono: elenco filtrato e
+// tenuto fermo finché l'archivio non cambia (useSyncExternalStore vuole
+// sempre lo stesso oggetto se niente è cambiato)
+let attiveDa: Contatto[] | null = null;
+let attive: Contatto[] = EMPTY;
+function leggiAttive(): Contatto[] {
+  const tutte = read();
+  if (tutte !== attiveDa) {
+    attiveDa = tutte;
+    attive = tutte.some((c) => c.unitaIn) ? tutte.filter((c) => !c.unitaIn) : tutte;
+  }
+  return attive;
+}
+
+/** Le aziende in uso (SENZA quelle archiviate perché unite in un'altra). */
 export function useContatti(): Contatto[] {
+  return useSyncExternalStore(subscribe, leggiAttive, () => EMPTY);
+}
+
+/** Tutte, anche le archiviate: per il diario, l'unione e i controlli. */
+export function useContattiConArchiviate(): Contatto[] {
   return useSyncExternalStore(
     subscribe,
     () => read(),
     () => EMPTY,
   );
+}
+
+/** Tutte le aziende in questo momento, anche le archiviate (fuori da React). */
+export const elencoAziende = (): Contatto[] => read();
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): le aziende «membro di» del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInMembri(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "membroDiId" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

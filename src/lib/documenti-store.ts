@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 
 // DOCUMENTI collegati alle schede del CRM. I file NON entrano nel CRM: si
 // salva il COLLEGAMENTO a dove il file già vive (SharePoint dell'azienda),
@@ -116,6 +117,19 @@ export function riscriviLinkCartellaNeiDocumenti(
     n++;
     return { ...d, link: a + d.link.slice(da.length) };
   });
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): i documenti collegati del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInDocumenti(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "contestoId", tipo: { campo: "tipo", valore: "azienda" } }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

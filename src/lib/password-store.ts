@@ -157,10 +157,37 @@ export async function sbloccaCassaforte(pin: string): Promise<boolean> {
     }
     cache = out;
     avvisa();
+    // LE AZIENDE UNITE (13/10/2026): le password legate a un doppione
+    // archiviato passano all'azienda in cui è stato unito. Si fa qui
+    // perché è l'unico momento in cui le voci si leggono in chiaro.
+    await spostaPasswordDelleAziendeUnite();
     return true;
   } catch {
     return false;
   }
+}
+
+async function spostaPasswordDelleAziendeUnite() {
+  const { elencoAziende } = await import("@/lib/contatti-store");
+  const aziende = elencoAziende();
+  const unita = new Map(
+    aziende.filter((a) => a.unitaIn).map((a) => [a.id, a.unitaIn as string]),
+  );
+  if (unita.size === 0) return;
+  const nomeDi = (id: string) => {
+    const a = aziende.find((x) => x.id === id);
+    return a ? (a.azienda || a.nome || "").trim() : undefined;
+  };
+  let cambiate = false;
+  const voci = cache.map((c) => {
+    let dove = c.aziendaId ? unita.get(c.aziendaId) : undefined;
+    // anche le unioni in catena (A in B, poi B in C)
+    for (let i = 0; dove && unita.has(dove) && i < 10; i++) dove = unita.get(dove);
+    if (!dove) return c;
+    cambiate = true;
+    return { ...c, aziendaId: dove, aziendaNome: nomeDi(dove) ?? c.aziendaNome };
+  });
+  if (cambiate) await salvaTutte(voci);
 }
 
 /** Richiude la cassaforte (dimentica la chiave e i dati in chiaro). */
@@ -246,4 +273,11 @@ export function useSbloccata(): boolean {
     () => chiave !== null,
     () => false,
   );
+}
+
+/** Per l'unione di due aziende a cassaforte già aperta: le password del
+ *  doppione passano subito all'azienda che resta (13/10/2026). */
+export async function spostaPasswordOra(): Promise<void> {
+  if (!chiave) return;
+  await spostaPasswordDelleAziendeUnite();
 }

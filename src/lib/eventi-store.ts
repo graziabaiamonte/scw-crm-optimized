@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco, CODICI_AZIENDA } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE degli appuntamenti fissati dal calendario (eventi propri del
@@ -411,6 +412,19 @@ export function rinominaAziendaInEventi(
   prova = false,
 ): number {
   const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [...CAMPI_AZIENDA, { id: "contattoId", nome: "contattoNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): gli appuntamenti del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInEventi(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [...CODICI_AZIENDA, { id: "contattoId", nome: "contattoNome" }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

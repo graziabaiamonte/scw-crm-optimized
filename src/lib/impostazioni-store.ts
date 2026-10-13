@@ -56,6 +56,12 @@ export type Impostazioni = {
   // Qui si decide fin dove arriva la mano: la consegna è una data pattuita
   // col cliente, quindi si apre con criterio, non per forza a tutti.
   chiSpostaConsegne?: LivelloSpostamento;
+  /** SALUTE DEI COLLEGAMENTI (13/10/2026): le cartelle SharePoint che non
+   *  sono di nessun cliente (di servizio, archivi…) e le coppie di aziende
+   *  che NON sono doppioni. Codici uno per riga: il controllo di ogni
+   *  giorno non le segnala più. */
+  cartelleIgnorate?: string;
+  doppioniIgnorati?: string;
 };
 
 /** «solo gli amministratori» di fabbrica: si allarga da Super Admin. */
@@ -166,3 +172,10 @@ export function ricercaSharepoint(base: string | undefined, testo: string) {
   const pulito = base.trim().replace(/\/+$/, "");
   return `${pulito}/_layouts/15/search.aspx/?q=${encodeURIComponent(testo)}`;
 }
+
+/** Le impostazioni in questo momento (fuori da React). */
+export const leggiImpostazioni = (): Impostazioni => read();
+
+/** Un elenco «uno per riga» salvato nelle impostazioni. */
+export const righe = (v?: string): string[] =>
+  (v ?? "").split("\n").map((x) => x.trim()).filter(Boolean);

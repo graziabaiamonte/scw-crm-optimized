@@ -171,6 +171,8 @@ function PoiPopupForm({ poi }: { poi: Poi }) {
       stage,
       note: sito ? `Sito: ${sito}` : undefined,
     });
+    // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
+    doppioni.avvisaSeCreata(t.name);
     setFatto(true);
   };
 
@@ -336,6 +338,8 @@ export default function MappaClienti() {
       lng: trovato.lng,
       stage: "nuovo",
     });
+    // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
+    doppioni.avvisaSeCreata(trovato.nome);
     setTrovato(null);
     setQ("");
     setRisultati([]);

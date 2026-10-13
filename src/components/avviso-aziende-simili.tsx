@@ -22,6 +22,8 @@ import {
   type AziendaSimile,
   type DatiNuovaAzienda,
 } from "@/lib/aziende-simili";
+import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
+import { chiSeiAdesso } from "@/lib/team-store";
 
 /** Le simili, e se chi crea ha già detto «è un'altra». */
 export function useControlloDoppioni(dati: DatiNuovaAzienda) {
@@ -34,6 +36,18 @@ export function useControlloDoppioni(dati: DatiNuovaAzienda) {
     /** vero = ci sono simili e nessuno ha ancora detto «è un'altra» */
     daControllare: !confermata,
     conferma: () => setConfermataPer(chiave),
+    /** creata DOPO aver detto «è un'altra»: lo sa la Proprietà (13/10/2026) */
+    avvisaSeCreata: (nomeCreato: string) => {
+      if (simili.length === 0 || confermataPer !== chiave) return;
+      const chi = chiSeiAdesso();
+      avvisaCollegamenti({
+        chiave: `crea-simile:${nomeCreato.trim().toLowerCase()}:${chiave}`,
+        testo: `${chi?.nome ?? "Qualcuno"} ha creato «${nomeCreato.trim()}», che somiglia a: ${simili
+          .map((s) => `«${s.azienda.azienda || s.azienda.nome}» (${s.perche})`)
+          .join(", ")}. Ha confermato che è un'altra azienda: se è un doppione, unitele dalla scheda.`,
+        href: `/vendita/${simili[0].azienda.id}`,
+      });
+    },
   };
 }
 

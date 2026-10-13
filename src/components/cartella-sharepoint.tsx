@@ -15,6 +15,8 @@ import { ExternalLink, FolderOpen } from "lucide-react";
 import { ComboRicerca } from "@/components/combo-ricerca";
 import { collegaCartellaSp, type Contatto } from "@/lib/contatti-store";
 import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
+import { riscriviLinkCartellaNeiPiani } from "@/lib/piani-store";
+import { riscriviLinkCartellaNeiDocumenti } from "@/lib/documenti-store";
 
 type Cartella = { id: string; nome: string; url?: string };
 
@@ -58,9 +60,15 @@ export function CartellaSharePoint({ azienda }: { azienda: Contatto }) {
             azienda.cartellaSpNome &&
             azienda.cartellaSpNome !== trovata.nome
           ) {
+            // i link salvati che puntavano dentro: al nuovo indirizzo
+            const link =
+              azienda.cartellaSpUrl && trovata.url && azienda.cartellaSpUrl !== trovata.url
+                ? riscriviLinkCartellaNeiPiani(azienda.cartellaSpUrl, trovata.url) +
+                  riscriviLinkCartellaNeiDocumenti(azienda.cartellaSpUrl, trovata.url)
+                : 0;
             avvisaCollegamenti({
               chiave: `cartella-rinominata:${trovata.id}:${trovata.nome}`,
-              testo: `La cartella SharePoint di «${nome}» è stata rinominata da «${azienda.cartellaSpNome}» a «${trovata.nome}»: resta collegata, il CRM la ritrova lo stesso.`,
+              testo: `La cartella SharePoint di «${nome}» è stata rinominata da «${azienda.cartellaSpNome}» a «${trovata.nome}»: resta collegata, il CRM la ritrova lo stesso${link > 0 ? ` (aggiornati ${link} link salvati)` : ""}.`,
               href: `/vendita/${azienda.id}`,
             });
           }

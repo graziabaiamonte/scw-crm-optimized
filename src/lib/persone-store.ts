@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei CONTATTI (persone/referenti) collegati alle AZIENDE —
@@ -198,6 +199,19 @@ export function rinominaAziendaInPersone(
   prova = false,
 ): number {
   const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "aziendaId", nome: "aziendaNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): le persone dei Contatti del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInPersone(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "aziendaId", nome: "aziendaNome" }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

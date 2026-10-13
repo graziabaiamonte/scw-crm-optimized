@@ -18,6 +18,7 @@ import {
 import { ComboRicerca } from "@/components/combo-ricerca";
 import { CartellaSharePoint } from "@/components/cartella-sharepoint";
 import { RiquadroRinomina } from "@/components/riquadro-rinomina";
+import { DoppioneAzienda } from "@/components/unisci-aziende";
 import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
 import { riscriviLinkCartellaNeiPiani } from "@/lib/piani-store";
 import { riscriviLinkCartellaNeiDocumenti } from "@/lib/documenti-store";
@@ -847,6 +848,9 @@ export function SchedaAzienda({
           ))}
         </div>
       )}
+
+      {/* DOPPIONE? (13/10/2026): la Proprietà unisce, gli altri segnalano */}
+      <DoppioneAzienda azienda={salvato} />
 
       {rinomina && (
         <RiquadroRinomina

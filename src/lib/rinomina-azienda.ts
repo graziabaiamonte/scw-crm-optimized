@@ -103,3 +103,11 @@ export function rinominaAzienda(
   });
   return fatto;
 }
+
+/** Riallinea in silenzio le copie del nome di un'azienda al nome di oggi
+ *  (dal pannello «Salute dei collegamenti»): niente diario, niente avviso,
+ *  perché il nome non cambia. */
+export function riallineaNomi(aziendaId: string, nome: string): number {
+  if (!nome.trim()) return 0;
+  return PASSI.reduce((t, [, , passo]) => t + passo(aziendaId, nome, nome), 0);
+}

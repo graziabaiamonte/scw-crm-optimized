@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // LE OPPORTUNITÀ (09/09/2026) — un contatto a freddo (o un'azienda) che si
@@ -229,6 +230,19 @@ export function rinominaAziendaInOpportunita(
   prova = false,
 ): number {
   const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "aziendaId", nome: "aziendaNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): le opportunità del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInOpportunita(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "aziendaId", nome: "aziendaNome" }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

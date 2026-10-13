@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco, CODICI_AZIENDA } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei COMPITI: attività da completare ENTRO una data (senza
@@ -382,6 +383,19 @@ export function rinominaAziendaInCompiti(
   prova = false,
 ): number {
   const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [...CAMPI_AZIENDA, { id: "aziendaId", nome: "cliente", soloSeVecchio: true }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): i compiti del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInCompiti(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, CODICI_AZIENDA);
   if (n > 0 && !prova) write(next);
   return n;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 
 // 📝 IL DIARIO DELLE NOTE (13/10/2026, richiesta dell'utente: «che si
 // possano mettere note in ciascun posto, se servono, e che ogni nota sia
@@ -100,4 +101,17 @@ export function aggiungiNotaDiario(
 /** Toglie una nota (chi l'ha scritta o la Proprietà). */
 export function togliNotaDiario(id: string) {
   write(read().filter((n) => n.id !== id));
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): le note del calendario del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInNoteDiario(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "riferimentoId", tipo: { campo: "tipo", valore: "azienda" } }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

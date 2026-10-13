@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // PIANI MENSILI — la tabella che gli operativi preparano ogni mese e fanno
@@ -603,6 +604,19 @@ export function riscriviLinkCartellaNeiPiani(
     });
     return cambiato ? { ...p, righe } : p;
   });
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): i piani del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInPiani(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "clienteId", nome: "clienteNome" }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

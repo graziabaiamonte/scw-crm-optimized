@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 
 // IL DIARIO «COSA ABBIAMO FATTO» — il registro delle interazioni:
 // chiamate, email, WhatsApp, incontri e note. Salva nel browser e la
@@ -239,4 +240,17 @@ export function prossimoStep(
     if (!prossimo || i.data < prossimo.data) prossimo = i;
   }
   return prossimo;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): il diario dei contatti del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInInterazioni(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "aziendaId" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

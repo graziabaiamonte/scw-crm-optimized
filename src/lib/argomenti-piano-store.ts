@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 
 // GLI ARGOMENTI DEL PIANO EDITORIALE (29/09/2026) — la tendina «Argomento»
 // delle righe dei piani mensili (Tecnico, Educativo, Trend di settore…).
@@ -125,4 +126,17 @@ export function useArgomentiPiano(): ArgomentoPiano[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): gli argomenti dei piani del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInArgomenti(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "aziendeIds", elenco: true }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

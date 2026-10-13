@@ -134,6 +134,8 @@ export function ContattoAlVolo() {
           fonte: "chiamata",
           temperatura: "freddo",
         });
+        // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
+        doppioni.avvisaSeCreata(t);
         aziendaId = nuova.id;
         aziendaNome = t;
       }

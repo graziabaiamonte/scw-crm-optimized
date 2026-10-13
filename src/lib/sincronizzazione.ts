@@ -507,6 +507,9 @@ const TABELLE: Tabella[] = [
       ["cartellaSpId", "cartella_sp_id"],
       ["cartellaSpNome", "cartella_sp_nome"],
       ["cartellaSpUrl", "cartella_sp_url"],
+      // 13/10/2026: l'azienda unita in un'altra, archiviata (blocco 89)
+      ["unitaIn", "unita_in"],
+      ["archiviataAt", "archiviata_at"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],

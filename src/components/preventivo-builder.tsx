@@ -1434,6 +1434,8 @@ function NuovaAziendaLampo({
       assegnatiA: assegnati,
       stage: "nuovo",
     });
+    // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
+    doppioni.avvisaSeCreata(ragione);
     avvisaAssegnati({
       ids: assegnati,
       gruppi,

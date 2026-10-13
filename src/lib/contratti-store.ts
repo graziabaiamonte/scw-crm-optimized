@@ -1,4 +1,5 @@
 "use client";
+import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei contratti (nasce quando un cliente accetta un preventivo).
@@ -206,6 +207,19 @@ export function rinominaAziendaInContratti(
   prova = false,
 ): number {
   const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "contattoId", nome: "clienteNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): i contratti del doppione passano
+ *  all'azienda che resta. Con `prova` conta soltanto. */
+export function spostaAziendaInContratti(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const { next, n } = spostaInElenco(read(), daId, inId, nome, [{ id: "contattoId", nome: "clienteNome" }]);
   if (n > 0 && !prova) write(next);
   return n;
 }

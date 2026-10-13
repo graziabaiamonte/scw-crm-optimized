@@ -25,6 +25,7 @@ import { verificaStorage, onStorageBloccato } from "@/lib/storage-sicuro";
 import { useProfiloVero } from "@/lib/accesso-store";
 import { PulsanteEsci } from "@/components/pulsante-esci";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
+import { ControlloCollegamentiGiornaliero } from "@/components/salute-collegamenti";
 import {
   useGruppi,
   sezioniDiPersona,
@@ -305,6 +306,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* ⏳ CONTRATTI IN SCADENZA (08/10/2026): al venditore e alla
                 Proprietà, in cima a ogni pagina — «molto visibili» */}
             <AvvisiScadenzaContratti />
+            {/* 🩺 il controllo dei collegamenti di ogni giorno (Proprietà) */}
+            <ControlloCollegamentiGiornaliero />
             {senzaPermesso ? (
               <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
                 <h1 className="text-lg font-semibold text-amber-900">

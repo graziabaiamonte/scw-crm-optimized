@@ -27,7 +27,7 @@ import { chiSeiAdesso } from "@/lib/team-store";
 export type TipoModificato = "step" | "consegna" | "compito" | "evento" | "azienda";
 
 /** Che genere di modifica: serve a leggere il diario a colpo d'occhio. */
-export type CosaModificata = "data" | "descrizione" | "durata" | "stato" | "nome";
+export type CosaModificata = "data" | "descrizione" | "durata" | "stato" | "nome" | "unione";
 
 export type Modifica = {
   id: string;
@@ -64,6 +64,7 @@ export const COSA_MODIFICATA_LABELS: Record<CosaModificata, string> = {
   durata: "Durata",
   stato: "Stato",
   nome: "Nome",
+  unione: "Unione",
 };
 
 const KEY = "crm-modifiche";

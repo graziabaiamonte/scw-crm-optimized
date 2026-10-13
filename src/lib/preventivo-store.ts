@@ -440,3 +440,17 @@ export function rinominaAziendaInBozza(
   if (!prova) write({ ...d, cliente: nome });
   return 1;
 }
+
+/** L'UNIONE DI DUE AZIENDE (13/10/2026): il preventivo aperto in bozza
+ *  passa all'azienda che resta. */
+export function spostaAziendaInBozza(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  const d = read();
+  if (!daId || d.clienteId !== daId || daId === inId) return 0;
+  if (!prova) write({ ...d, clienteId: inId, cliente: nome.trim() || d.cliente });
+  return 1;
+}
