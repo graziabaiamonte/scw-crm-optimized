@@ -31,7 +31,8 @@ import {
   useSpuntaRicordata,
 } from "@/lib/calendari-incrociati";
 import { cn } from "@/lib/utils";
-import { NoteStep } from "@/components/note-step";
+import { NoteStep, NoteDiario } from "@/components/note-step";
+import type { TipoNotaDiario } from "@/lib/note-diario-store";
 import {
   registraModifica,
   scriviMotivo,
@@ -243,6 +244,9 @@ type EventoCal = {
   segnaModifica?: (cosa: CosaModificata, da: string, a: string) => void;
   /** L'id della cosa vera: serve a rileggerne il diario nella scheda. */
   riferimentoId?: string;
+  /** IL DIARIO DELLE NOTE (13/10/2026): a cosa si attaccano le note
+   *  scritte dalla scheda. Gli step hanno il loro, dentro lo step. */
+  diario?: { tipo: TipoNotaDiario; id: string };
   modificabile?: boolean; // in base al ruolo di chi guarda
   creatoDaNome?: string; // chi ha creato l'elemento
   colore?: string; // colore dell'utente assegnatario (blocchi stile vtenext)
@@ -724,6 +728,7 @@ export default function CalendarioPage() {
         href: `/vendita/${c.id}`,
         completa: () => toggleFatto(c.id),
         dettaglio: c.note,
+        diario: { tipo: "azienda", id: c.id },
         telefono: c.telefono,
       });
     });
@@ -733,6 +738,7 @@ export default function CalendarioPage() {
       out.push({
         id: "e-" + e.id,
         riferimentoId: e.id,
+        diario: { tipo: "evento", id: e.id },
         tipo: "personale",
         data: new Date(e.quando),
         titolo: e.titolo,
@@ -903,6 +909,7 @@ export default function CalendarioPage() {
         proprietari: inCaricoA(coinvoltiTask, l.creatoDaId),
         id: "l-" + l.id,
         riferimentoId: l.id,
+        diario: { tipo: "progetto", id: l.id },
         tipo: "task",
         // Sempre nella banda del giorno, non a un orario: è una scadenza.
         data: inizioGiorno(new Date(l.scadenza)),
@@ -1002,6 +1009,7 @@ export default function CalendarioPage() {
         colore: "#0f766e",
         proprietari: [],
         id: "prev-" + p.id,
+        diario: { tipo: "preventivo", id: p.id },
         tipo: "task",
         data: inizioGiorno(new Date(p.scadenza)),
         titolo: `📄 ${p.cliente} · consegna del preventivo${n ? ` n. ${n}` : ""}`,
@@ -1018,6 +1026,7 @@ export default function CalendarioPage() {
       out.push({
         id: "cp-" + c.id,
         riferimentoId: c.id,
+        diario: { tipo: "compito", id: c.id },
         segnaModifica: (cosa, da, a) =>
           segnaModifica("compito", {
             riferimentoId: c.id,
@@ -3050,6 +3059,17 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             <p className="whitespace-pre-wrap rounded-md bg-white p-2 text-xs text-slate-600">
               📋 {e.dettaglio}
             </p>
+          )}
+          {/* IL DIARIO DELLE NOTE (13/10/2026): ognuno aggiunge la sua,
+              col suo nome e l'ora; le vecchie restano come storico */}
+          {e.diario && (
+            <div className="rounded-md bg-white p-1.5">
+              <NoteDiario
+                tipo={e.diario.tipo}
+                riferimentoId={e.diario.id}
+                aTendina
+              />
+            </div>
           )}
           {/* LE ORE DI CIASCUNO (12/10/2026): negli appuntamenti con le
               persone del team, ognuno mette le sue — contano nei report */}

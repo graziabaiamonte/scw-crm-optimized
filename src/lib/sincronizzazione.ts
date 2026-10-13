@@ -1334,6 +1334,18 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── IL DIARIO DELLE NOTE (13/10/2026, blocco 86): una riga per nota ──
+  {
+    chiave: "crm-note-diario",
+    tabella: "note_diario",
+    colonne: [
+      ...BASE,
+      ["tipo", "tipo"],
+      ["riferimentoId", "riferimento_id"],
+      ["testo", "testo"],
+      ...FIRMA,
+    ],
+  },
   // ── COMPITI (con le check-list doppie) ────────────────────────────────
   {
     chiave: "crm-modifiche",

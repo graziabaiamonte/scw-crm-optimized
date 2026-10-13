@@ -9,6 +9,9 @@
 // scrivere, e in calendario a tendina — chiusa occupa una riga sola.
 // Lo step si rilegge fresco dallo store: il riquadro del calendario tiene
 // una fotografia dell'impegno, e una nota appena scritta deve vedersi subito.
+// SU TUTTO IL CALENDARIO (13/10/2026): lo stesso diario, con lo stesso
+// aspetto, anche su appuntamenti, compiti, consegne e azioni dei contatti
+// (`NoteDiario`, note nella tabella `note_diario`).
 import { useState } from "react";
 import { ChevronDown, ChevronRight, SendHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,6 +22,13 @@ import {
   aggiungiNotaStep,
   togliNotaStep,
 } from "@/lib/lavori-store";
+import {
+  useNoteDiario,
+  noteDi,
+  aggiungiNotaDiario,
+  togliNotaDiario,
+  type TipoNotaDiario,
+} from "@/lib/note-diario-store";
 
 const quandoBreve = (iso: string) =>
   new Date(iso).toLocaleString("it-IT", {
@@ -27,6 +37,8 @@ const quandoBreve = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+type RigaNota = { id: string; testo: string; at: string; daId?: string; daNome?: string };
 
 export function NoteStep({
   lavoroId,
@@ -39,22 +51,72 @@ export function NoteStep({
   aTendina?: boolean;
 }) {
   const chiSei = useChiSei();
-  const { role } = useRole();
   const lavori = useLavori();
-  const [aperta, setAperta] = useState(!aTendina);
-  const [testo, setTesto] = useState("");
-  const [daTogliere, setDaTogliere] = useState<string | null>(null);
   const step = lavori
     .find((l) => l.id === lavoroId)
     ?.sezioni?.flatMap((s) => s.step)
     .find((s) => s.id === stepId);
   if (!step) return null;
-  const note = step.note ?? [];
+  return (
+    <ElencoNote
+      note={step.note ?? []}
+      aTendina={aTendina}
+      aggiungi={(testo) => aggiungiNotaStep(lavoroId, stepId, testo, chiSei)}
+      togli={(id) => togliNotaStep(lavoroId, stepId, id)}
+    />
+  );
+}
+
+/** Il diario delle note di una cosa del calendario che non è uno step. */
+export function NoteDiario({
+  tipo,
+  riferimentoId,
+  aTendina = false,
+}: {
+  tipo: TipoNotaDiario;
+  riferimentoId: string;
+  aTendina?: boolean;
+}) {
+  const chiSei = useChiSei();
+  const tutte = useNoteDiario();
+  const note = noteDi(tutte, tipo, riferimentoId).map((n) => ({
+    id: n.id,
+    testo: n.testo,
+    at: n.createdAt,
+    daId: n.creatoDaId,
+    daNome: n.creatoDaNome,
+  }));
+  return (
+    <ElencoNote
+      note={note}
+      aTendina={aTendina}
+      aggiungi={(testo) => aggiungiNotaDiario(tipo, riferimentoId, testo, chiSei)}
+      togli={togliNotaDiario}
+    />
+  );
+}
+
+function ElencoNote({
+  note,
+  aTendina,
+  aggiungi,
+  togli,
+}: {
+  note: RigaNota[];
+  aTendina: boolean;
+  aggiungi: (testo: string) => void;
+  togli: (id: string) => void;
+}) {
+  const chiSei = useChiSei();
+  const { role } = useRole();
+  const [aperta, setAperta] = useState(!aTendina);
+  const [testo, setTesto] = useState("");
+  const [daTogliere, setDaTogliere] = useState<string | null>(null);
   const ultima = note[note.length - 1];
 
   const salva = () => {
     if (!testo.trim()) return;
-    aggiungiNotaStep(lavoroId, stepId, testo, chiSei);
+    aggiungi(testo);
     setTesto("");
   };
 
@@ -104,7 +166,7 @@ export function NoteStep({
                       <button
                         type="button"
                         onClick={() => {
-                          togliNotaStep(lavoroId, stepId, n.id);
+                          togli(n.id);
                           setDaTogliere(null);
                         }}
                         className="rounded bg-red-600 px-1 font-medium text-white"
