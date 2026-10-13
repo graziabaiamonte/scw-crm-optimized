@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE degli appuntamenti fissati dal calendario (eventi propri del
 // calendario, distinti dagli appuntamenti dei contatti). Diventerà `events`.
@@ -399,4 +400,17 @@ export function useEventi(): Evento[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in gli appuntamenti.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInEventi(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [...CAMPI_AZIENDA, { id: "contattoId", nome: "contattoNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

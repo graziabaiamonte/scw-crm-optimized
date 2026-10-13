@@ -47,6 +47,7 @@ export function mettiInAgenda(dati: {
   gruppi: Gruppo[];
   team: Persona[];
   aziendaNome?: string;
+  aziendaId?: string;
   chiId?: string;
   chiNome?: string;
 }): string[] {
@@ -60,6 +61,9 @@ export function mettiInAgenda(dati: {
       quando: dati.quando,
       note: dati.descrizione,
       contattoNome: dati.aziendaNome,
+      // col codice (13/10/2026): senza, una rinomina non li trovava
+      aziendaId: dati.aziendaId,
+      aziendaNome: dati.aziendaNome,
       personaIds: persone,
       personaNomi: persone.map((id) => nomeDi(id) ?? "").filter(Boolean),
       creatoDaId: dati.chiId,
@@ -76,6 +80,8 @@ export function mettiInAgenda(dati: {
         entroData: dati.quando,
         note: dati.descrizione,
         cliente: dati.aziendaNome,
+        aziendaId: dati.aziendaId,
+        aziendaNome: dati.aziendaNome,
         assegnatoA: id,
         assegnatoNome: nomeDi(id),
         creatoDaId: dati.chiId,

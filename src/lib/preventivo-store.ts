@@ -423,3 +423,20 @@ export function totaliPerRicorrenza(righe: RigaPreventivo[]) {
   }
   return t;
 }
+
+/** L'AZIENDA RINOMINATA (13/10/2026): anche il preventivo aperto in
+ *  bozza prende il nome nuovo. Prima un preventivo aperto PRIMA della
+ *  rinomina, salvato DOPO, rimetteva il nome vecchio su preventivo,
+ *  progetti e PED. */
+export function rinominaAziendaInBozza(
+  aziendaId: string,
+  nuovo: string,
+  _vecchio: string,
+  prova = false,
+): number {
+  const d = read();
+  const nome = nuovo.trim();
+  if (!nome || d.clienteId !== aziendaId || d.cliente === nome) return 0;
+  if (!prova) write({ ...d, cliente: nome });
+  return 1;
+}

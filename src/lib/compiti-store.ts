@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei COMPITI: attività da completare ENTRO una data (senza
 // orario) — vivono nella banda "Giornata" del calendario. Li crea l'operativo
@@ -370,4 +371,17 @@ export function useCompiti(): Compito[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i compiti.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInCompiti(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [...CAMPI_AZIENDA, { id: "aziendaId", nome: "cliente", soloSeVecchio: true }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

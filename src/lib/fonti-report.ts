@@ -182,6 +182,13 @@ function diarioDi(modifiche: Modifica[], riferimentoId: string) {
 const mese = (iso?: string) => (iso ? iso.slice(0, 7) : "");
 const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
 
+/** IL NOME DI OGGI (13/10/2026, «rinomina sicura»): dal codice si legge
+ *  l'azienda com'è adesso; la copia salvata sul record serve solo se
+ *  l'azienda non c'è più. Prima valeva la copia, e un'azienda rinominata
+ *  compariva nei report con due nomi. */
+const nomeVivo = (d: { aziende: Contatto[] }, id?: string, copia?: string) =>
+  (id ? nomeAzienda(d.aziende.find((a) => a.id === id)) : "") || copia || "";
+
 /** Valore netto di una riga di preventivo/contratto (sconti riga inclusi). */
 const nettoRiga = (r: RigaPreventivo): number => {
   const base = (r.prezzoNetto ?? 0) * (r.quantita || 1);
@@ -283,10 +290,7 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
   for (const e of d.eventi) {
     const aziendaId = e.aziendaId ?? e.contattoId;
     if (!e.fatto || !aziendaId) continue;
-    const azienda =
-      e.aziendaNome ??
-      e.contattoNome ??
-      nomeAzienda(d.aziende.find((a) => a.id === aziendaId));
+    const azienda = nomeVivo(d, aziendaId, e.aziendaNome ?? e.contattoNome);
     const ids = e.personaIds ?? [];
     const nomi = e.personaNomi ?? [];
     // senza partecipanti segnati conta una volta, per chi l'ha messo
@@ -313,10 +317,7 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
       id: `cp-${c.id}`,
       tipo: "Compito",
       aziendaId: c.aziendaId,
-      azienda:
-        c.aziendaNome ??
-        c.cliente ??
-        nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId)),
+      azienda: nomeVivo(d, c.aziendaId, c.aziendaNome ?? c.cliente),
       titolo: c.titolo,
       operatore: c.assegnatoNome ?? "—",
       minuti: Math.round(c.oreEffettive * 60),
@@ -379,7 +380,7 @@ export const FONTI: FonteReport[] = [
       d.persone.map((p) => ({
         id: p.id,
         nome: p.nome,
-        azienda: p.aziendaNome ?? "",
+        azienda: nomeVivo(d, p.aziendaId, p.aziendaNome),
         ruolo: p.ruolo ?? "",
         email: p.email ?? "",
         telefono: p.telefono ?? "",
@@ -462,7 +463,7 @@ export const FONTI: FonteReport[] = [
         return {
           id: o.id,
           contatto: o.personaNome ?? "",
-          azienda: o.aziendaNome ?? "",
+          azienda: nomeVivo(d, o.aziendaId, o.aziendaNome),
           area: o.areaNome,
           stato: STATO_OPPORTUNITA_LABELS[o.stato],
           fase: faseLeggibile(o),
@@ -962,9 +963,7 @@ export const FONTI: FonteReport[] = [
     righe: (d) =>
       d.costi.map((c) => ({
         id: c.id,
-        azienda:
-          c.aziendaNome ??
-          nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId)),
+        azienda: nomeVivo(d, c.aziendaId, c.aziendaNome),
         mese: mese(c.data),
         data: c.data,
         tipo: TIPO_COSTO_LABELS[c.tipo],
@@ -1022,9 +1021,7 @@ export const FONTI: FonteReport[] = [
       });
       // 2) i COSTI esterni, al mese della loro data
       d.costi.forEach((c) => {
-        const nome =
-          c.aziendaNome ??
-          nomeAzienda(d.aziende.find((a) => a.id === c.aziendaId));
+        const nome = nomeVivo(d, c.aziendaId, c.aziendaNome);
         cella(c.aziendaId, nome || "—", mese(c.data)).esterni += c.importo;
       });
       // 3) i RICAVI dai contratti: canoni spalmati su ogni mese coperto,
@@ -1092,7 +1089,7 @@ export const FONTI: FonteReport[] = [
       d.tickets.map((t) => ({
         id: t.id,
         titolo: t.titolo,
-        azienda: t.aziendaNome ?? "",
+        azienda: nomeVivo(d, t.aziendaId, t.aziendaNome),
         stato: STATO_TICKET_LABELS[t.stato],
         priorita: t.priorita,
         creatoIl: t.createdAt,
@@ -1122,7 +1119,7 @@ export const FONTI: FonteReport[] = [
         quando: e.quando,
         mese: mese(e.quando),
         minuti: durataEvento(e),
-        azienda: e.aziendaNome ?? e.contattoNome ?? "",
+        azienda: nomeVivo(d, e.aziendaId ?? e.contattoId, e.aziendaNome ?? e.contattoNome),
         partecipanti: (e.personaNomi ?? []).join(", "),
         fatto: e.fatto ? "Sì" : "No",
       })),
@@ -1148,7 +1145,11 @@ export const FONTI: FonteReport[] = [
         id: c.id,
         titolo: c.titolo,
         assegnato: c.assegnatoNome ?? "",
-        cliente: c.cliente ?? "",
+        // il cliente: dall'azienda se il compito ce l'ha (il campo «cliente»
+        // da solo non arriva al database, sugli altri computer è vuoto)
+        cliente: c.aziendaId
+          ? nomeVivo(d, c.aziendaId, c.cliente ?? c.aziendaNome)
+          : (c.cliente ?? c.collegatoNome ?? ""),
         area: c.area ?? "",
         entro: c.entroData,
         fatto: c.fatto ? "Sì" : "No",

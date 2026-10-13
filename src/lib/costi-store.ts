@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // 💸 COSTI ESTERNI — le uscite attaccate a un'azienda (cliente o progetto
 // interno): fatture dei fornitori, spese varie, budget delle campagne.
@@ -105,4 +106,17 @@ export function costiDi(aziendaId?: string): Costo[] {
 /** "2026-03" del costo: il mese del Rendiconto. */
 export function meseDiCosto(c: Costo): string {
   return (c.data || c.createdAt).slice(0, 7);
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i costi.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInCosti(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "aziendaId", nome: "aziendaNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

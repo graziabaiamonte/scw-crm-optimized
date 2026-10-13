@@ -411,9 +411,10 @@ export function updateContatto(id: string, patch: Partial<Contatto>) {
     const nome = (dopo.azienda || dopo.nome || "").trim();
     const vecchio = (prima.azienda || prima.nome || "").trim();
     if (nome && nome !== vecchio) {
-      void import("@/lib/lavori-store").then((m) => m.rinominaClienteNeiProgetti(id, nome));
-      void import("@/lib/archivio-preventivi-store").then((m) =>
-        m.rinominaClienteNeiPreventivi(id, nome),
+      // LA RINOMINA SICURA (13/10/2026): tutte le copie del nome, il
+      // diario e l'avviso alla Proprietà, da un posto solo
+      void import("@/lib/rinomina-azienda").then((m) =>
+        m.rinominaAzienda(id, nome, vecchio),
       );
     }
   }

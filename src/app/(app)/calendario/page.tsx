@@ -748,7 +748,7 @@ export default function CalendarioPage() {
           : e.contattoNome
             ? `Con ${e.contattoNome}`
             : "Personale",
-        cliente: e.contattoNome,
+        cliente: e.aziendaNome ?? e.contattoNome,
         personeIds: e.personaIds,
         personeNomi: e.personaNomi,
         colore: coloreCondiviso(e.personaIds, e.creatoDaId),
@@ -771,7 +771,7 @@ export default function CalendarioPage() {
           segnaSpostamento("evento", {
             riferimentoId: e.id,
             titolo: e.titolo,
-            cliente: e.contattoNome,
+            cliente: e.aziendaNome ?? e.contattoNome,
             da: prima,
             a: nuova,
           });
@@ -1031,7 +1031,7 @@ export default function CalendarioPage() {
           segnaModifica("compito", {
             riferimentoId: c.id,
             titolo: c.titolo,
-            cliente: c.cliente,
+            cliente: c.cliente ?? c.aziendaNome,
             cosa,
             da,
             a,
@@ -1040,7 +1040,7 @@ export default function CalendarioPage() {
         data: inizioGiorno(new Date(c.entroData)),
         titolo: `${!c.fatto && !avvioCompleto(c) ? "🚦 " : ""}${c.titolo}`,
         sottotitolo: `Entro il ${new Date(c.entroData).toLocaleDateString("it-IT")}${c.assegnatoNome ? ` · ${c.assegnatoNome}` : ""}${c.oreStimate != null ? ` · ${c.oreStimate}h` : ""}`,
-        cliente: c.cliente,
+        cliente: c.cliente ?? c.aziendaNome,
         personeIds: c.assegnatoA ? [c.assegnatoA] : undefined,
         personeNomi: c.assegnatoNome ? [c.assegnatoNome] : undefined,
         fatto: c.fatto,
@@ -1058,7 +1058,7 @@ export default function CalendarioPage() {
           segnaSpostamento("compito", {
             riferimentoId: c.id,
             titolo: c.titolo,
-            cliente: c.cliente,
+            cliente: c.cliente ?? c.aziendaNome,
             da: prima,
             a: nuova,
           });

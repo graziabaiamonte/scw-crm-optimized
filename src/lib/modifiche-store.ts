@@ -24,10 +24,10 @@ import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro
 import { chiSeiAdesso } from "@/lib/team-store";
 
 /** Su cosa si è messo mano. */
-export type TipoModificato = "step" | "consegna" | "compito" | "evento";
+export type TipoModificato = "step" | "consegna" | "compito" | "evento" | "azienda";
 
 /** Che genere di modifica: serve a leggere il diario a colpo d'occhio. */
-export type CosaModificata = "data" | "descrizione" | "durata" | "stato";
+export type CosaModificata = "data" | "descrizione" | "durata" | "stato" | "nome";
 
 export type Modifica = {
   id: string;
@@ -54,6 +54,8 @@ export const TIPO_MODIFICATO_LABELS: Record<TipoModificato, string> = {
   consegna: "Consegna del progetto",
   compito: "Compito",
   evento: "Appuntamento",
+  // 13/10/2026: la rinomina di un'azienda
+  azienda: "Azienda",
 };
 
 export const COSA_MODIFICATA_LABELS: Record<CosaModificata, string> = {
@@ -61,6 +63,7 @@ export const COSA_MODIFICATA_LABELS: Record<CosaModificata, string> = {
   descrizione: "Descrizione",
   durata: "Durata",
   stato: "Stato",
+  nome: "Nome",
 };
 
 const KEY = "crm-modifiche";

@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco, CAMPI_AZIENDA } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei TICKET di assistenza clienti (apertura manuale;
 // il collegamento alle email arriverà in fase 2).
@@ -204,4 +205,17 @@ export function useTickets(): Ticket[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in le comunicazioni dell'assistenza.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInTicket(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, CAMPI_AZIENDA);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

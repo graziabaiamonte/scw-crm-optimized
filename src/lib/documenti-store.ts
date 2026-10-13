@@ -99,3 +99,23 @@ export function useDocumenti(tipo?: TipoContesto, contestoId?: string): Document
 export function documentiDi(tipo: TipoContesto, contestoId: string): Documento[] {
   return read().filter((d) => d.tipo === tipo && d.contestoId === contestoId);
 }
+
+/** LA CARTELLA RINOMINATA (13/10/2026): i documenti collegati che stanno
+ *  dentro la cartella del cliente passano al nuovo indirizzo. */
+export function riscriviLinkCartellaNeiDocumenti(
+  vecchio: string,
+  nuovo: string,
+  prova = false,
+): number {
+  const da = vecchio.replace(/\/$/, "") + "/";
+  const a = nuovo.replace(/\/$/, "") + "/";
+  if (da === a) return 0;
+  let n = 0;
+  const next = read().map((d) => {
+    if (!d.link.startsWith(da)) return d;
+    n++;
+    return { ...d, link: a + d.link.slice(da.length) };
+  });
+  if (n > 0 && !prova) write(next);
+  return n;
+}

@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei CONTATTI (persone/referenti) collegati alle AZIENDE —
 // stile vtenext: "Contatti" = persone, "Aziende" = ragioni sociali.
@@ -186,4 +187,17 @@ export function usePersone(aziendaId?: string): PersonaContatto[] {
     () => EMPTY,
   );
   return aziendaId ? all.filter((p) => p.aziendaId === aziendaId) : all;
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in le persone dei Contatti.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInPersone(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "aziendaId", nome: "aziendaNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

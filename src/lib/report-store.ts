@@ -182,3 +182,39 @@ export function tipologieDi(report: Report[]): string[] {
   });
   return [...set].sort((a, b) => a.localeCompare(b));
 }
+
+/** L'AZIENDA RINOMINATA (13/10/2026): nei filtri dei report salvati il
+ *  nome scritto per intero diventa quello nuovo (anche dentro un elenco
+ *  «Spatium, Veco»). Prima un filtro «Azienda contiene <vecchio>» smetteva
+ *  di trovare senza dire niente, e con lui il widget della dashboard. */
+export function rinominaAziendaNeiReport(
+  _aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const v = vecchio.trim().toLowerCase();
+  const nome = nuovo.trim();
+  if (!v || !nome || v === nome.toLowerCase()) return 0;
+  let n = 0;
+  const next = read().map((r) => {
+    let cambiato = false;
+    const filtri = r.filtri.map((f) => {
+      if (!f.valore) return f;
+      const pezzi = f.valore.split(",");
+      if (!pezzi.some((p) => p.trim().toLowerCase() === v)) return f;
+      cambiato = true;
+      return {
+        ...f,
+        valore: pezzi
+          .map((p) => (p.trim().toLowerCase() === v ? p.replace(p.trim(), nome) : p))
+          .join(","),
+      };
+    });
+    if (!cambiato) return r;
+    n++;
+    return { ...r, filtri };
+  });
+  if (n > 0 && !prova) write(next);
+  return n;
+}

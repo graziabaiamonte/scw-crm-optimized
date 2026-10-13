@@ -463,6 +463,45 @@ export async function cercaCartellaCliente(rif: {
   };
 }
 
+/** RINOMINA LA CARTELLA (13/10/2026): solo quando, rinominando l'azienda,
+ *  si sceglie «Rinomina anche la cartella». Torna la cartella col nome e
+ *  l'indirizzo nuovi (il CRM ci riporta i link salvati). */
+export async function rinominaCartellaCliente(
+  cartellaId: string,
+  nuovoNome: string,
+): Promise<EsitoSharePoint<CartellaCliente>> {
+  const nome = nomeCartellaSicuro(nuovoNome);
+  if (!nome) return { ok: false, errore: "Il nome nuovo è vuoto." };
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  const r = await fetch(
+    `${GRAPH}/drives/${drive.dati}/items/${encodeURIComponent(cartellaId)}?$select=id,name,webUrl`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${t.dati}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: nome }),
+      cache: "no-store",
+    },
+  );
+  if (r.status === 409)
+    return {
+      ok: false,
+      errore: `Su SharePoint c'è già una cartella «${nome}»: la cartella è rimasta col nome di prima.`,
+    };
+  if (!r.ok)
+    return {
+      ok: false,
+      errore: `SharePoint non ha rinominato la cartella (${r.status}): è rimasta col nome di prima.`,
+    };
+  const v = (await r.json()) as VoceCartella;
+  return { ok: true, dati: comeCartella(v) };
+}
+
 /** Per «Cambia cartella» nella scheda: l'elenco completo da cui scegliere. */
 export async function elencoCartelleClienti(): Promise<
   EsitoSharePoint<CartellaCliente[]>

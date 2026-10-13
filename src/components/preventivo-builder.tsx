@@ -16,6 +16,12 @@ import { nomeFileOfferta } from "@/lib/preventivo-pdf";
 import { useRole } from "@/components/role-context";
 import { useSconti } from "@/lib/sconti-store";
 import { useContatti, addContatto, getContatto } from "@/lib/contatti-store";
+
+/** Il nome di oggi dell'azienda (vuoto se non c'è). */
+const nomeAziendaViva = (id?: string) => {
+  const a = getContatto(id);
+  return a ? (a.azienda || a.nome || "").trim() : "";
+};
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
@@ -322,7 +328,7 @@ export function PreventivoBuilder() {
           preventivo: {
             numero: n ? `PREV-${String(n).padStart(4, "0")}` : undefined,
             numeroVecchio: inArchivio.numeroVecchio || undefined,
-            cliente: prev.cliente || undefined,
+            cliente: nomeAziendaViva(prev.clienteId) || prev.cliente || undefined,
             // la partita IVA del cliente, se sta nella sua anagrafica
             clientePiva: getContatto(prev.clienteId)?.partitaIva?.trim() || undefined,
             dataTxt: new Date(inArchivio.data).toLocaleDateString("it-IT"),
@@ -367,7 +373,10 @@ export function PreventivoBuilder() {
   };
   // Dati del preventivo così come vanno in archivio.
   const daArchiviare = () => ({
-    cliente: prev.cliente || "(cliente non indicato)",
+    // il nome si prende DALL'AZIENDA (13/10/2026): un preventivo aperto
+    // prima di una rinomina non rimette più il nome vecchio
+    cliente:
+      nomeAziendaViva(prev.clienteId) || prev.cliente || "(cliente non indicato)",
     contattoId: prev.clienteId,
     righe: prev.righe,
     scontoPct: pct,

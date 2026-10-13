@@ -210,7 +210,7 @@ export function apriOpportunita(o: {
     personaId: o.personaId,
     personaNome: persona?.nome,
     aziendaId,
-    aziendaNome: persona?.aziendaNome ?? nomeAzienda(aziendaId),
+    aziendaNome: nomeAzienda(aziendaId) ?? persona?.aziendaNome,
     areaId: o.areaId,
     areaNome: area?.nome ?? "Area",
     note: o.note,

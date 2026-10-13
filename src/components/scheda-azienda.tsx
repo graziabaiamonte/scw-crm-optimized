@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Building2, KeyRound, X, Check } from "lucide-react";
 import {
   updateContatto,
+  collegaCartellaSp,
   relazioneDi,
   possibiliMadri,
   settoriDi,
@@ -16,6 +17,10 @@ import {
 } from "@/lib/contatti-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
 import { CartellaSharePoint } from "@/components/cartella-sharepoint";
+import { RiquadroRinomina } from "@/components/riquadro-rinomina";
+import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
+import { riscriviLinkCartellaNeiPiani } from "@/lib/piani-store";
+import { riscriviLinkCartellaNeiDocumenti } from "@/lib/documenti-store";
 import { MultiScelta } from "@/components/multi-scelta";
 import { SceltaTipo } from "@/components/tipo-relazione";
 import {
@@ -409,8 +414,73 @@ export function SchedaAzienda({
     setSalvatoOra(false);
   };
 
+  // LA RINOMINA SICURA (13/10/2026): cambiando il nome, prima di salvare
+  // compare il riquadro che dice cosa succede (e chiede della cartella)
+  const [rinomina, setRinomina] = useState<string | null>(null);
+  const [esitoCartella, setEsitoCartella] = useState("");
+  const nomeVecchio = (salvato.azienda || salvato.nome || "").trim();
+  const nomeNuovo = (c.azienda || c.nome || "").trim();
+
   const salva = () => {
     if (!daSalvare) return;
+    if (nomeNuovo && nomeNuovo !== nomeVecchio) {
+      setRinomina(nomeNuovo);
+      return;
+    }
+    eseguiSalva();
+  };
+
+  const confermaRinomina = async (scelte: {
+    rinominaCartella: boolean;
+    simili: string[];
+  }) => {
+    const nuovo = rinomina ?? nomeNuovo;
+    const cartellaPrima = {
+      id: salvato.cartellaSpId,
+      url: salvato.cartellaSpUrl,
+    };
+    setRinomina(null);
+    eseguiSalva();
+    if (scelte.simili.length > 0)
+      avvisaCollegamenti({
+        chiave: `rinomina-simile:${salvato.id}:${nuovo}`,
+        testo: `${chiSei?.nome ?? "Qualcuno"} ha rinominato «${nomeVecchio}» in «${nuovo}», che somiglia a: ${scelte.simili.join(", ")}. Controllate se è un doppione.`,
+        href: `/vendita/${salvato.id}`,
+      });
+    if (!scelte.rinominaCartella || !cartellaPrima.id) return;
+    setEsitoCartella("📂 Rinomino la cartella su SharePoint…");
+    try {
+      const r = await fetch("/api/archivio/cartella", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          azione: "rinomina",
+          cartellaId: cartellaPrima.id,
+          nome: nuovo,
+        }),
+      });
+      const j = await r.json();
+      if (!j.ok) {
+        setEsitoCartella(`⚠️ ${j.errore ?? "SharePoint non ha risposto."}`);
+        return;
+      }
+      collegaCartellaSp(salvato.id, j.cartella);
+      // i link salvati che puntavano dentro la cartella: al nuovo indirizzo
+      let link = 0;
+      if (cartellaPrima.url && j.cartella.url) {
+        link =
+          riscriviLinkCartellaNeiPiani(cartellaPrima.url, j.cartella.url) +
+          riscriviLinkCartellaNeiDocumenti(cartellaPrima.url, j.cartella.url);
+      }
+      setEsitoCartella(
+        `📂 Cartella rinominata in «${j.cartella.nome}»${link > 0 ? `: aggiornati ${link} link` : ""}.`,
+      );
+    } catch {
+      setEsitoCartella("⚠️ SharePoint non risponde: la cartella è rimasta col nome di prima (resta collegata).");
+    }
+  };
+
+  const eseguiSalva = () => {
     // chi entra adesso in "Assegnato a" riceve l'avviso solo ora, a
     // salvataggio avvenuto: prima era una notifica per modifiche che si
     // potevano ancora abbandonare
@@ -776,6 +846,18 @@ export function SchedaAzienda({
             />
           ))}
         </div>
+      )}
+
+      {rinomina && (
+        <RiquadroRinomina
+          azienda={salvato}
+          nuovo={rinomina}
+          onConferma={confermaRinomina}
+          onAnnulla={() => setRinomina(null)}
+        />
+      )}
+      {esitoCartella && (
+        <p className="text-xs font-medium text-slate-600">{esitoCartella}</p>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">

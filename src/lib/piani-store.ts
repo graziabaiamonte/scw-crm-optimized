@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // PIANI MENSILI — la tabella che gli operativi preparano ogni mese e fanno
 // approvare al cliente (piano editoriale social, campagne ADS, mail
@@ -554,4 +555,54 @@ export function mediaDiRiga(
 ): { link: string; nome?: string }[] {
   if (r.media && r.media.length > 0) return r.media.filter((m) => m.link);
   return r.linkMedia ? [{ link: r.linkMedia, nome: r.nomeMedia }] : [];
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i piani (anche quelli il cui progetto non porta l'azienda).
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInPiani(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "clienteId", nome: "clienteNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
+/** LA CARTELLA RINOMINATA (13/10/2026): le grafiche agganciate alle righe
+ *  tengono il percorso della cartella del cliente dentro il link. Se la
+ *  cartella cambia nome, i link che cominciano col vecchio indirizzo
+ *  passano al nuovo (con `prova` si contano soltanto). I link di
+ *  condivisione non hanno il percorso e non c'entrano. */
+export function riscriviLinkCartellaNeiPiani(
+  vecchio: string,
+  nuovo: string,
+  prova = false,
+): number {
+  const da = vecchio.replace(/\/$/, "") + "/";
+  const a = nuovo.replace(/\/$/, "") + "/";
+  if (da === a) return 0;
+  const sposta = (l?: string) => (l && l.startsWith(da) ? a + l.slice(da.length) : l);
+  let n = 0;
+  const next = read().map((p) => {
+    let cambiato = false;
+    const righe = p.righe.map((r) => {
+      const media = r.media?.map((m) => {
+        const link = sposta(m.link) ?? m.link;
+        if (link === m.link) return m;
+        n++;
+        cambiato = true;
+        return { ...m, link };
+      });
+      const linkMedia = sposta(r.linkMedia);
+      if (linkMedia !== r.linkMedia && !r.media?.length) n++;
+      if (media === r.media && linkMedia === r.linkMedia) return r;
+      cambiato = true;
+      return { ...r, media, linkMedia };
+    });
+    return cambiato ? { ...p, righe } : p;
+  });
+  if (n > 0 && !prova) write(next);
+  return n;
 }

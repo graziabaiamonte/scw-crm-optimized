@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei contratti (nasce quando un cliente accetta un preventivo).
 // Nessun database: salva nel browser. Diventerà la tabella `contracts`.
@@ -194,4 +195,17 @@ export function useContratti(contattoId?: string): Contratto[] {
     () => EMPTY,
   );
   return contattoId ? all.filter((c) => c.contattoId === contattoId) : all;
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i contratti.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInContratti(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "contattoId", nome: "clienteNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

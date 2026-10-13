@@ -354,6 +354,7 @@ function FormNotifica({
             gruppi,
             team,
             aziendaNome: argomento.aziendaNome,
+            aziendaId: argomento.aziendaId,
             chiId: chiSei?.id,
             chiNome: chiSei?.nome,
           })

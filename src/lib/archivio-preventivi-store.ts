@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Archivio LOCALE dei preventivi inviati. Nessun database.
 import { useSyncExternalStore } from "react";
@@ -623,4 +624,17 @@ export function useArchivioPreventivi(): PreventivoInviato[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i preventivi.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInPreventivi(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "contattoId", nome: "cliente" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

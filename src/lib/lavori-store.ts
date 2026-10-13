@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // Store LOCALE dei lavori assegnati (direttore → operativi). Nessun database:
 // serve a mostrare il flusso incrociato tra profili in anteprima.
@@ -2158,4 +2159,17 @@ export function useLavori(): Lavoro[] {
     () => read(),
     () => EMPTY,
   );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in i progetti.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInProgetti(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "clienteId", nome: "cliente" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }

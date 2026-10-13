@@ -1,4 +1,5 @@
 "use client";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
 // LE OPPORTUNITÀ (09/09/2026) — un contatto a freddo (o un'azienda) che si
 // muove su una delle nostre AREE OPERATIVE: Privacy, Siti Web, Grafica…
@@ -217,4 +218,17 @@ export function opportunitaDi(
         (a.stato === "aperta" ? 0 : 1) - (b.stato === "aperta" ? 0 : 1) ||
         b.apertaIl.localeCompare(a.apertaIl),
     );
+}
+
+/** L'AZIENDA RINOMINATA (13/10/2026): il nome nuovo anche in le opportunità.
+ *  Con `prova` conta soltanto (il riquadro di conferma lo mostra prima). */
+export function rinominaAziendaInOpportunita(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(read(), aziendaId, nuovo, vecchio, [{ id: "aziendaId", nome: "aziendaNome" }]);
+  if (n > 0 && !prova) write(next);
+  return n;
 }
