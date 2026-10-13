@@ -754,7 +754,9 @@ export default function CalendarioPage() {
         colore: coloreCondiviso(e.personaIds, e.creatoDaId),
         proprietari: inCaricoA(e.personaIds ?? [], e.creatoDaId),
         fatto: e.fatto,
-        href: e.contattoId ? `/vendita/${e.contattoId}` : undefined,
+        // l'azienda vera prima (13/10/2026): contattoId è una copia che resta
+        // solo nel browser e dopo un'unione può puntare alla doppia archiviata
+        href: (e.aziendaId ?? e.contattoId) ? `/vendita/${e.aziendaId ?? e.contattoId}` : undefined,
         completa: () => toggleEventoFatto(e.id),
         // QUANTO OCCUPA (24/09/2026): prima non lo sapeva nessuno e il
         // blocco usciva sempre del minimo, tre ore o mezz'ora che fosse.

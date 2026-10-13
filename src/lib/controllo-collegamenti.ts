@@ -64,7 +64,10 @@ const PUNTATORI: {
   { chiave: "crm-persone", cosa: "persona", campi: ["aziendaId"], titolo: "nome" },
   { chiave: "crm-opportunita", cosa: "opportunità", campi: ["aziendaId"], titolo: "areaNome" },
   { chiave: "crm-interazioni", cosa: "voce del diario contatti", campi: ["aziendaId"], titolo: "testo" },
-  { chiave: "crm-eventi", cosa: "appuntamento", campi: ["aziendaId", "contattoId", "collegatoId"], titolo: "titolo" },
+  // contattoId degli appuntamenti NON conta: è una copia di aziendaId che
+  // resta solo nel browser (non va al database) e dopo un'unione fatta
+  // altrove resterebbe indietro, segnalando un problema che non c'è
+  { chiave: "crm-eventi", cosa: "appuntamento", campi: ["aziendaId", "collegatoId"], titolo: "titolo" },
   { chiave: "crm-compiti", cosa: "compito", campi: ["aziendaId", "collegatoId"], titolo: "titolo" },
   { chiave: "crm-scad-attivita", cosa: "scadenza", campi: ["aziendaId", "collegatoId"], titolo: "titolo" },
   { chiave: "crm-tickets", cosa: "comunicazione", campi: ["aziendaId", "collegatoId"], titolo: "titolo" },
