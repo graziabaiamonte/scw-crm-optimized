@@ -20,6 +20,8 @@ export async function POST(request: Request) {
 
   const corpo = (await request.json().catch(() => null)) as {
     cliente?: string;
+    /** la cartella collegata all'azienda (13/10/2026) */
+    cartellaId?: string;
   } | null;
   const cliente = corpo?.cliente?.trim();
   if (!cliente) {
@@ -29,7 +31,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const r = await contenutiPianoCliente(cliente);
+  const r = await contenutiPianoCliente(cliente, corpo?.cartellaId || undefined);
   if (!r.ok) {
     return NextResponse.json({
       ok: false,

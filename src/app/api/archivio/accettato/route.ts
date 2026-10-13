@@ -45,6 +45,10 @@ export async function POST(request: Request) {
 
   const corpo = (await request.json().catch(() => null)) as {
     cliente?: string;
+    /** la cartella collegata all'azienda (13/10/2026), o quella scelta */
+    cartellaId?: string;
+    /** «creane una nuova» anche se ce ne sono di simili */
+    nuova?: boolean;
     preventivo?: PreventivoVociDati;
     contratto?: {
       tipo?: "rateale" | "una_tantum";
@@ -66,19 +70,31 @@ export async function POST(request: Request) {
   const avvisi: string[] = [];
 
   // ── 1. la cartella del cliente (copia del modello, o riuso) ──────────
-  const cartella = await creaCartellaCliente(cliente);
-  if (!cartella.ok) {
+  const esito = await creaCartellaCliente(cliente, {
+    cartellaId: corpo?.cartellaId || undefined,
+    nuova: corpo?.nuova === true,
+  });
+  if (!esito.ok) {
     return NextResponse.json(
-      { ok: false, errore: cartella.errore, dettaglio: cartella.dettaglio },
+      { ok: false, errore: esito.errore, dettaglio: esito.dettaglio },
       { status: 502 },
     );
+  }
+  // NIENTE CARTELLA COL NOME ESATTO MA QUALCUNA SIMILE (13/10/2026): non
+  // si crea niente e non si deposita niente — sceglie chi ha accettato
+  const cartella = esito.dati.cartella;
+  if (!cartella) {
+    return NextResponse.json({
+      ok: true,
+      daScegliere: esito.dati.simili ?? [],
+    });
   }
 
   // ── 2. la SCHEDA D'ORDINE in Condivisa/Documenti ──────────────────────
   if (p && Array.isArray(p.sezioni) && p.sezioni.length > 0) {
     const pdf = await generaPreventivoVociPdf(p);
     const dep = await depositaFileCliente(
-      cliente,
+      cartella.id,
       CONDIVISA,
       `${numeroTxt} - Scheda d'ordine.pdf`,
       pdf,
@@ -103,7 +119,7 @@ export async function POST(request: Request) {
       const pdf = await docxInPdf(`contratto-${Number(c.numero ?? 0)}.docx`, docx);
       if (pdf.ok) {
         const dep = await depositaFileCliente(
-          cliente,
+          cartella.id,
           CONDIVISA,
           `${numeroTxt} - Contratto.pdf`,
           pdf.dati,
@@ -120,8 +136,9 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     ok: true,
-    cartellaCreata: cartella.dati.creata,
-    cartellaUrl: cartella.dati.url,
+    cartellaCreata: esito.dati.creata,
+    cartellaUrl: cartella.url,
+    cartella,
     contrattoOk,
     avvisi,
   });

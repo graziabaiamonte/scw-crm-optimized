@@ -194,6 +194,15 @@ export type Contatto = {
   googleAdsNome?: string; // fotografia leggibile
   googleAnalyticsProprieta?: string; // «properties/123…»
   googleBusinessScheda?: string; // «locations/123…»
+  /**
+   * LA CARTELLA SHAREPOINT DEL CLIENTE (13/10/2026, blocco 87): il suo
+   * codice su «Progetti Attivi». Con questo la cartella si ritrova anche
+   * se l'azienda o la cartella cambiano nome (il caso Canobbio). Il nome e
+   * il link sono solo da mostrare: si aggiornano quando la si ritrova.
+   */
+  cartellaSpId?: string;
+  cartellaSpNome?: string;
+  cartellaSpUrl?: string;
   // Gruppo aziendale: questa azienda è "membro di" un'altra azienda del CRM
   // (es. i clienti di un nostro cliente). Ricorsivo su più livelli.
   membroDiId?: string;
@@ -408,6 +417,30 @@ export function updateContatto(id: string, patch: Partial<Contatto>) {
       );
     }
   }
+}
+
+/** Collega all'azienda la sua cartella SharePoint (o la scollega con
+ *  null). Scrive solo se cambia qualcosa: la si ritrova spesso, e ogni
+ *  scrittura inutile sarebbe una riga in più da sincronizzare. */
+export function collegaCartellaSp(
+  id: string | undefined,
+  cartella: { id: string; nome: string; url?: string } | null,
+) {
+  if (!id) return;
+  const c = read().find((x) => x.id === id);
+  if (!c) return;
+  const patch = {
+    cartellaSpId: cartella?.id,
+    cartellaSpNome: cartella?.nome,
+    cartellaSpUrl: cartella?.url,
+  };
+  if (
+    c.cartellaSpId === patch.cartellaSpId &&
+    c.cartellaSpNome === patch.cartellaSpNome &&
+    c.cartellaSpUrl === patch.cartellaSpUrl
+  )
+    return;
+  write(read().map((x) => (x.id === id ? { ...x, ...patch } : x)));
 }
 
 export function removeContatto(id: string) {

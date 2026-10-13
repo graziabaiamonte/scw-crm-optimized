@@ -9,6 +9,8 @@
 // Senza la seconda, Microsoft risponde "accesso negato" anche se il resto è
 // a posto: è il caso più frequente quando qualcosa non funziona.
 
+import { nomiSimili } from "@/lib/nomi-simili";
+
 const GRAPH = "https://graph.microsoft.com/v1.0";
 
 /** Il sito dedicato ai contratti. Si può cambiare da .env.local. */
@@ -346,14 +348,150 @@ async function raccoltaClienti(
   return { ok: true, dati: d.id };
 }
 
+// ── LA CARTELLA È LEGATA ALL'AZIENDA COL SUO CODICE (13/10/2026) ────────
+// Prima la cartella del cliente si ritrovava SOLO dal nome: rinominata
+// l'azienda nel CRM (o la cartella su SharePoint), il preventivo accettato
+// dopo ne creava una NUOVA — il caso Canobbio — e «scegli» nei PED non
+// trovava più le grafiche. Ora l'azienda si ricorda l'id della sua
+// cartella (colonne cartella_sp_*, blocco 87): con quello la si ritrova
+// qualunque nome abbiano l'una o l'altra. Il nome serve solo la prima
+// volta, per trovarla e collegarla.
+export type CartellaCliente = { id: string; nome: string; url?: string };
+
+type VoceCartella = {
+  id: string;
+  name: string;
+  webUrl?: string;
+  folder?: unknown;
+  deleted?: unknown;
+  parentReference?: { path?: string };
+};
+
+const comeCartella = (v: VoceCartella): CartellaCliente => ({
+  id: v.id,
+  nome: v.name,
+  url: v.webUrl,
+});
+
+/** La cartella del cliente: dal codice se c'è (e se esiste ancora nella
+ *  radice di Progetti Attivi), altrimenti dal nome. Null = non c'è. */
+async function trovaCartella(
+  token: string,
+  drive: string,
+  rif: { cartellaId?: string; nome?: string },
+): Promise<CartellaCliente | null> {
+  if (rif.cartellaId) {
+    const r = await chiedi<VoceCartella>(
+      token,
+      `/drives/${drive}/items/${encodeURIComponent(rif.cartellaId)}?$select=id,name,webUrl,folder,deleted,parentReference`,
+    );
+    // nel cestino o spostata fuori dalla radice: non vale più
+    if (
+      r.ok &&
+      r.dati.folder &&
+      !r.dati.deleted &&
+      (r.dati.parentReference?.path ?? "").replace(/\/$/, "").endsWith("root:")
+    )
+      return comeCartella(r.dati);
+  }
+  const nome = nomeCartellaSicuro(rif.nome ?? "");
+  if (!nome) return null;
+  const r = await chiedi<VoceCartella>(
+    token,
+    `/drives/${drive}/root:/${encodeURIComponent(nome)}?$select=id,name,webUrl,folder`,
+  );
+  return r.ok && r.dati.folder ? comeCartella(r.dati) : null;
+}
+
+/** Tutte le cartelle dei clienti (la radice di Progetti Attivi), senza i
+ *  modelli («A) Standard Cliente»…). */
+async function tutteLeCartelle(
+  token: string,
+  drive: string,
+): Promise<CartellaCliente[]> {
+  const out: CartellaCliente[] = [];
+  let pagina: string | null =
+    `/drives/${drive}/root/children?$select=id,name,webUrl,folder&$top=999`;
+  while (pagina) {
+    const r: EsitoSharePoint<{
+      value: VoceCartella[];
+      "@odata.nextLink"?: string;
+    }> = await chiedi(token, pagina);
+    if (!r.ok) break;
+    out.push(
+      ...r.dati.value
+        .filter((v) => v.folder && !/^[A-Z]\)\s/.test(v.name))
+        .map(comeCartella),
+    );
+    const dopo: string | undefined = r.dati["@odata.nextLink"];
+    pagina = dopo ? dopo.replace(GRAPH, "") : null;
+  }
+  return out.sort((a, b) => a.nome.localeCompare(b.nome, "it"));
+}
+
+/** Le cartelle che somigliano al nome (es. «Leomec» per «Leo Mec»). */
+async function cartelleSimili(
+  token: string,
+  drive: string,
+  nome: string,
+): Promise<CartellaCliente[]> {
+  const tutte = await tutteLeCartelle(token, drive);
+  return nomiSimili(
+    nome,
+    tutte.map((c) => c.nome),
+  )
+    .map((n) => tutte.find((c) => c.nome === n))
+    .filter((c): c is CartellaCliente => !!c);
+}
+
+/** Per la scheda dell'azienda: la sua cartella, oppure le simili. */
+export async function cercaCartellaCliente(rif: {
+  cartellaId?: string;
+  nome?: string;
+}): Promise<
+  EsitoSharePoint<{ cartella?: CartellaCliente; simili: CartellaCliente[] }>
+> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  const cartella = await trovaCartella(t.dati, drive.dati, rif);
+  if (cartella) return { ok: true, dati: { cartella, simili: [] } };
+  return {
+    ok: true,
+    dati: { simili: await cartelleSimili(t.dati, drive.dati, rif.nome ?? "") },
+  };
+}
+
+/** Per «Cambia cartella» nella scheda: l'elenco completo da cui scegliere. */
+export async function elencoCartelleClienti(): Promise<
+  EsitoSharePoint<CartellaCliente[]>
+> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  return { ok: true, dati: await tutteLeCartelle(t.dati, drive.dati) };
+}
+
 /**
- * La cartella del cliente: se non c'è, si COPIA il modello «A) Standard
- * Cliente» col nome del cliente (la copia porta con sé tutte le
- * sottocartelle). Risponde con l'indirizzo e se è stata creata ora.
+ * La cartella del cliente al preventivo accettato:
+ *  · c'è quella collegata (o una col nome esatto) → si riusa;
+ *  · non c'è, ma ce ne sono di SIMILI → NON si crea niente: torna l'elenco
+ *    e chi ha accettato sceglie (collega quella, oppure «creane una nuova»);
+ *  · non c'è niente di simile, o si è chiesto `nuova` → si COPIA il modello
+ *    «A) Standard Cliente» col nome del cliente.
  */
 export async function creaCartellaCliente(
   nomeCliente: string,
-): Promise<EsitoSharePoint<{ url?: string; creata: boolean }>> {
+  opz: { cartellaId?: string; nuova?: boolean } = {},
+): Promise<
+  EsitoSharePoint<{
+    cartella?: CartellaCliente;
+    creata: boolean;
+    simili?: CartellaCliente[];
+  }>
+> {
   if (!ID_SITO_ARCHIVIO) {
     return {
       ok: false,
@@ -370,13 +508,16 @@ export async function creaCartellaCliente(
   const h = { Authorization: `Bearer ${t.dati}` };
 
   // c'è già? allora si riusa (niente doppioni ai ri-«Accettato»)
-  const gia = await fetch(
-    `${GRAPH}/drives/${drive.dati}/root:/${encodeURIComponent(nome)}?$select=id,webUrl`,
-    { headers: h, cache: "no-store" },
-  );
-  if (gia.ok) {
-    const v = (await gia.json()) as { webUrl?: string };
-    return { ok: true, dati: { url: v.webUrl, creata: false } };
+  const gia = await trovaCartella(t.dati, drive.dati, {
+    cartellaId: opz.cartellaId,
+    nome: nomeCliente,
+  });
+  if (gia) return { ok: true, dati: { cartella: gia, creata: false } };
+
+  // non c'è col nome esatto: prima di crearne una, quelle che somigliano
+  if (!opz.nuova) {
+    const simili = await cartelleSimili(t.dati, drive.dati, nomeCliente);
+    if (simili.length > 0) return { ok: true, dati: { creata: false, simili } };
   }
 
   // il modello da copiare
@@ -420,14 +561,8 @@ export async function creaCartellaCliente(
   // si aspetta che la cartella nuova esista (di solito 2-5 secondi)
   for (let i = 0; i < 25; i++) {
     await new Promise((ok) => setTimeout(ok, 1000));
-    const c = await fetch(
-      `${GRAPH}/drives/${drive.dati}/root:/${encodeURIComponent(nome)}?$select=id,webUrl`,
-      { headers: h, cache: "no-store" },
-    );
-    if (c.ok) {
-      const v = (await c.json()) as { webUrl?: string };
-      return { ok: true, dati: { url: v.webUrl, creata: true } };
-    }
+    const c = await trovaCartella(t.dati, drive.dati, { nome: nomeCliente });
+    if (c) return { ok: true, dati: { cartella: c, creata: true } };
   }
   return {
     ok: false,
@@ -437,9 +572,10 @@ export async function creaCartellaCliente(
 }
 
 /** Deposita un file dentro la cartella del cliente (es. in
- *  «Condivisa/Documenti»). Sovrascrive se esiste già con lo stesso nome. */
+ *  «Condivisa/Documenti»), trovata col suo CODICE. Sovrascrive se esiste
+ *  già con lo stesso nome; le sottocartelle mancanti le crea Microsoft. */
 export async function depositaFileCliente(
-  nomeCliente: string,
+  cartellaId: string,
   sottoPercorso: string,
   nomeFile: string,
   byte: Uint8Array,
@@ -451,14 +587,13 @@ export async function depositaFileCliente(
   if (!drive.ok) return drive;
 
   const percorso = [
-    nomeCartellaSicuro(nomeCliente),
     ...sottoPercorso.split("/").filter(Boolean),
     nomeCartellaSicuro(nomeFile),
   ]
     .map((p) => encodeURIComponent(p))
     .join("/");
   const r = await fetch(
-    `${GRAPH}/drives/${drive.dati}/root:/${percorso}:/content`,
+    `${GRAPH}/drives/${drive.dati}/items/${encodeURIComponent(cartellaId)}:/${percorso}:/content`,
     {
       method: "PUT",
       headers: { Authorization: `Bearer ${t.dati}`, "Content-Type": tipo },
@@ -508,33 +643,64 @@ type VoceContenuto = {
 
 export async function contenutiPianoCliente(
   nomeCliente: string,
+  cartellaId?: string,
 ): Promise<
-  EsitoSharePoint<{ cartellaUrl?: string; contenuti: ContenutoPiano[] }>
+  EsitoSharePoint<{
+    cartellaUrl?: string;
+    contenuti: ContenutoPiano[];
+    /** la cartella del cliente trovata: il CRM se la ricorda */
+    cartella: CartellaCliente;
+  }>
 > {
   const t = await gettone("archivio");
   if (!t.ok) return t;
   const drive = await raccoltaClienti(t.dati);
   if (!drive.ok) return drive;
 
-  const base = [
-    nomeCartellaSicuro(nomeCliente),
-    ...CARTELLA_CONTENUTI.split("/"),
-  ]
-    .map(encodeURIComponent)
-    .join("/");
-
-  // la cartella c'è? (quelle storiche fatte a mano non hanno il modello)
-  const c = await chiedi<{ id: string; webUrl?: string }>(
-    t.dati,
-    `/drives/${drive.dati}/root:/${base}?$select=id,webUrl`,
-  );
-  if (!c.ok) {
+  // la cartella del cliente: dal codice collegato, se no dal nome
+  const cliente = await trovaCartella(t.dati, drive.dati, {
+    cartellaId,
+    nome: nomeCliente,
+  });
+  if (!cliente) {
     return {
       ok: false,
-      errore: `Nella cartella di «${nomeCliente}» su Progetti Attivi non trovo «${CARTELLA_CONTENUTI}».`,
-      dettaglio: c.dettaglio,
+      errore: `Su Progetti Attivi non trovo la cartella di «${nomeCliente}»: collegala dalla scheda dell'azienda (Cartella SharePoint).`,
     };
   }
+
+  // la «Condivisa»: quella del modello, oppure una storica numerata
+  // («01. Condivisa», caso Gallia del 13/10/2026)
+  const dentro = CARTELLA_CONTENUTI.split("/").slice(1).map(encodeURIComponent).join("/");
+  const condivise = ["Condivisa"];
+  const figlie = await chiedi<{ value: VoceCartella[] }>(
+    t.dati,
+    `/drives/${drive.dati}/items/${cliente.id}/children?$select=name,folder&$top=200`,
+  );
+  if (figlie.ok)
+    condivise.push(
+      ...figlie.dati.value
+        .filter((v) => v.folder && v.name !== "Condivisa" && /^\s*\d+\s*[.)_-]?\s*condivisa\s*$/i.test(v.name))
+        .map((v) => v.name),
+    );
+  let c: { id: string; webUrl?: string } | null = null;
+  for (const nome of condivise) {
+    const r = await chiedi<{ id: string; webUrl?: string }>(
+      t.dati,
+      `/drives/${drive.dati}/items/${cliente.id}:/${encodeURIComponent(nome)}/${dentro}?$select=id,webUrl`,
+    );
+    if (r.ok) {
+      c = r.dati;
+      break;
+    }
+  }
+  if (!c) {
+    return {
+      ok: false,
+      errore: `Nella cartella «${cliente.nome}» su Progetti Attivi non trovo «${CARTELLA_CONTENUTI}».`,
+    };
+  }
+  const base = c.id;
 
   const SELECT =
     "$select=name,webUrl,lastModifiedDateTime,folder,file&$expand=thumbnails($select=large)&$top=200";
@@ -545,10 +711,14 @@ export async function contenutiPianoCliente(
   const contenuti: ContenutoPiano[] = [];
   const raccogli = async (sotto: string[], livello: number): Promise<void> => {
     if (livello > 4 || contenuti.length >= 300) return;
-    const dove = [base, ...sotto.map(encodeURIComponent)].join("/");
+    // dalla cartella dei contenuti trovata col suo codice, giù per nome
+    const dove =
+      sotto.length > 0
+        ? `items/${base}:/${sotto.map(encodeURIComponent).join("/")}:/children`
+        : `items/${base}/children`;
     const r = await chiedi<{ value: VoceContenuto[] }>(
       t.dati,
-      `/drives/${drive.dati}/root:/${dove}:/children?${SELECT}`,
+      `/drives/${drive.dati}/${dove}?${SELECT}`,
     );
     if (!r.ok) return;
     for (const v of r.dati.value) {
@@ -567,7 +737,10 @@ export async function contenutiPianoCliente(
   };
   await raccogli([], 1);
 
-  return { ok: true, dati: { cartellaUrl: c.dati.webUrl, contenuti } };
+  return {
+    ok: true,
+    dati: { cartellaUrl: c.webUrl, contenuti, cartella: cliente },
+  };
 }
 
 /**

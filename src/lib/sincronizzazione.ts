@@ -503,6 +503,10 @@ const TABELLE: Tabella[] = [
       ["googleAdsNome", "google_ads_nome"],
       ["googleAnalyticsProprieta", "google_analytics_proprieta"],
       ["googleBusinessScheda", "google_business_scheda"],
+      // 13/10/2026: la cartella SharePoint collegata (blocco 87)
+      ["cartellaSpId", "cartella_sp_id"],
+      ["cartellaSpNome", "cartella_sp_nome"],
+      ["cartellaSpUrl", "cartella_sp_url"],
       ["fatto", "fatto", false],
       ...FIRMA,
     ],

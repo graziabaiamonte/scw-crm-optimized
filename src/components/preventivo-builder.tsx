@@ -60,7 +60,11 @@ import {
 } from "@/lib/preventivo-store";
 import { useNumeri } from "@/lib/progressivi-store";
 import { useImpostazioni } from "@/lib/impostazioni-store";
-import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
+import {
+  archiviaClienteAccettato,
+  type EsitoArchivio as EsitoArchivioTipo,
+} from "@/lib/archivio-cliente";
+import { EsitoArchivio } from "@/components/esito-archivio";
 import { ScadenzaDelContratto } from "@/components/avvisi-scadenza-contratti";
 import {
   AvvisoAziendeSimili,
@@ -189,7 +193,7 @@ export function PreventivoBuilder() {
   // Esito del passaggio ad "Accettato SÌ" (quanti progetti sono partiti)
   const [esitoProgetti, setEsitoProgetti] = useState("");
   // Esito dell'archivio SharePoint (cartella del cliente creata/riusata)
-  const [esitoArchivio, setEsitoArchivio] = useState("");
+  const [esitoArchivio, setEsitoArchivio] = useState<EsitoArchivioTipo | null>(null);
   // Il record d'archivio che stiamo modificando (se il preventivo è salvato)
   const inArchivio = inviati.find((p) => p.id === prev.idArchivio);
   // Il numero progressivo (PREV-0003): finisce nel contratto e nel PDF unico.
@@ -1083,7 +1087,7 @@ export function PreventivoBuilder() {
               // …e su SharePoint nasce (o si ritrova) la cartella del
               // cliente, col preventivo senza prezzi dentro.
               if (nuovo === "accettato") {
-                setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");
+                setEsitoArchivio({ testo: "📂 Preparo la cartella del cliente su SharePoint…" });
                 archiviaClienteAccettato(inArchivio, numeri[inArchivio.id]).then(
                   setEsitoArchivio,
                 );
@@ -1116,7 +1120,7 @@ export function PreventivoBuilder() {
           )}
           {esitoArchivio && (
             <span className="text-xs font-medium text-slate-600">
-              {esitoArchivio}
+              <EsitoArchivio esito={esitoArchivio} onEsito={setEsitoArchivio} />
             </span>
           )}
         </div>

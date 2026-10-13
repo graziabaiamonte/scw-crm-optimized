@@ -80,7 +80,11 @@ import {
 // il tempo che ci è voluto per il piano, chiesto all'OK (01/10/2026):
 // zero e poi mezz'ore fino a 12 ore, come per gli step
 const TEMPI_PIANO = [0, ...Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI)];
-import { useContatti } from "@/lib/contatti-store";
+import {
+  useContatti,
+  getContatto,
+  collegaCartellaSp,
+} from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
 import { addNotifica } from "@/lib/notifiche-store";
@@ -935,6 +939,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                   <CellaMateriale
                     riga={r}
                     cliente={p.clienteNome}
+                    clienteId={p.clienteId}
                     onCambia={(patch) => set(r.id, patch)}
                   />
                 </td>
@@ -1027,10 +1032,13 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
 function CellaMateriale({
   riga,
   cliente,
+  clienteId,
   onCambia,
 }: {
   riga: RigaPiano;
   cliente: string;
+  /** l'azienda: la sua cartella SharePoint collegata (13/10/2026) */
+  clienteId?: string;
   onCambia: (patch: Partial<RigaPiano>) => void;
 }) {
   // qui NON si filtrano i link vuoti: la voce a mano è vuota finché non
@@ -1087,6 +1095,7 @@ function CellaMateriale({
       {scegli && (
         <ScegliMateriale
           cliente={cliente}
+          clienteId={clienteId}
           scelte={lista.filter((m) => m.link).length}
           onAggiungi={(m) => scrivi([...lista, m])}
           onChiudi={() => setScegli(false)}
@@ -1193,11 +1202,13 @@ type Contenuto = {
 
 function ScegliMateriale({
   cliente,
+  clienteId,
   scelte,
   onAggiungi,
   onChiudi,
 }: {
   cliente: string;
+  clienteId?: string;
   /** quante immagini ha già la riga (per il contatore in fondo) */
   scelte: number;
   onAggiungi: (m: { link: string; nome?: string }) => void;
@@ -1217,7 +1228,12 @@ function ScegliMateriale({
         const r = await fetch("/api/archivio/contenuti-piano", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ cliente }),
+          // la cartella collegata all'azienda: la trova anche se il
+          // nome è cambiato (13/10/2026)
+          body: JSON.stringify({
+            cliente,
+            cartellaId: getContatto(clienteId)?.cartellaSpId,
+          }),
         });
         const j = await r.json();
         if (!vivo) return;
@@ -1227,6 +1243,8 @@ function ScegliMateriale({
           return;
         }
         setCartellaUrl(j.cartellaUrl);
+        // trovata (anche dal nome): da ora l'azienda se la ricorda
+        if (j.cartella) collegaCartellaSp(clienteId, j.cartella);
         setContenuti(j.contenuti ?? []);
         setStato("ok");
       } catch {
@@ -1239,7 +1257,7 @@ function ScegliMateriale({
     return () => {
       vivo = false;
     };
-  }, [cliente]);
+  }, [cliente, clienteId]);
 
   const scegli = (c: Contenuto) => {
     if (!c.link) return;

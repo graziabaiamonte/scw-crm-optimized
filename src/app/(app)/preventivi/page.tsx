@@ -43,7 +43,11 @@ import {
   validitaOfferta,
   type Ricorrenza,
 } from "@/lib/preventivo-store";
-import { archiviaClienteAccettato } from "@/lib/archivio-cliente";
+import {
+  archiviaClienteAccettato,
+  type EsitoArchivio as EsitoArchivioTipo,
+} from "@/lib/archivio-cliente";
+import { EsitoArchivio } from "@/components/esito-archivio";
 import { MOTIVI_PERSO } from "@/lib/contatti-store";
 
 const euro = (n: number) =>
@@ -80,7 +84,7 @@ function PaginaPreventivi() {
   const [editor, setEditor] = useState(() => !!params.get("apri"));
   // L'esito dell'archivio SharePoint quando dall'elenco si mette
   // «Accettato SÌ» (cartella del cliente creata / riusata).
-  const [esitoArchivio, setEsitoArchivio] = useState("");
+  const [esitoArchivio, setEsitoArchivio] = useState<EsitoArchivioTipo | null>(null);
   // IL RIFIUTO SI VEDE NELLA RIGA (10/09/2026): «Accettato SÌ» senza la
   // scadenza esecuzione lavori viene respinto, ma l'avviso finiva in un
   // riquadro grigio in cima alla pagina, fuori vista — a Simone la tendina
@@ -281,7 +285,7 @@ function PaginaPreventivi() {
             const ostacolo =
               nuovo === "accettato" ? ostacoloAdAccettare(r) : "";
             if (ostacolo) {
-              setEsitoArchivio(`⚠️ ${ostacolo} Aprilo e scrivila.`);
+              setEsitoArchivio({ testo: `⚠️ ${ostacolo} Aprilo e scrivila.` });
               setRifiutoRiga({
                 id: r.id,
                 testo:
@@ -292,7 +296,7 @@ function PaginaPreventivi() {
             setRifiutoRiga(null);
             cambiaStatoPreventivo(r.id, nuovo);
             if (nuovo === "accettato") {
-              setEsitoArchivio("📂 Preparo la cartella del cliente su SharePoint…");
+              setEsitoArchivio({ testo: "📂 Preparo la cartella del cliente su SharePoint…" });
               archiviaClienteAccettato(r, numeri[r.id]).then(setEsitoArchivio);
             }
           }}
@@ -517,7 +521,7 @@ function PaginaPreventivi() {
 
       {esitoArchivio && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-          {esitoArchivio}
+          <EsitoArchivio esito={esitoArchivio} onEsito={setEsitoArchivio} />
         </div>
       )}
 

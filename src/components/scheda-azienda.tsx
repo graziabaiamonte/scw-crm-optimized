@@ -15,6 +15,7 @@ import {
   type Contatto,
 } from "@/lib/contatti-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { CartellaSharePoint } from "@/components/cartella-sharepoint";
 import { MultiScelta } from "@/components/multi-scelta";
 import { SceltaTipo } from "@/components/tipo-relazione";
 import {
@@ -574,6 +575,10 @@ export function SchedaAzienda({
             placeholder="Scrivi per cercare…"
           />
         </div>
+
+        {/* LA CARTELLA SHAREPOINT (13/10/2026): collegata col suo codice,
+            resta sua anche se l'azienda o la cartella cambiano nome */}
+        <CartellaSharePoint azienda={salvato} />
 
         {/* "Classificazione" e "Stadio pipeline" tolti su richiesta: erano
             campi da compilare a mano che dicevano cose già scritte altrove.
