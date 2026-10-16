@@ -32,6 +32,9 @@ const APERTE = [
   "/termini",
   // la pagina di presentazione: è la «home page» indicata a Google
   "/informazioni",
+  // le segnalazioni della regola sulle fonti fidate (16/10/2026): le manda
+  // il browser da solo, senza login
+  "/api/csp-segnalazione",
 ];
 
 export async function proxy(request: NextRequest) {
