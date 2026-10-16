@@ -767,6 +767,8 @@ const TABELLE: Tabella[] = [
       ["contrattoInizio", "contratto_inizio"],
       ["contrattoFine", "contratto_fine"],
       ["rinnovoAutoMesi", "rinnovo_auto_mesi"],
+      // 16/10/2026: i giri in più decisi a parte (blocco 91)
+      ["giriExtra", "giri_extra"],
       ["disdettaAt", "disdetta_at"],
       ...FIRMA,
     ],

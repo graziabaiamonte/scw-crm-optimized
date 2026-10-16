@@ -20,6 +20,8 @@ import {
   mesiDelContratto,
   inizioGiri,
   completaProgettiDiPreventivo,
+  giriExtraDi,
+  impostaGiriExtra,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
 import {
@@ -635,6 +637,7 @@ function contrattiPerMesi(preventivi: PreventivoInviato[]): ContrattoPerMesi[] {
         cliente: p.cliente,
         inizioGiri: chiaveMese(da),
         mesi: mesiDelContratto(p),
+        extra: giriExtraDi(p),
       };
     });
 }
@@ -749,6 +752,65 @@ const daInput = (v: string) => {
  * rinnovo automatico, la disdetta, i rinnovi fatti. Le date si correggono
  * qui (salvando, i giri si allineano ai mesi giusti).
  */
+/**
+ * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): l'ECCEZIONE di uno o più
+ * giri oltre la scadenza per un servizio, senza spostare la scadenza.
+ * Valgono per la scadenza di adesso: col rinnovo si spengono da soli.
+ */
+function GiriInPiu({
+  p,
+  onEsito,
+}: {
+  p: PreventivoInviato;
+  onEsito: (testo: string) => void;
+}) {
+  const lavori = useLavori();
+  const extra = giriExtraDi(p);
+  // i servizi a giri di questo contratto (uno per codice)
+  const serie = new Map<string, { titolo: string; giri: number }>();
+  for (const l of lavori) {
+    if (l.preventivoId !== p.id || l.numeroGiro == null || !l.servizioCodice) continue;
+    const s = serie.get(l.servizioCodice) ?? { titolo: l.titolo, giri: 0 };
+    s.giri += 1;
+    serie.set(l.servizioCodice, s);
+  }
+  if (serie.size === 0) return null;
+  const cambia = (codice: string, titolo: string, n: number) => {
+    const e = impostaGiriExtra(p.id, codice, n);
+    onEsito(
+      e.ostacolo
+        ? `I giri non si sono allineati: ${e.ostacolo}`
+        : e.aggiunti > 0
+          ? `✓ ${titolo}: ${e.aggiunti} giro in più nella sveglia (la scadenza non cambia).`
+          : e.tolti > 0
+            ? `✓ ${titolo}: tolto il giro in più (nessuno l'aveva toccato).`
+            : e.tenuti > 0
+              ? `${titolo}: il giro in più resta perché è già stato lavorato.`
+              : `✓ ${titolo}: ${n} giri in più.`,
+    );
+  };
+  const btn =
+    "grid h-5 w-5 place-items-center rounded bg-white text-[11px] font-bold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-30";
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="font-medium" title="Un'eccezione decisa a parte: giri oltre la scadenza, che non cambia">
+        Giri in più (eccezione):
+      </span>
+      {[...serie.entries()].map(([codice, s]) => {
+        const n = extra[codice] ?? 0;
+        return (
+          <span key={codice} className="flex items-center gap-1">
+            <span className={n > 0 ? "font-semibold" : "opacity-80"}>{s.titolo}</span>
+            <button type="button" className={btn} disabled={n === 0} onClick={() => cambia(codice, s.titolo, n - 1)} aria-label={`Un giro in meno per ${s.titolo}`}>−</button>
+            <span className="w-4 text-center font-semibold">{n}</span>
+            <button type="button" className={btn} onClick={() => cambia(codice, s.titolo, n + 1)} aria-label={`Un giro in più per ${s.titolo}`}>+</button>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
   const team = useTeam();
   const gruppi = useGruppi();
@@ -871,6 +933,7 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
           "Manca la data di fine"
         )}
       </div>
+      {fine && <GiriInPiu p={p} onEsito={setEsito} />}
       {rinnovi.length > 0 && (
         <div className="opacity-80">
           Rinnovi:{" "}

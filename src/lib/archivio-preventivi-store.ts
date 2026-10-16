@@ -121,6 +121,15 @@ export type PreventivoInviato = {
   rinnovoAutoMesi?: number;
   /** quando il cliente ha dato disdetta: alla scadenza il contratto finisce */
   disdettaAt?: string;
+  /**
+   * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
+   * parte, giri oltre la fine del contratto per alcuni servizi, senza
+   * spostare la scadenza. `servizi` = codice → quanti in più; `fine` = la
+   * scadenza a cui si riferiscono: con un rinnovo la scadenza cambia e
+   * l'eccezione si spegne da sola (quei mesi entrano nel periodo nuovo).
+   * Colonna `giri_extra` (blocco 91).
+   */
+  giriExtra?: { fine: string; servizi: Record<string, number> };
   /** I RINNOVI fatti (a mano o in automatico): ognuno sposta la fine in
    *  avanti dei suoi mesi. La durata qui sopra resta quella del primo
    *  periodo, che è quella scritta nel contratto. */
@@ -206,6 +215,37 @@ export function fineContratto(p: PreventivoInviato): Date | null {
   if (!base) return null;
   const extra = mesiDeiRinnovi(p);
   return extra ? piuMesi(base, extra) : base;
+}
+
+/** I GIRI IN PIÙ ancora validi: solo per la scadenza a cui si riferivano
+ *  (dopo un rinnovo l'eccezione si spegne da sola). codice → quanti. */
+export function giriExtraDi(p: PreventivoInviato): Record<string, number> {
+  const fine = fineContratto(p);
+  if (!p.giriExtra || !fine) return {};
+  return p.giriExtra.fine === fine.toISOString().slice(0, 10)
+    ? p.giriExtra.servizi
+    : {};
+}
+
+/** Cambia i giri in più di un servizio (l'eccezione) e allinea subito la
+ *  sveglia: il giro nasce (o, se intatto, se ne va). */
+export function impostaGiriExtra(
+  preventivoId: string,
+  codice: string,
+  quanti: number,
+): EsitoCompleta {
+  const p = read().find((x) => x.id === preventivoId);
+  const fine = p ? fineContratto(p) : null;
+  if (!p || !fine) return { nati: 0, aggiunti: 0, tolti: 0, tenuti: 0 };
+  const servizi = { ...giriExtraDi(p) };
+  if (quanti > 0) servizi[codice] = Math.round(quanti);
+  else delete servizi[codice];
+  updateInviato(p.id, {
+    giriExtra: Object.keys(servizi).length
+      ? { fine: fine.toISOString().slice(0, 10), servizi }
+      : undefined,
+  });
+  return completaProgettiDiPreventivo(p.id);
 }
 
 /** Da quando partono i giri nel CRM: dal mese in cui il contratto è entrato
@@ -483,7 +523,7 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const mesi = mesiDelContratto(p);
   const da = inizioGiri(p);
   const durata = mesi
-    ? allineaDurata(p.id, mesi, da ? chiaveMese(da) : undefined)
+    ? allineaDurata(p.id, mesi, da ? chiaveMese(da) : undefined, giriExtraDi(p))
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
   return {
     nati,

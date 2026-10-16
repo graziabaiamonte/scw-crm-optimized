@@ -1585,6 +1585,10 @@ export function allineaDurata(
   /** il mese da cui partono i giri nel CRM ("2026-09"): i giri GIÀ CHIUSI
    *  di mesi prima sono storia e non si contano (08/10/2026, Spatium) */
   inizioGiri?: string,
+  /** i GIRI IN PIÙ decisi a parte (16/10/2026): codice del servizio → quanti
+   *  giri oltre la fine del contratto. Contano come gli altri: nessun
+   *  «Allinea» li toglie finché l'eccezione resta. */
+  extra: Record<string, number> = {},
 ): { aggiunti: number; tolti: number; tenuti: number } {
   const esito = { aggiunti: 0, tolti: 0, tenuti: 0 };
   mesi = Math.max(1, Math.round(mesi));
@@ -1611,7 +1615,7 @@ export function allineaDurata(
           (l) => !!l.mese && l.mese < inizioGiri && progettoChiuso(l),
         ).length
       : 0;
-    const mesiSerie = mesi + storia;
+    const mesiSerie = mesi + storia + (extra[primo.servizioCodice ?? ""] ?? 0);
     // ── DOPPIONI (08/10/2026): due giri con lo stesso numero (un «Allinea»
     // partito da una copia vecchia della pagina ne ha rifatto uno). Si
     // tiene quello lavorato, o il più vecchio; gli altri via se intatti ──
@@ -1683,7 +1687,17 @@ export function allineaDurata(
           })),
         }));
       }
-      const mese = report && primo.mese ? aggiungiMesi(primo.mese, g - 1) : undefined;
+      // il mese del giro nuovo: i report lo hanno da sempre; per gli altri
+      // (16/10/2026) si continua dal giro prima, se i giri hanno un mese
+      const prima = elenco
+        .filter((l) => !!l.mese && (l.numeroGiro ?? 0) < g)
+        .sort((a, b) => (b.numeroGiro ?? 0) - (a.numeroGiro ?? 0))[0];
+      const mese =
+        report && primo.mese
+          ? aggiungiMesi(primo.mese, g - 1)
+          : prima?.mese
+            ? aggiungiMesi(prima.mese, g - (prima.numeroGiro ?? g))
+            : undefined;
       nuovi.push({
         id: crypto.randomUUID(),
         titolo: primo.titolo,
@@ -1767,6 +1781,8 @@ export type ContrattoPerMesi = {
   inizioGiri: string;
   /** quanti giri (mesi) vanno nel CRM */
   mesi: number;
+  /** i giri in più decisi a parte, per servizio (16/10/2026) */
+  extra?: Record<string, number>;
 };
 export type EsitoMesiPassati = {
   preventivoId: string;
@@ -1822,11 +1838,13 @@ export function sistemaMesiPassati(
       const k = `${l.servizioCodice}|${l.numeroPezzo ?? 1}`;
       serie.set(k, [...(serie.get(k) ?? []), l]);
     }
-    const mesi = Array.from({ length: c.mesi }, (_, i) =>
-      piuMesi(c.inizioGiri, i),
-    );
     for (const elenco of serie.values()) {
       elenco.sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+      // i mesi della serie: quelli del contratto, più i giri in più
+      const mesi = Array.from(
+        { length: c.mesi + (c.extra?.[elenco[0].servizioCodice ?? ""] ?? 0) },
+        (_, i) => piuMesi(c.inizioGiri, i),
+      );
       const e: EsitoMesiPassati = {
         preventivoId: c.preventivoId,
         cliente: c.cliente,
