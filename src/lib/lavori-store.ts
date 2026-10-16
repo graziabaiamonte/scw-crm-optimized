@@ -1718,8 +1718,11 @@ export function allineaDurata(
         oreBudget: primo.oreBudget,
         numeroGiro: g,
         mese,
-        scadenza: mese ? scadenzaReport(mese) : undefined,
-        apreIl: mese ? apreIlReport(mese) : undefined,
+        // apertura e consegna automatiche SOLO per i report: i giri dei
+        // servizi hanno il mese ma la data la decide chi lavora (16/10/2026:
+        // il giro in più di Elena Kolt era finito nascosto fino a gennaio)
+        scadenza: report && mese ? scadenzaReport(mese) : undefined,
+        apreIl: report && mese ? apreIlReport(mese) : undefined,
         sezioni,
         fatto: false,
         createdAt: new Date().toISOString(),
