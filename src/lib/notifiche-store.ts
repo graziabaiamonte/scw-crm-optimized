@@ -89,7 +89,16 @@ export function addNotifica(
     createdAt: new Date().toISOString(),
   };
   // Le più recenti in cima; teniamo al massimo 200 voci.
-  write([item, ...read()].slice(0, 200));
+  // 16/10/2026: si ORDINA per data prima di tagliare. L'elenco scaricato dal
+  // database arriva in ordine di id (casuale): il taglio buttava via le
+  // notifiche con l'id «più alto» — anche appena nate, e sempre gli avvisi
+  // dei contratti («scadenza-contratto:…») — e la sincronizzazione le
+  // cancellava poi dal database per tutti.
+  write(
+    [item, ...read()]
+      .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))
+      .slice(0, 200),
+  );
 }
 
 /**
