@@ -35,6 +35,9 @@ const APERTE = [
   // le segnalazioni della regola sulle fonti fidate (16/10/2026): le manda
   // il browser da solo, senza login
   "/api/csp-segnalazione",
+  // la persona sceglie la sua password (16/10/2026): la rotta controlla da
+  // sé la sessione, e chi deve cambiarla non ha ancora il secondo passaggio
+  "/api/accessi/cambia-password",
 ];
 
 export async function proxy(request: NextRequest) {
@@ -76,6 +79,24 @@ export async function proxy(request: NextRequest) {
     login.pathname = "/login";
     login.search = "";
     return NextResponse.redirect(login);
+  }
+
+  // LA PASSWORD PROVVISORIA (S10, 16/10/2026): chi è entrato con quella
+  // data dalla Proprietà deve prima sceglierne una sua — poi il codice
+  // dell'app. Il segno sta negli app_metadata (li scrive solo il server).
+  if (accesa && user?.app_metadata?.cambia_password === true && !aperta) {
+    if (percorso.startsWith("/api/")) {
+      return NextResponse.json(
+        { ok: false, errore: "Prima devi scegliere la tua password." },
+        { status: 401 },
+      );
+    }
+    const nuova = request.nextUrl.clone();
+    nuova.pathname = "/reimposta-password";
+    nuova.search = "";
+    const via = NextResponse.redirect(nuova);
+    risposta.cookies.getAll().forEach((c) => via.cookies.set(c));
+    return via;
   }
 
   // IL SECONDO PASSAGGIO (03/10/2026): chi è entrato con la sola password

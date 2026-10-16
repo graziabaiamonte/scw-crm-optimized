@@ -10,6 +10,12 @@
 import { NextResponse } from "next/server";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { controllaPassword } from "@/lib/password-server";
+
+// S10 (16/10/2026): la password scritta dalla Proprietà è PROVVISORIA —
+// al primo accesso la persona deve sceglierne una sua (il proxy la manda
+// a /reimposta-password finché il segno non si spegne).
+const DA_CAMBIARE = { cambia_password: true };
 
 export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -70,11 +76,14 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  if (password && password.length < 8) {
-    return NextResponse.json(
-      { ok: false, errore: "La password deve avere almeno 8 caratteri." },
-      { status: 400 },
-    );
+  if (password) {
+    const difetto = await controllaPassword(password, {
+      email,
+      nome: corpo?.nome,
+    });
+    if (difetto) {
+      return NextResponse.json({ ok: false, errore: difetto }, { status: 400 });
+    }
   }
 
   // ── La scheda nel database (se la sincronizzazione non è ancora
@@ -108,7 +117,7 @@ export async function POST(request: Request) {
     const { error } = await admin.auth.admin.updateUserById(authId, {
       email,
       email_confirm: true,
-      ...(password ? { password } : {}),
+      ...(password ? { password, app_metadata: DA_CAMBIARE } : {}),
     });
     if (error) {
       return NextResponse.json(
@@ -122,7 +131,7 @@ export async function POST(request: Request) {
         {
           ok: false,
           errore:
-            "Questa persona non ha ancora un accesso: scrivi anche la password (almeno 8 caratteri).",
+            "Questa persona non ha ancora un accesso: scrivi anche una password provvisoria (almeno 12 caratteri).",
         },
         { status: 400 },
       );
@@ -131,6 +140,7 @@ export async function POST(request: Request) {
       email,
       password,
       email_confirm: true,
+      app_metadata: DA_CAMBIARE,
     });
     if (creato.error) {
       // la mail esiste già in Auth (per esempio una vecchia registrazione):
@@ -156,6 +166,7 @@ export async function POST(request: Request) {
       const { error } = await admin.auth.admin.updateUserById(authId, {
         password,
         email_confirm: true,
+        app_metadata: DA_CAMBIARE,
       });
       if (error) {
         return NextResponse.json(

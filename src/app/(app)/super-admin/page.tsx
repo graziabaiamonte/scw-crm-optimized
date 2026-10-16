@@ -43,6 +43,7 @@ import {
 import { useLavori } from "@/lib/lavori-store";
 import { usePersone } from "@/lib/persone-store";
 import { cn } from "@/lib/utils";
+import { difettoPassword, MINIMO_PASSWORD } from "@/lib/regole-password";
 import { PannelloScadenzeContratti } from "@/components/avvisi-scadenza-contratti";
 import { PannelloCollegamenti } from "@/components/salute-collegamenti";
 import { useRole } from "@/components/role-context";
@@ -1624,11 +1625,19 @@ function FormUtente({ onDone }: { onDone: () => void }) {
 
   const salva = async () => {
     if (!nome.trim()) return;
+    // S10 (16/10/2026): le regole sulle password prima di creare
+    const difetto = password
+      ? difettoPassword(password, { email, nome })
+      : null;
+    if (difetto) {
+      setErroreAccesso(difetto);
+      return;
+    }
     const g = gruppi.find((x) => x.id === gruppoId);
+    // la password NON si salva nella scheda: va solo all'accesso vero
     const creata = addPersona({
       nome: nome.trim(),
       email: email.trim() || undefined,
-      password: password || undefined,
       ruolo: g ? livelloDiGruppo(g) : "operativo",
       capabilities: caps.length ? caps : undefined,
     });
@@ -1703,13 +1712,15 @@ function FormUtente({ onDone }: { onDone: () => void }) {
         </label>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">
-            Password
+            Password provvisoria
           </span>
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
+            placeholder={`almeno ${MINIMO_PASSWORD} caratteri`}
+            title="Al primo accesso la persona dovrà sceglierne una sua"
             className="input"
           />
         </label>
@@ -1799,7 +1810,10 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
   const daPersona = () => ({
     nome: p.nome,
     email: p.email ?? "",
-    password: p.password ?? "",
+    // la password non si ricorda nella scheda (S10, 16/10/2026: prima la
+    // vecchia tornava indietro a ogni Salva e cancellava quella che la
+    // persona si era scelta): la casella parte sempre vuota
+    password: "",
     // chi sta in più gruppi parte da quello con l'accesso più ampio
     // (10/09/2026: prima «il primo che capitava», e a Simone, in
     // Amministrazione e in Proprietà, salvare una specializzazione ha
@@ -1844,8 +1858,10 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
         }),
       });
       const d = await r.json();
-      if (d.ok) setAccesso({ stato: "ok" });
-      else setAccesso({ stato: "errore", testo: d.errore ?? "Non riuscito." });
+      if (d.ok) {
+        setAccesso({ stato: "ok" });
+        set({ password: "" });
+      } else setAccesso({ stato: "errore", testo: d.errore ?? "Non riuscito." });
     } catch {
       setAccesso({
         stato: "errore",
@@ -1882,6 +1898,17 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
   };
 
   const salva = () => {
+    // S10 (16/10/2026): una password nuova deve rispettare le regole
+    if (bozza.password) {
+      const difetto = difettoPassword(bozza.password, {
+        email: bozza.email,
+        nome: bozza.nome,
+      });
+      if (difetto) {
+        setAccesso({ stato: "errore", testo: difetto });
+        return;
+      }
+    }
     // il gruppo: dentro quello scelto, fuori dagli altri principali —
     // ma SOLO se l'hai cambiato davvero (10/09/2026): chi sta in due
     // gruppi e salva un'altra cosa (una specializzazione, il colore) non
@@ -1901,7 +1928,6 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
     updatePersona(p.id, {
       nome: bozza.nome.trim() || p.nome,
       email: bozza.email.trim() || undefined,
-      password: bozza.password || undefined,
       ruolo: gruppoScelto ? livelloDiGruppo(gruppoScelto) : p.ruolo,
       capabilities: bozza.capabilities.length ? bozza.capabilities : undefined,
       accessoTotale: eProprieta && bozza.accessoTotale ? true : undefined,
@@ -1964,7 +1990,8 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
               type="password"
               value={bozza.password}
               onChange={(e) => set({ password: e.target.value })}
-              placeholder="••••••"
+              placeholder="vuota = resta la sua"
+              title={`Nuova password provvisoria (almeno ${MINIMO_PASSWORD} caratteri): al primo accesso la persona ne sceglierà una sua`}
               autoComplete="new-password"
               className="w-full rounded-md border border-slate-200 px-2 py-1 text-sm"
             />
@@ -2079,7 +2106,9 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
             <p className="mb-1 flex items-center gap-1.5 text-[11px] text-slate-400">
               <KeyRound className="h-3.5 w-3.5 shrink-0" />
               Salvando, email e password diventano l&apos;accesso al CRM
-              (password vuota: resta quella che la persona ha già).
+              (password vuota: resta quella che la persona ha già). Una
+              password scritta qui è provvisoria: al primo accesso la persona
+              ne sceglie una sua.
             </p>
             {accesso.stato === "attesa" && (
               <p className="mb-1 text-xs font-medium text-slate-500">
@@ -2088,8 +2117,8 @@ function RigaUtente({ p, team }: { p: Persona; team: Persona[] }) {
             )}
             {accesso.stato === "ok" && (
               <p className="mb-1 text-xs font-medium text-emerald-700">
-                Accesso attivo: può entrare da /login con questa email e
-                password.
+                Accesso attivo: può entrare da /login con questa email e la
+                password provvisoria, poi ne sceglie una sua.
               </p>
             )}
             {accesso.stato === "errore" && (

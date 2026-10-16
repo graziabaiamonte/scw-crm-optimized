@@ -1,13 +1,20 @@
 "use client";
 
-// REIMPOSTA PASSWORD — la pagina dove atterra chi riceve la mail di reset
-// (la manda l'admin dal pannello Accessi, o il "password dimenticata" di
-// domani). Il collegamento nella mail fa entrare in una sessione speciale:
-// qui si scrive la password nuova e si va al CRM.
-import { useState } from "react";
+// REIMPOSTA PASSWORD — ci arriva chi apre il link di reimpostazione di
+// Supabase e, dal 16/10/2026 (S10), chi entra con la password PROVVISORIA
+// data dalla Proprietà: prima di tutto il resto sceglie la sua. Le regole
+// (almeno 12 caratteri, niente parole facili, niente password rubate) le
+// controlla il server in /api/accessi/cambia-password; qui si avvisa
+// subito per le più evidenti.
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { KeyRound } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CONSIGLIO_PASSWORD,
+  MINIMO_PASSWORD,
+  difettoPassword,
+} from "@/lib/regole-password";
 
 export default function PaginaReimposta() {
   const router = useRouter();
@@ -15,6 +22,20 @@ export default function PaginaReimposta() {
   const [conferma, setConferma] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
+  // primo accesso con la password provvisoria, o link di reimpostazione
+  const [primoAccesso, setPrimoAccesso] = useState(false);
+  const [email, setEmail] = useState<string | undefined>();
+
+  useEffect(() => {
+    // dal link di Supabase la sessione arriva nell'indirizzo: la si legge
+    // qui, così i cookie sono pronti quando si salva
+    void createClient()
+      .auth.getUser()
+      .then(({ data }) => {
+        setPrimoAccesso(data.user?.app_metadata?.cambia_password === true);
+        setEmail(data.user?.email ?? undefined);
+      });
+  }, []);
 
   const salva = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,18 +43,33 @@ export default function PaginaReimposta() {
       setErrore("Le due password non coincidono.");
       return;
     }
+    const difetto = difettoPassword(password, { email });
+    if (difetto) {
+      setErrore(difetto);
+      return;
+    }
     setInCorso(true);
     setErrore(null);
-    const { error } = await createClient().auth.updateUser({ password });
-    if (error) {
-      setErrore(
-        error.message.toLowerCase().includes("session")
-          ? "Il collegamento è scaduto: fatti rimandare la mail di reset."
-          : "Non sono riuscito a salvarla: " + error.message,
-      );
+    try {
+      const r = await fetch("/api/accessi/cambia-password", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const d = await r.json();
+      if (!d.ok) {
+        setErrore(d.errore ?? "Non sono riuscito a salvarla.");
+        setInCorso(false);
+        return;
+      }
+    } catch {
+      setErrore("Il server non risponde: riprova tra un attimo.");
       setInCorso(false);
       return;
     }
+    // la sessione si rinnova col segno spento, poi avanti (al codice
+    // dell'app, se manca ancora)
+    await createClient().auth.refreshSession().catch(() => null);
     router.push("/");
     router.refresh();
   };
@@ -46,21 +82,24 @@ export default function PaginaReimposta() {
       >
         <div>
           <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-            <KeyRound className="h-5 w-5" /> Nuova password
+            <KeyRound className="h-5 w-5" />
+            {primoAccesso ? "Scegli la tua password" : "Nuova password"}
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Scegli la password con cui entrerai nel CRM.
+            {primoAccesso
+              ? "Sei entrato con una password provvisoria: prima di continuare scegline una tua, che conosci solo tu."
+              : "Scegli la password con cui entrerai nel CRM."}
           </p>
         </div>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">
             Nuova password{" "}
-            <span className="text-slate-400">(almeno 6 caratteri)</span>
+            <span className="text-slate-400">(almeno {MINIMO_PASSWORD} caratteri)</span>
           </span>
           <input
             type="password"
             required
-            minLength={6}
+            minLength={MINIMO_PASSWORD}
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -75,13 +114,14 @@ export default function PaginaReimposta() {
           <input
             type="password"
             required
-            minLength={6}
+            minLength={MINIMO_PASSWORD}
             autoComplete="new-password"
             value={conferma}
             onChange={(e) => setConferma(e.target.value)}
             className="input"
           />
         </label>
+        <p className="text-xs text-slate-400">{CONSIGLIO_PASSWORD}</p>
         {errore && (
           <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             {errore}

@@ -12,7 +12,6 @@ export type Persona = {
   id: string;
   nome: string;
   email?: string; // indirizzo con cui accede al CRM (mostrato in "Assegnato a")
-  password?: string; // provvisoria: diventerà l'accesso vero col database
   ruolo: Role;
   capabilities?: Capability[]; // per gli operativi
   /** Passepartout: vede TUTTO il CRM, qualunque cosa dica il suo gruppo.
@@ -121,6 +120,16 @@ function read(): Persona[] {
     const raw = leggiLocale(KEY);
     if (raw && JSON.parse(raw).length > 0) {
       cache = JSON.parse(raw) as Persona[];
+      // S10 (16/10/2026): le schede non tengono più la password (prima
+      // restava qui in chiaro): quelle rimaste dai giorni scorsi si tolgono
+      if (cache.some((p) => "password" in p)) {
+        cache = cache.map((p) => {
+          const { password: _via, ...resto } = p as Persona & { password?: string };
+          void _via;
+          return resto;
+        });
+        salvaLocale(KEY, JSON.stringify(cache));
+      }
     } else {
       cache = seed();
       salvaLocale(KEY, JSON.stringify(cache));
