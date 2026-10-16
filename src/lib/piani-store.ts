@@ -110,6 +110,16 @@ export const STATO_RIGA_BADGE: Record<StatoRiga, string> = {
   pubblicato: "bg-emerald-100 text-emerald-700",
 };
 
+/** Un pezzo di materiale della riga: un file su SharePoint, oppure
+ *  (16/10/2026) una CARTELLA intera, per i caroselli — l'ordine delle
+ *  slide lo decide chi le carica, il cliente apre la cartella e le vede. */
+export type MaterialeRiga = {
+  link: string;
+  nome?: string;
+  cartella?: boolean;
+  tipo?: "immagine" | "video" | "pdf" | "altro";
+};
+
 export type RigaPiano = {
   id: string;
   /** Il giorno del contenuto (ISO). Vuoto = riga che vale per tutto il mese,
@@ -129,7 +139,7 @@ export type RigaPiano = {
   /** PIÙ IMMAGINI PER RIGA (25/08/2026, per i caroselli): l'elenco completo
    *  del materiale. La prima resta specchiata in linkMedia/nomeMedia, così
    *  PDF, Excel e vecchi dati continuano a funzionare senza sapere niente. */
-  media?: { link: string; nome?: string }[];
+  media?: MaterialeRiga[];
   hashtag?: string;
   tipologia?: string;
   canali?: string[];
@@ -553,7 +563,7 @@ export function righeDaApprovare(p: Piano): number {
  *  se c'è, altrimenti il singolo linkMedia di prima. */
 export function mediaDiRiga(
   r: Pick<RigaPiano, "media" | "linkMedia" | "nomeMedia">,
-): { link: string; nome?: string }[] {
+): MaterialeRiga[] {
   if (r.media && r.media.length > 0) return r.media.filter((m) => m.link);
   return r.linkMedia ? [{ link: r.linkMedia, nome: r.nomeMedia }] : [];
 }

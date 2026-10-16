@@ -38,7 +38,7 @@ type RigaCliente = {
   linkMedia?: string;
   nomeMedia?: string;
   /** tutto il materiale della riga (caroselli): un link per tavola */
-  media?: { link: string; nome?: string }[];
+  media?: { link: string; nome?: string; cartella?: boolean; tipo?: string }[];
   hashtag?: string;
   tipologia?: string;
   canali: string[];
@@ -460,10 +460,16 @@ export default function PaginaPianoCliente() {
                           rel="noopener noreferrer"
                           className="block font-medium text-blue-700 underline"
                         >
-                          {m.nome ||
-                            ((r.media ?? []).length > 1
-                              ? `grafica ${i + 1}`
-                              : "guarda la grafica")}
+                          {/* una cartella intera (caroselli, 16/10/2026):
+                              si apre e si sfogliano le slide */}
+                          {m.cartella
+                            ? `📁 ${m.nome || "cartella"} (apri la cartella)`
+                            : m.tipo === "video"
+                              ? `▶ ${m.nome || "guarda il video"}`
+                              : m.nome ||
+                                ((r.media ?? []).length > 1
+                                  ? `grafica ${i + 1}`
+                                  : "guarda la grafica")}
                         </a>
                       ))
                     : (r.nomeMedia ?? "—")}

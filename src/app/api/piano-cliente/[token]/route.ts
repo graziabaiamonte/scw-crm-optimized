@@ -27,7 +27,7 @@ type RigaDb = {
   varianti: Record<string, string> | null;
   link_media: string | null;
   nome_media: string | null;
-  media: { link: string; nome?: string }[] | null;
+  media: { link: string; nome?: string; cartella?: boolean; tipo?: string }[] | null;
   hashtag: string | null;
   tipologia: string | null;
   canali: string[] | null;

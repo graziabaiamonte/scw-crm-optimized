@@ -24,7 +24,10 @@ import {
   Copy,
   Link2,
   X,
+  Folder,
+  Play,
 } from "lucide-react";
+import { ScegliMateriale } from "@/components/scegli-materiale";
 import { cn } from "@/lib/utils";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import {
@@ -53,6 +56,7 @@ import {
   STATO_PIANO_BADGE,
   type Piano,
   type RigaPiano,
+  type MaterialeRiga,
 } from "@/lib/piani-store";
 import {
   useLavori,
@@ -82,8 +86,6 @@ import {
 const TEMPI_PIANO = [0, ...Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI)];
 import {
   useContatti,
-  getContatto,
-  collegaCartellaSp,
 } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { approvaEManda } from "@/lib/piano-calendario";
@@ -1025,8 +1027,9 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
 
 // ── LA CELLA «MATERIALE»: le anteprime DENTRO la riga (25/08/2026) ──────
 // Ogni riga mostra le miniature delle sue immagini (una o più: caroselli).
-// «scegli» apre la cartella SharePoint del cliente come SELETTORE: un
-// click sull'immagine e si aggancia alla riga. «link» aggiunge una voce
+// «scegli» apre la cartella SharePoint del cliente come SELETTORE (dal
+// 16/10/2026 a cartelle, con spunte e conferma; i caroselli si agganciano
+// come cartella intera: components/scegli-materiale). «link» aggiunge una voce
 // a mano (per file fuori dalla cartella). La PRIMA immagine si specchia
 // in linkMedia/nomeMedia, così PDF, Excel e report funzionano come prima.
 function CellaMateriale({
@@ -1049,7 +1052,7 @@ function CellaMateriale({
       ? [{ link: riga.linkMedia, nome: riga.nomeMedia }]
       : []);
   const [scegli, setScegli] = useState(false);
-  const scrivi = (nuova: { link: string; nome?: string }[]) => {
+  const scrivi = (nuova: MaterialeRiga[]) => {
     const prima = nuova.find((m) => m.link);
     onCambia({
       media: nuova.length > 0 ? nuova : undefined,
@@ -1096,8 +1099,10 @@ function CellaMateriale({
         <ScegliMateriale
           cliente={cliente}
           clienteId={clienteId}
-          scelte={lista.filter((m) => m.link).length}
-          onAggiungi={(m) => scrivi([...lista, m])}
+          // si apre sulla cartella dell'anno della riga (16/10/2026)
+          anno={riga.data?.slice(0, 4) || String(new Date().getFullYear())}
+          giaNellaRiga={lista.filter((m) => m.link).map((m) => m.link)}
+          onAggiungi={(nuove) => scrivi([...lista, ...nuove])}
           onChiudi={() => setScegli(false)}
         />
       )}
@@ -1111,7 +1116,7 @@ function MiniMateriale({
   onAggiorna,
   onTogli,
 }: {
-  m: { link: string; nome?: string };
+  m: MaterialeRiga;
   onAggiorna: (patch: { link?: string; nome?: string }) => void;
   onTogli: () => void;
 }) {
@@ -1147,7 +1152,19 @@ function MiniMateriale({
   }
   return (
     <span className="relative inline-block pr-1 pt-1">
-      {rotta ? (
+      {m.cartella ? (
+        // una cartella intera (carosello, 16/10/2026): si apre su SharePoint
+        <a
+          href={m.link}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`Cartella «${m.nome ?? ""}»: si apre su SharePoint`}
+          className="inline-flex h-11 max-w-[7rem] items-center gap-1 rounded border border-amber-200 bg-amber-50 px-1.5 text-[9px] font-medium text-amber-900 hover:underline"
+        >
+          <Folder className="h-3.5 w-3.5 shrink-0 fill-amber-100 text-amber-500" />
+          <span className="line-clamp-2">{m.nome || "cartella"}</span>
+        </a>
+      ) : rotta ? (
         <a
           href={m.link}
           target="_blank"
@@ -1164,6 +1181,7 @@ function MiniMateriale({
           target="_blank"
           rel="noopener noreferrer"
           title={m.nome || m.link}
+          className="relative block"
         >
           {/* eslint-disable-next-line @next/next/no-img-element -- miniatura SharePoint a tempo */}
           <img
@@ -1173,6 +1191,11 @@ function MiniMateriale({
             onError={() => setRotta(true)}
             className="h-11 w-11 rounded border border-slate-200 bg-slate-50 object-cover"
           />
+          {m.tipo === "video" && (
+            <span className="pointer-events-none absolute inset-0 grid place-items-center">
+              <Play className="h-4 w-4 fill-white text-white drop-shadow" />
+            </span>
+          )}
         </a>
       )}
       <button
@@ -1185,206 +1208,6 @@ function MiniMateriale({
         <X className="h-2.5 w-2.5" />
       </button>
     </span>
-  );
-}
-
-// ── IL SELETTORE DEI CONTENUTI GRAFICI (25/08/2026) ─────────────────────
-// La cartella concordata: {cliente}/Condivisa/Piani Mensili/Contenuti
-// grafici definitivi piani (c'è nel modello «A) Standard Cliente»). Si
-// apre dal pulsante «scegli» della riga: un click su un'immagine e si
-// aggancia alla riga (le miniature le fa Microsoft).
-type Contenuto = {
-  nome: string;
-  gruppo?: string;
-  miniatura?: string;
-  link?: string;
-};
-
-function ScegliMateriale({
-  cliente,
-  clienteId,
-  scelte,
-  onAggiungi,
-  onChiudi,
-}: {
-  cliente: string;
-  clienteId?: string;
-  /** quante immagini ha già la riga (per il contatore in fondo) */
-  scelte: number;
-  onAggiungi: (m: { link: string; nome?: string }) => void;
-  onChiudi: () => void;
-}) {
-  const [stato, setStato] = useState<"carico" | "ok" | "manca">("carico");
-  const [errore, setErrore] = useState("");
-  const [cartellaUrl, setCartellaUrl] = useState<string | undefined>();
-  const [contenuti, setContenuti] = useState<Contenuto[]>([]);
-  const [aggiunte, setAggiunte] = useState(0);
-
-  useEffect(() => {
-    let vivo = true;
-    setStato("carico");
-    (async () => {
-      try {
-        const r = await fetch("/api/archivio/contenuti-piano", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          // la cartella collegata all'azienda: la trova anche se il
-          // nome è cambiato (13/10/2026)
-          body: JSON.stringify({
-            cliente,
-            cartellaId: getContatto(clienteId)?.cartellaSpId,
-          }),
-        });
-        const j = await r.json();
-        if (!vivo) return;
-        if (!j.ok) {
-          setErrore(j.errore ?? "L'archivio non risponde.");
-          setStato("manca");
-          return;
-        }
-        setCartellaUrl(j.cartellaUrl);
-        // trovata (anche dal nome): da ora l'azienda se la ricorda
-        if (j.cartella) collegaCartellaSp(clienteId, j.cartella);
-        setContenuti(j.contenuti ?? []);
-        setStato("ok");
-      } catch {
-        if (vivo) {
-          setErrore("L'archivio SharePoint non risponde.");
-          setStato("manca");
-        }
-      }
-    })();
-    return () => {
-      vivo = false;
-    };
-  }, [cliente, clienteId]);
-
-  const scegli = (c: Contenuto) => {
-    if (!c.link) return;
-    onAggiungi({ link: c.link, nome: c.nome });
-    setAggiunte((n) => n + 1);
-  };
-
-  // raggruppati per sottocartella (radice per prima)
-  const gruppi = new Map<string, Contenuto[]>();
-  for (const c of contenuti) {
-    const g = c.gruppo ?? "";
-    gruppi.set(g, [...(gruppi.get(g) ?? []), c]);
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-slate-900/40 p-3"
-      onClick={onChiudi}
-    >
-      <div
-        className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-      <div className="mb-1.5 flex flex-wrap items-center gap-2">
-        <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-          <ImageIcon className="h-4 w-4 text-slate-400" /> Scegli il materiale
-          <span className="font-normal text-slate-400">
-            — dalla cartella SharePoint di {cliente}
-          </span>
-        </p>
-        {cartellaUrl && (
-          <a
-            href={cartellaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline"
-          >
-            <ExternalLink className="h-3 w-3" /> apri la cartella
-          </a>
-        )}
-        <button
-          type="button"
-          onClick={onChiudi}
-          aria-label="Chiudi"
-          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <p className="mb-2 text-[11px] text-slate-400">
-        Un click su un&apos;immagine e si aggancia alla riga: per un carosello
-        cliccane più d&apos;una, poi «Fatto».
-      </p>
-
-      {stato === "carico" && (
-        <p className="py-2 text-xs text-slate-400">Leggo l&apos;archivio…</p>
-      )}
-      {stato === "manca" && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          ⚠️ {errore} I contenuti si caricano lì: Condivisa → Piani Mensili →
-          Contenuti grafici definitivi piani.
-        </p>
-      )}
-      {stato === "ok" && contenuti.length === 0 && (
-        <p className="py-2 text-xs text-slate-400">
-          La cartella è ancora vuota: quando ci caricate le grafiche
-          definitive, le anteprime compaiono qui.
-        </p>
-      )}
-      {stato === "ok" &&
-        [...gruppi.entries()].map(([gruppo, voci]) => (
-          <div key={gruppo || "(radice)"} className="mt-1.5">
-            {gruppo && (
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                📁 {gruppo}
-              </p>
-            )}
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
-              {voci.map((c) => (
-                <button
-                  key={(c.gruppo ?? "") + c.nome}
-                  type="button"
-                  onClick={() => scegli(c)}
-                  disabled={!c.link}
-                  title={`Aggiungi «${c.nome}» alla riga`}
-                  className="group overflow-hidden rounded-lg border border-slate-200 text-left hover:border-blue-400 hover:shadow disabled:opacity-50"
-                >
-                  {c.miniatura ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- miniatura Microsoft a tempo, niente ottimizzatore
-                    <img
-                      src={c.miniatura}
-                      alt={c.nome}
-                      className="aspect-square w-full bg-slate-50 object-cover"
-                    />
-                  ) : (
-                    <span className="grid aspect-square w-full place-items-center bg-slate-50 px-1 text-center text-[9px] leading-tight text-slate-400">
-                      {c.nome}
-                    </span>
-                  )}
-                  <span className="block truncate px-1 py-0.5 text-[9px] text-slate-500">
-                    {c.nome}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-
-      {/* piede: quante ne ha la riga, e chiusura */}
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-        <span className="text-[11px] text-slate-500">
-          {aggiunte > 0
-            ? `${aggiunte} aggiunte ora · la riga ha ${scelte + aggiunte} immagini`
-            : scelte > 0
-              ? `La riga ha già ${scelte} immagini`
-              : "La riga non ha ancora immagini"}
-        </span>
-        <button
-          type="button"
-          onClick={onChiudi}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-        >
-          <Check className="h-3.5 w-3.5" /> Fatto
-        </button>
-      </div>
-      </div>
-    </div>
   );
 }
 

@@ -660,17 +660,6 @@ export async function depositaFileCliente(
 const CARTELLA_CONTENUTI =
   "Condivisa/Piani Mensili/Contenuti grafici definitivi piani";
 
-export type ContenutoPiano = {
-  nome: string;
-  /** la sottocartella dove sta (es. il mese); assente = radice */
-  gruppo?: string;
-  /** la miniatura fatta da Microsoft (indirizzo a tempo) */
-  miniatura?: string;
-  /** la pagina del file su SharePoint */
-  link?: string;
-  modificato?: string;
-};
-
 type VoceContenuto = {
   name: string;
   webUrl?: string;
@@ -680,15 +669,54 @@ type VoceContenuto = {
   thumbnails?: { large?: { url?: string } }[];
 };
 
-export async function contenutiPianoCliente(
-  nomeCliente: string,
-  cartellaId?: string,
-): Promise<
+/**
+ * IL NUOVO «SCEGLI» DEI PED (16/10/2026, risposte di Kristal): non più
+ * tutti i file in un mucchio, ma UNA cartella alla volta, come in
+ * SharePoint. Si parte dalla cartella dell'anno della riga («2026»), si
+ * entra nei mesi e nei caroselli; le voci tornano con il tipo (immagine,
+ * video, pdf) e la miniatura grande di Microsoft.
+ * `baseId` = la cartella «Contenuti grafici definitivi piani» già trovata
+ * la prima volta: le volte dopo si salta la ricerca del cliente.
+ */
+export type VoceContenuti = {
+  nome: string;
+  cartella: boolean;
+  link?: string;
+  miniatura?: string;
+  tipo?: "immagine" | "video" | "pdf" | "altro";
+  /** per le cartelle: quanti elementi contiene */
+  quanti?: number;
+};
+
+type VoceContenutiGraph = VoceContenuto & {
+  folder?: { childCount?: number };
+};
+
+const tipoDelFile = (v: VoceContenutiGraph): VoceContenuti["tipo"] => {
+  const mime = v.file?.mimeType ?? "";
+  if (mime.startsWith("image/")) return "immagine";
+  if (mime.startsWith("video/")) return "video";
+  if (mime === "application/pdf" || /\.pdf$/i.test(v.name)) return "pdf";
+  if (/\.(jpe?g|png|gif|webp|heic)$/i.test(v.name)) return "immagine";
+  if (/\.(mp4|mov|m4v|avi|webm)$/i.test(v.name)) return "video";
+  return "altro";
+};
+
+export async function sfogliaContenutiPiano(rif: {
+  cliente: string;
+  cartellaId?: string;
+  baseId?: string;
+  percorso: string[];
+  /** alla prima apertura: l'anno della riga, si entra nella sua cartella */
+  anno?: string;
+}): Promise<
   EsitoSharePoint<{
+    baseId: string;
+    percorso: string[];
     cartellaUrl?: string;
-    contenuti: ContenutoPiano[];
-    /** la cartella del cliente trovata: il CRM se la ricorda */
-    cartella: CartellaCliente;
+    voci: VoceContenuti[];
+    /** la cartella del cliente, quando è stata cercata (il CRM la collega) */
+    cartella?: CartellaCliente;
   }>
 > {
   const t = await gettone("archivio");
@@ -696,8 +724,107 @@ export async function contenutiPianoCliente(
   const drive = await raccoltaClienti(t.dati);
   if (!drive.ok) return drive;
 
-  // la cartella del cliente: dal codice collegato, se no dal nome
-  const cliente = await trovaCartella(t.dati, drive.dati, {
+  // la cartella dei contenuti: già nota, o cercata come prima
+  let baseId = rif.baseId;
+  let cartella: CartellaCliente | undefined;
+  if (baseId) {
+    const r = await chiedi<{ id: string; folder?: unknown }>(
+      t.dati,
+      `/drives/${drive.dati}/items/${encodeURIComponent(baseId)}?$select=id,folder`,
+    );
+    if (!r.ok || !r.dati.folder) baseId = undefined;
+  }
+  if (!baseId) {
+    const r = await contenutiBase(t.dati, drive.dati, rif.cliente, rif.cartellaId);
+    if (!r.ok) return r;
+    baseId = r.dati.id;
+    cartella = r.dati.cliente;
+  }
+
+  // niente scherzi nel percorso: segmenti semplici, profondità limitata
+  let percorso = rif.percorso
+    .filter((p) => p && !p.includes("/") && !p.includes(".."))
+    .slice(0, 8);
+
+  const SELECT =
+    "$select=name,webUrl,folder,file&$expand=thumbnails($select=large)&$top=500";
+  const leggi = (sotto: string[]) =>
+    chiedi<{ value: VoceContenutiGraph[] }>(
+      t.dati,
+      sotto.length > 0
+        ? `/drives/${drive.dati}/items/${baseId}:/${sotto.map(encodeURIComponent).join("/")}:/children?${SELECT}`
+        : `/drives/${drive.dati}/items/${baseId}/children?${SELECT}`,
+    );
+
+  let r = await leggi(percorso);
+  // la prima apertura: dentro la cartella dell'anno, se c'è («2026», o un
+  // nome che lo contiene come «Social 2026»)
+  if (r.ok && percorso.length === 0 && rif.anno) {
+    const anni = r.dati.value.filter((v) => v.folder);
+    const anno =
+      anni.find((v) => v.name.trim() === rif.anno) ??
+      anni.find((v) => v.name.includes(rif.anno!));
+    if (anno) {
+      const dentro = await leggi([anno.name]);
+      if (dentro.ok) {
+        percorso = [anno.name];
+        r = dentro;
+      }
+    }
+  }
+  // una cartella sparita (rinominata nel frattempo): si torna all'inizio
+  if (!r.ok && percorso.length > 0) {
+    percorso = [];
+    r = await leggi([]);
+  }
+  if (!r.ok) return r;
+
+  // l'indirizzo della cartella dove si è, per «apri in SharePoint»
+  const qui = await chiedi<{ webUrl?: string }>(
+    t.dati,
+    percorso.length > 0
+      ? `/drives/${drive.dati}/items/${baseId}:/${percorso.map(encodeURIComponent).join("/")}?$select=webUrl`
+      : `/drives/${drive.dati}/items/${baseId}?$select=webUrl`,
+  );
+
+  const voci: VoceContenuti[] = r.dati.value.map((v) =>
+    v.folder
+      ? {
+          nome: v.name,
+          cartella: true,
+          link: v.webUrl,
+          quanti: v.folder.childCount,
+        }
+      : {
+          nome: v.name,
+          cartella: false,
+          link: v.webUrl,
+          miniatura: v.thumbnails?.[0]?.large?.url,
+          tipo: tipoDelFile(v),
+        },
+  );
+
+  return {
+    ok: true,
+    dati: {
+      baseId,
+      percorso,
+      cartellaUrl: qui.ok ? qui.dati.webUrl : undefined,
+      voci,
+      cartella,
+    },
+  };
+}
+
+/** La cartella «Contenuti grafici definitivi piani» del cliente (dentro
+ *  la Condivisa del modello o una storica numerata). */
+async function contenutiBase(
+  token: string,
+  drive: string,
+  nomeCliente: string,
+  cartellaId?: string,
+): Promise<EsitoSharePoint<{ id: string; cliente: CartellaCliente }>> {
+  const cliente = await trovaCartella(token, drive, {
     cartellaId,
     nome: nomeCliente,
   });
@@ -707,14 +834,11 @@ export async function contenutiPianoCliente(
       errore: `Su Progetti Attivi non trovo la cartella di «${nomeCliente}»: collegala dalla scheda dell'azienda (Cartella SharePoint).`,
     };
   }
-
-  // la «Condivisa»: quella del modello, oppure una storica numerata
-  // («01. Condivisa», caso Gallia del 13/10/2026)
   const dentro = CARTELLA_CONTENUTI.split("/").slice(1).map(encodeURIComponent).join("/");
   const condivise = ["Condivisa"];
   const figlie = await chiedi<{ value: VoceCartella[] }>(
-    t.dati,
-    `/drives/${drive.dati}/items/${cliente.id}/children?$select=name,folder&$top=200`,
+    token,
+    `/drives/${drive}/items/${cliente.id}/children?$select=name,folder&$top=200`,
   );
   if (figlie.ok)
     condivise.push(
@@ -722,63 +846,16 @@ export async function contenutiPianoCliente(
         .filter((v) => v.folder && v.name !== "Condivisa" && /^\s*\d+\s*[.)_-]?\s*condivisa\s*$/i.test(v.name))
         .map((v) => v.name),
     );
-  let c: { id: string; webUrl?: string } | null = null;
   for (const nome of condivise) {
-    const r = await chiedi<{ id: string; webUrl?: string }>(
-      t.dati,
-      `/drives/${drive.dati}/items/${cliente.id}:/${encodeURIComponent(nome)}/${dentro}?$select=id,webUrl`,
+    const r = await chiedi<{ id: string }>(
+      token,
+      `/drives/${drive}/items/${cliente.id}:/${encodeURIComponent(nome)}/${dentro}?$select=id`,
     );
-    if (r.ok) {
-      c = r.dati;
-      break;
-    }
+    if (r.ok) return { ok: true, dati: { id: r.dati.id, cliente } };
   }
-  if (!c) {
-    return {
-      ok: false,
-      errore: `Nella cartella «${cliente.nome}» su Progetti Attivi non trovo «${CARTELLA_CONTENUTI}».`,
-    };
-  }
-  const base = c.id;
-
-  const SELECT =
-    "$select=name,webUrl,lastModifiedDateTime,folder,file&$expand=thumbnails($select=large)&$top=200";
-
-  // Si scende nelle sottocartelle FINO A 4 LIVELLI (25/08/2026: i clienti
-  // organizzano in profondità — «social 2026 → agosto → griglie…") e ci si
-  // ferma a 300 file: il riquadro deve restare leggero.
-  const contenuti: ContenutoPiano[] = [];
-  const raccogli = async (sotto: string[], livello: number): Promise<void> => {
-    if (livello > 4 || contenuti.length >= 300) return;
-    // dalla cartella dei contenuti trovata col suo codice, giù per nome
-    const dove =
-      sotto.length > 0
-        ? `items/${base}:/${sotto.map(encodeURIComponent).join("/")}:/children`
-        : `items/${base}/children`;
-    const r = await chiedi<{ value: VoceContenuto[] }>(
-      t.dati,
-      `/drives/${drive.dati}/${dove}?${SELECT}`,
-    );
-    if (!r.ok) return;
-    for (const v of r.dati.value) {
-      if (v.folder || contenuti.length >= 300) continue;
-      contenuti.push({
-        nome: v.name,
-        gruppo: sotto.length > 0 ? sotto.join(" / ") : undefined,
-        miniatura: v.thumbnails?.[0]?.large?.url,
-        link: v.webUrl,
-        modificato: v.lastModifiedDateTime,
-      });
-    }
-    for (const v of r.dati.value.filter((x) => x.folder)) {
-      await raccogli([...sotto, v.name], livello + 1);
-    }
-  };
-  await raccogli([], 1);
-
   return {
-    ok: true,
-    dati: { cartellaUrl: c.webUrl, contenuti, cartella: cliente },
+    ok: false,
+    errore: `Nella cartella «${cliente.nome}» su Progetti Attivi non trovo «${CARTELLA_CONTENUTI}».`,
   };
 }
 
