@@ -22,8 +22,10 @@ export default function PaginaReimposta() {
   const [conferma, setConferma] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
-  // primo accesso con la password provvisoria, o link di reimpostazione
-  const [primoAccesso, setPrimoAccesso] = useState(false);
+  // perché si è qui: password provvisoria della Proprietà, cambio per
+  // tutti con le regole nuove (blocco 94), o link di reimpostazione
+  const [motivo, setMotivo] = useState<"provvisoria" | "regole" | null>(null);
+  const primoAccesso = motivo !== null;
   const [email, setEmail] = useState<string | undefined>();
 
   useEffect(() => {
@@ -32,7 +34,14 @@ export default function PaginaReimposta() {
     void createClient()
       .auth.getUser()
       .then(({ data }) => {
-        setPrimoAccesso(data.user?.app_metadata?.cambia_password === true);
+        const m = data.user?.app_metadata;
+        setMotivo(
+          m?.cambia_password === true
+            ? "provvisoria"
+            : typeof m?.cambia_password_dal === "string"
+              ? "regole"
+              : null,
+        );
         setEmail(data.user?.email ?? undefined);
       });
   }, []);
@@ -86,9 +95,11 @@ export default function PaginaReimposta() {
             {primoAccesso ? "Scegli la tua password" : "Nuova password"}
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            {primoAccesso
+            {motivo === "provvisoria"
               ? "Sei entrato con una password provvisoria: prima di continuare scegline una tua, che conosci solo tu."
-              : "Scegli la password con cui entrerai nel CRM."}
+              : motivo === "regole"
+                ? "Per le nuove regole di sicurezza del CRM serve una password nuova: almeno 12 caratteri, che conosci solo tu. Si fa una volta sola."
+                : "Scegli la password con cui entrerai nel CRM."}
           </p>
         </div>
         <label className="block">

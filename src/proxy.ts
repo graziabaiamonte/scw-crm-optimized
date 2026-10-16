@@ -84,7 +84,14 @@ export async function proxy(request: NextRequest) {
   // LA PASSWORD PROVVISORIA (S10, 16/10/2026): chi è entrato con quella
   // data dalla Proprietà deve prima sceglierne una sua — poi il codice
   // dell'app. Il segno sta negli app_metadata (li scrive solo il server).
-  if (accesa && user?.app_metadata?.cambia_password === true && !aperta) {
+  // `cambia_password_dal` (16/10/2026): il cambio per tutti a partire da un
+  // giorno (blocco 94), così nessuno viene interrotto mentre lavora.
+  const dal = user?.app_metadata?.cambia_password_dal;
+  const oggi = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+  const daCambiare =
+    user?.app_metadata?.cambia_password === true ||
+    (typeof dal === "string" && dal <= oggi);
+  if (accesa && daCambiare && !aperta) {
     if (percorso.startsWith("/api/")) {
       return NextResponse.json(
         { ok: false, errore: "Prima devi scegliere la tua password." },

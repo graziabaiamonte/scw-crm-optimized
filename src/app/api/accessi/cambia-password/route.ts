@@ -59,7 +59,8 @@ export async function POST(request: Request) {
 
   const { error } = await admin.auth.admin.updateUserById(user.id, {
     password,
-    app_metadata: { cambia_password: false },
+    // null toglie anche il cambio «per tutti dal giorno…» (blocco 94)
+    app_metadata: { cambia_password: false, cambia_password_dal: null },
   });
   if (error) {
     return NextResponse.json(
