@@ -785,6 +785,8 @@ const TABELLE: Tabella[] = [
           })),
         colonne: [
           ["preventivoId", "preventivo_id"],
+          // 17/10/2026: il codice fisso della voce (blocco 95)
+          ["id", "id"],
           ["codice", "codice"],
           ["ordine", "ordine", 0],
           ["nome", "nome"],
@@ -840,6 +842,8 @@ const TABELLE: Tabella[] = [
       ["servizioCodice", "servizio_codice"],
       ["quantita", "quantita"],
       ["numeroPezzo", "numero_pezzo"],
+      // 17/10/2026: la voce del preventivo da cui nasce (blocco 95)
+      ["rigaId", "riga_id"],
       ["pezziTotali", "pezzi_totali"],
       ["oreBudget", "ore_budget"],
       ["completatoAt", "completato_at"],

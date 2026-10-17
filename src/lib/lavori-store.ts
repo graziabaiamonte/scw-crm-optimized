@@ -170,6 +170,11 @@ export type Lavoro = {
   /** Se il servizio era venduto in più pezzi: "Logo 2 di 3" */
   numeroPezzo?: number;
   pezziTotali?: number;
+  /** LA VOCE DEL PREVENTIVO da cui nasce (17/10/2026, punto 5 della fase 0):
+   *  il codice fisso della riga, che non cambia se le righe si spostano.
+   *  La SEO base porta la riga del sito a canone che la comprende; i
+   *  Report del mese non ne hanno (sono del contratto intero). */
+  rigaId?: string;
   /** Gli step del progetto, divisi in sezioni (la prima è bloccante) */
   sezioni?: SezioneProgetto[];
   /** Specializzazione richiesta: con `gruppoId` decide chi vede il progetto
@@ -992,6 +997,8 @@ export function generaTaskDaPreventivo(params: {
     nome: string;
     quantita: number;
     ore?: number;
+    /** il codice fisso della voce del preventivo (17/10/2026) */
+    rigaId?: string;
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
   /** i membri di un gruppo (anche dei sotto-gruppi): serve a scegliere
@@ -1034,6 +1041,7 @@ export function generaTaskDaPreventivo(params: {
               codice: CODICE_SEO_BASE,
               nome: `${seoBase.nome} — ${riga.nome}`,
               quantita: riga.quantita,
+              rigaId: riga.rigaId,
             },
           ]
         : [riga];
@@ -1163,6 +1171,7 @@ export function generaTaskDaPreventivo(params: {
           quantita: pezziTotali,
           numeroPezzo: n,
           pezziTotali,
+          rigaId: riga.rigaId,
           // il mese si scrive quando l'operativo sceglie la data (serve ai
           // report, che raggruppano per mese di lavoro)
           mese: undefined,
@@ -1715,6 +1724,7 @@ export function allineaDurata(
         quantita: primo.quantita,
         numeroPezzo: primo.numeroPezzo,
         pezziTotali: primo.pezziTotali,
+        rigaId: primo.rigaId,
         oreBudget: primo.oreBudget,
         numeroGiro: g,
         mese,

@@ -550,6 +550,7 @@ function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): numbe
       codice: r.codice,
       nome: r.nome,
       quantita: r.quantita,
+      rigaId: r.id,
     })),
     team: elencoTeam().map((x) => ({
       id: x.id,

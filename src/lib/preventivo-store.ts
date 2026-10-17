@@ -385,7 +385,9 @@ export function duplicaPreventivo(p: {
   scontoPct?: number;
 }) {
   write({
-    righe: conChiave(p.righe),
+    // codici NUOVI per le voci (17/10/2026): il codice fisso è della voce di
+    // QUEL preventivo, la copia non deve portarsi dietro quelli dell'originale
+    righe: (p.righe ?? []).map((r) => ({ ...r, id: crypto.randomUUID() })),
     cliente: "",
     clienteId: undefined,
     scadenza: undefined,
