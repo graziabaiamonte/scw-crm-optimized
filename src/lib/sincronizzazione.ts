@@ -1095,6 +1095,38 @@ const TABELLE: Tabella[] = [
     ],
   },
 
+  // ── L'ECONOMIA DEI LAVORI (17/10/2026, blocco 96): costo orario per
+  // persona e incassi voce per voce. Sono soldi: solo la Proprietà.
+  {
+    chiave: "crm-costi-orari",
+    tabella: "costi_orari",
+    soloRuoli: ["admin"],
+    colonne: [
+      ...BASE,
+      ["personaNome", "persona_nome"],
+      ["costoOrario", "costo_orario", 35],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+  {
+    chiave: "crm-incassi",
+    tabella: "incassi",
+    soloRuoli: ["admin"],
+    colonne: [
+      ...BASE,
+      ["preventivoId", "preventivo_id"],
+      ["rigaId", "riga_id"],
+      ["periodo", "periodo"],
+      ["importoDovuto", "importo_dovuto"],
+      ["importoPagato", "importo_pagato"],
+      ["pagatoIl", "pagato_il"],
+      ["nota", "nota"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+
   // ── REPORT E WIDGET (19/08/2026: le definizioni salvate) ──────────────
   // Le regole del database decidono chi vede cosa: i propri, i condivisi,
   // l'amministratore tutti. Il widget cita il report (cascata sul delete).

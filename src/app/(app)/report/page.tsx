@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   Megaphone,
+  Euro,
   Search,
   Trash2,
   X,
@@ -78,7 +79,7 @@ const SENZA_TIPOLOGIA = "Senza tipologia";
 // LE VOCI FISSE DI MARKETING (23/08/2026): i Risultati Meta come report
 // standard — stanno sempre nel gruppo «Marketing» della cascata, si apre
 // la voce, si cambia cliente e mese e il report esce (con PDF).
-type VoceFissa = { href: string; nome: string; sotto: string; google?: boolean };
+type VoceFissa = { href: string; nome: string; sotto: string; google?: boolean; soldi?: boolean };
 const VOCI_META: VoceFissa[] = [
   {
     href: "/report/meta?vista=campagne",
@@ -116,6 +117,17 @@ const VOCI_META: VoceFissa[] = [
   },
 ];
 
+// L'ECONOMIA (17/10/2026): redditività dei lavori e incassi, SOLO per la
+// Proprietà — il gruppo «Economia» compare solo a lei.
+const VOCI_ECONOMIA: VoceFissa[] = [
+  {
+    href: "/report/redditivita",
+    nome: "Redditività e incassi",
+    sotto: "Costo dei lavori (ore × costo orario) contro venduto e incassato · spunta dei pagamenti",
+    soldi: true,
+  },
+];
+
 function Pagina() {
   const { role } = useRole();
   const chiSei = useChiSei();
@@ -149,6 +161,9 @@ function Pagina() {
     // «Marketing» c'è sempre: ospita le voci fisse dei Risultati Meta
     if (!m.has("marketing"))
       m.set("marketing", { titolo: "Marketing", report: [] });
+    // «Economia» solo per la Proprietà: ospita Redditività e incassi
+    if (isAdmin && !m.has("economia"))
+      m.set("economia", { titolo: "Economia", report: [] });
     return [...m.values()]
       .sort((a, b) =>
         a.titolo === SENZA_TIPOLOGIA
@@ -158,7 +173,7 @@ function Pagina() {
             : a.titolo.localeCompare(b.titolo),
       )
       .map((g) => [g.titolo, g.report] as const);
-  }, [visibili]);
+  }, [visibili, isAdmin]);
 
   const vai = (id: string | null) => {
     setNuovo(false);
@@ -235,7 +250,9 @@ function Pagina() {
                 vociMeta={
                   tipologia.trim().toLowerCase() === "marketing"
                     ? VOCI_META
-                    : undefined
+                    : tipologia.trim().toLowerCase() === "economia" && isAdmin
+                      ? VOCI_ECONOMIA
+                      : undefined
                 }
                 chiSeiId={chiSei?.id}
                 onApri={(id) => vai(id)}
@@ -304,7 +321,9 @@ function GruppoTipologia({
                 href={v.href}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
               >
-                {v.google ? (
+                {v.soldi ? (
+                  <Euro className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                ) : v.google ? (
                   <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 ) : (
                   <Megaphone className="h-3.5 w-3.5 shrink-0 text-slate-400" />

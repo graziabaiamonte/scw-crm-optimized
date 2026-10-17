@@ -1,0 +1,547 @@
+// 📊 LA REDDITIVITÀ (17/10/2026, richiesta dell'utente): «quanto ci costa
+// un progetto in base ai tempi dei ragazzi e a quanto lo vendiamo», da
+// esportare e filtrare per persona, servizio, progetto, cliente e periodo,
+// con lo stato dei pagamenti. Solo calcoli: i dati arrivano dagli store.
+//
+// LE ORE (e il loro costo) vengono da dove le prendono già i report:
+//  · gli step dei progetti — i tempi del timer se ci sono, se no il tempo
+//    scritto alla spunta del «Fatto»;
+//  · gli appuntamenti fatti con un cliente, per ogni partecipante;
+//  · i compiti fatti con un cliente, con le ore effettive.
+// Costo = minuti / 60 × costo orario della persona (35 €/h se non scritto).
+//
+// I RICAVI sono le VOCI DA INCASSARE dei preventivi accettati, al netto
+// degli sconti (di riga e finale), IVA esclusa:
+//  · canone mensile → una voce per ogni mese del contratto, dal mese di
+//    inizio per la durata venduta più i rinnovi;
+//  · trimestrale / semestrale / annuale → una voce ogni 3 / 6 / 12 mesi;
+//  · una tantum → ACCONTO (mese dell'accettazione) e SALDO (mese in cui
+//    sono finiti tutti i suoi progetti; finché non sono finiti è «da
+//    maturare»), 50% e 50% se non si scrive altro.
+// Per persona il ricavo NON si divide (decisione dell'utente): si vedono
+// ore e costo; il venduto resta a livello di servizio, contratto, cliente.
+import {
+  statoPreventivo,
+  mesiDeiRinnovi,
+  mesiDelContratto,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
+import { imponibileRiga } from "@/lib/preventivo-store";
+import {
+  stepDi,
+  durataStep,
+  progettoChiuso,
+  eProgettoReport,
+  type Lavoro,
+} from "@/lib/lavori-store";
+import { durataEvento, minutiDi, type Evento } from "@/lib/eventi-store";
+import type { Compito } from "@/lib/compiti-store";
+import type { TempoStep } from "@/lib/tempi-step-store";
+import type { Contatto } from "@/lib/contatti-store";
+import type { Servizio } from "@/lib/servizi-store";
+import type { CostoOrario, Incasso } from "@/lib/economia-store";
+
+export const COSTO_ORARIO_BASE = 35;
+
+const MESI_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+export const etichettaMeseIt = (m: string) => {
+  const [a, mm] = m.split("-").map(Number);
+  return a && mm ? `${MESI_IT[mm - 1]} ${a}` : m;
+};
+const meseDi = (iso?: string) => (iso ? iso.slice(0, 7) : "");
+const piuMesiIso = (mese: string, n: number) => {
+  const [a, m] = mese.split("-").map(Number);
+  const d = new Date(a, m - 1 + n, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
+
+// ── LE ORE ───────────────────────────────────────────────────────────────
+export type TipoOra = "Step" | "Appuntamento" | "Compito";
+
+export type OraLavoro = {
+  id: string;
+  tipo: TipoOra;
+  /** "YYYY-MM-DD" (o la data ISO) del lavoro */
+  giorno: string;
+  mese: string;
+  personaId?: string;
+  persona: string;
+  minuti: number;
+  costoOrario: number;
+  costo: number;
+  aziendaId?: string;
+  cliente: string;
+  preventivoId?: string;
+  rigaId?: string;
+  servizioCodice?: string;
+  servizio: string;
+  /** il progetto o l'appuntamento/compito */
+  lavoro: string;
+};
+
+export type DatiOre = {
+  lavori: Lavoro[];
+  tempi: TempoStep[];
+  eventi: Evento[];
+  compiti: Compito[];
+  aziende: Contatto[];
+  costiOrari: CostoOrario[];
+  /** il team: per ritrovare l'id di chi compare solo col nome */
+  team: { id: string; nome: string }[];
+};
+
+export function costoOrarioDi(
+  costi: CostoOrario[],
+  personaId?: string,
+): number {
+  const c = personaId ? costi.find((x) => x.id === personaId) : undefined;
+  return c && Number.isFinite(c.costoOrario) ? c.costoOrario : COSTO_ORARIO_BASE;
+}
+
+/** Tutte le ore di lavoro registrate, ognuna col suo costo. */
+export function oreDiLavoro(d: DatiOre): OraLavoro[] {
+  const perNome = new Map(d.team.map((p) => [p.nome.trim().toLowerCase(), p.id]));
+  const idDi = (id?: string, nome?: string) =>
+    id || (nome ? perNome.get(nome.trim().toLowerCase()) : undefined);
+  const aziende = new Map(d.aziende.map((a) => [a.id, a]));
+  const nomeVivo = (id?: string, copia?: string) =>
+    (id ? nomeAzienda(aziende.get(id)) : "") || copia || "—";
+  const out: OraLavoro[] = [];
+  const aggiungi = (o: Omit<OraLavoro, "mese" | "costoOrario" | "costo">) => {
+    const costoOrario = costoOrarioDi(d.costiOrari, o.personaId);
+    out.push({
+      ...o,
+      mese: meseDi(o.giorno),
+      costoOrario,
+      costo: Math.round((o.minuti / 60) * costoOrario * 100) / 100,
+    });
+  };
+
+  const tempiPerStep = new Map<string, TempoStep[]>();
+  for (const t of d.tempi)
+    tempiPerStep.set(t.stepId, [...(tempiPerStep.get(t.stepId) ?? []), t]);
+
+  for (const l of d.lavori) {
+    const report = eProgettoReport(l);
+    const servizio = report
+      ? "Report del mese"
+      : l.preventivoId
+        ? l.titolo
+        : `Progetto fuori contratto: ${l.titolo}`;
+    const base = {
+      aziendaId: l.clienteId,
+      cliente: nomeVivo(l.clienteId, l.cliente),
+      preventivoId: l.preventivoId,
+      rigaId: l.rigaId,
+      servizioCodice: l.servizioCodice,
+      servizio,
+      lavoro: l.titolo,
+    };
+    for (const s of stepDi(l)) {
+      const ts = tempiPerStep.get(s.id);
+      if (ts?.length) {
+        for (const t of ts)
+          aggiungi({
+            ...base,
+            id: `t-${t.id}`,
+            tipo: "Step",
+            giorno: t.giorno,
+            personaId: idDi(t.personaId, t.personaNome),
+            persona: t.personaNome ?? "—",
+            minuti: t.minuti,
+          });
+      } else if (s.fatto && !s.saltato) {
+        // come negli altri report: lo step vecchio senza tempo scritto vale
+        // l'ora di fabbrica, quello chiuso a 0 minuti vale zero
+        aggiungi({
+          ...base,
+          id: `s-${s.id}`,
+          tipo: "Step",
+          giorno: s.fattoAt ?? s.quando ?? "",
+          personaId: idDi(s.fattoDaId ?? s.assegnatoA, s.fattoDaNome ?? s.assegnatoNome),
+          persona: s.fattoDaNome ?? s.assegnatoNome ?? "—",
+          minuti: durataStep(s),
+        });
+      }
+    }
+  }
+
+  for (const e of d.eventi) {
+    const aziendaId = e.aziendaId ?? e.contattoId;
+    if (!e.fatto || !aziendaId) continue;
+    const ids = e.personaIds ?? [];
+    const nomi = e.personaNomi ?? [];
+    const chi =
+      ids.length > 0
+        ? ids.map((id, i) => ({ id, nome: nomi[i] ?? "—" }))
+        : [{ id: e.creatoDaId ?? "", nome: e.creatoDaNome ?? "—" }];
+    chi.forEach((p, i) =>
+      aggiungi({
+        id: `e-${e.id}-${p.id || i}`,
+        tipo: "Appuntamento",
+        giorno: e.quando,
+        personaId: idDi(p.id, p.nome),
+        persona: p.nome,
+        minuti: p.id ? minutiDi(e, p.id) : durataEvento(e),
+        aziendaId,
+        cliente: nomeVivo(aziendaId, e.aziendaNome ?? e.contattoNome),
+        servizio: "Appuntamenti",
+        lavoro: e.titolo,
+      }),
+    );
+  }
+
+  for (const c of d.compiti) {
+    if (!c.fatto || !c.aziendaId || !c.oreEffettive) continue;
+    aggiungi({
+      id: `c-${c.id}`,
+      tipo: "Compito",
+      giorno: c.conclusoAt ?? c.entroData,
+      personaId: idDi(c.assegnatoA, c.assegnatoNome),
+      persona: c.assegnatoNome ?? "—",
+      minuti: Math.round(c.oreEffettive * 60),
+      aziendaId: c.aziendaId,
+      cliente: nomeVivo(c.aziendaId, c.aziendaNome ?? c.cliente),
+      servizio: "Compiti",
+      lavoro: c.titolo,
+    });
+  }
+  return out.filter((o) => o.minuti > 0);
+}
+
+/** I lavori chiusi a 0 minuti (senza tempi): il controllo sull'affidabilità
+ *  del costo. Per persona, nel periodo. */
+export function lavoriAZero(
+  lavori: Lavoro[],
+  tempi: TempoStep[],
+  dal?: string,
+  al?: string,
+): { persona: string; quanti: number }[] {
+  const conTempi = new Set(tempi.map((t) => t.stepId));
+  const conta = new Map<string, number>();
+  for (const l of lavori)
+    for (const s of stepDi(l)) {
+      if (!s.fatto || s.saltato || conTempi.has(s.id) || s.minuti !== 0) continue;
+      const m = meseDi(s.fattoAt ?? s.quando);
+      if ((dal && m < dal) || (al && m > al)) continue;
+      const chi = s.fattoDaNome ?? s.assegnatoNome ?? "—";
+      conta.set(chi, (conta.get(chi) ?? 0) + 1);
+    }
+  return [...conta].map(([persona, quanti]) => ({ persona, quanti })).sort((a, b) => b.quanti - a.quanti);
+}
+
+// ── I RICAVI: LE VOCI DA INCASSARE ──────────────────────────────────────
+export type StatoPagamento = "pagato" | "parziale" | "da_pagare" | "zero";
+
+export const STATO_PAGAMENTO_LABELS: Record<StatoPagamento, string> = {
+  pagato: "Pagato",
+  parziale: "Pagato in parte",
+  da_pagare: "Da pagare",
+  zero: "Nessun importo",
+};
+
+export type VoceRicavo = {
+  /** `<rigaId>:<periodo>` = l'id dell'incasso */
+  id: string;
+  preventivoId: string;
+  rigaId: string;
+  /** "2026-10" (canoni) · "acconto" · "saldo" */
+  periodo: string;
+  etichetta: string;
+  /** mese di competenza; vuoto = non ancora maturato (saldo da consegnare) */
+  mese: string;
+  aziendaId?: string;
+  cliente: string;
+  servizioCodice: string;
+  servizio: string;
+  descrizione?: string;
+  ricorrenza: string;
+  dovutoCalcolato: number;
+  dovuto: number;
+  pagato: number;
+  stato: StatoPagamento;
+  pagatoIl?: string;
+  nota?: string;
+  /** l'ordine della riga nel preventivo, per elencarle come nel documento */
+  ordineRiga: number;
+};
+
+const arrot = (n: number) => Math.round(n * 100) / 100;
+
+export function statoDi(dovuto: number, pagato: number): StatoPagamento {
+  if (dovuto <= 0) return "zero";
+  if (pagato >= dovuto - 0.005) return "pagato";
+  if (pagato > 0) return "parziale";
+  return "da_pagare";
+}
+
+/** Il mese d'inizio dei canoni e quanti mesi durano. */
+export function periodoCanoni(p: PreventivoInviato): { inizio: string; mesi: number } {
+  const inizio = meseDi(p.contrattoInizio ?? p.accettatoAt ?? p.data);
+  const venduti = (p.durataMesi ?? 0) + mesiDeiRinnovi(p);
+  return { inizio, mesi: Math.max(1, venduti || mesiDelContratto(p) || 1) };
+}
+
+export function vociDiRicavo(d: {
+  preventivi: PreventivoInviato[];
+  lavori: Lavoro[];
+  incassi: Incasso[];
+  aziende: Contatto[];
+  servizi: Servizio[];
+}): VoceRicavo[] {
+  const incassi = new Map(d.incassi.map((i) => [i.id, i]));
+  const aziende = new Map(d.aziende.map((a) => [a.id, a]));
+  const nomiServizi = new Map(d.servizi.map((s) => [s.codice, s.nome]));
+  // il saldo degli una tantum matura quando TUTTI i progetti della voce
+  // sono finiti: il mese dell'ultimo
+  const perRiga = new Map<string, Lavoro[]>();
+  for (const l of d.lavori)
+    if (l.rigaId && !eProgettoReport(l))
+      perRiga.set(l.rigaId, [...(perRiga.get(l.rigaId) ?? []), l]);
+
+  const out: VoceRicavo[] = [];
+  for (const p of d.preventivi) {
+    if (statoPreventivo(p) !== "accettato") continue;
+    const scontoFinale = 1 - (p.scontoPct || 0) / 100;
+    const cliente =
+      (p.contattoId ? nomeAzienda(aziende.get(p.contattoId)) : "") || p.cliente;
+    const { inizio, mesi } = periodoCanoni(p);
+    const meseAcc = meseDi(p.accettatoAt ?? p.data);
+    p.righe.forEach((r, ordineRiga) => {
+      const rigaId = r.id ?? `${p.id}:${ordineRiga}`;
+      const importo = arrot(imponibileRiga(r) * scontoFinale);
+      const voce = (periodo: string, etichetta: string, mese: string, dovutoCalcolato: number) => {
+        const id = `${rigaId}:${periodo}`;
+        const inc = incassi.get(id);
+        const dovuto = inc?.importoDovuto ?? dovutoCalcolato;
+        const pagato = inc?.importoPagato ?? 0;
+        out.push({
+          id,
+          preventivoId: p.id,
+          rigaId,
+          periodo,
+          etichetta,
+          mese,
+          aziendaId: p.contattoId,
+          cliente,
+          servizioCodice: r.codice,
+          servizio: r.nome || nomiServizi.get(r.codice) || r.codice,
+          descrizione: r.descrizione,
+          ricorrenza: r.ricorrenza ?? "una_tantum",
+          dovutoCalcolato,
+          dovuto,
+          pagato,
+          stato: statoDi(dovuto, pagato),
+          pagatoIl: inc?.pagatoIl,
+          nota: inc?.nota,
+          ordineRiga,
+        });
+      };
+      const ogni = (passo: number) => {
+        const quante = Math.max(1, Math.ceil(mesi / passo));
+        for (let i = 0; i < quante; i++) {
+          const m = piuMesiIso(inizio, i * passo);
+          voce(m, etichettaMeseIt(m), m, importo);
+        }
+      };
+      switch (r.ricorrenza) {
+        case "mensile":
+          ogni(1);
+          break;
+        case "trimestrale":
+          ogni(3);
+          break;
+        case "semestrale":
+          ogni(6);
+          break;
+        case "annuale":
+          ogni(12);
+          break;
+        default: {
+          const acconto = arrot(importo / 2);
+          const progetti = perRiga.get(rigaId) ?? [];
+          const finiti = progetti.length > 0 && progetti.every((l) => progettoChiuso(l));
+          const meseSaldo = progetti.length === 0
+            ? meseAcc
+            : finiti
+              ? progetti.map((l) => meseDi(l.completatoAt)).filter(Boolean).sort().at(-1) ?? meseAcc
+              : "";
+          voce("acconto", "Acconto", meseAcc, acconto);
+          voce("saldo", finiti || progetti.length === 0 ? "Saldo" : "Saldo (lavoro non ancora finito)", meseSaldo, arrot(importo - acconto));
+        }
+      }
+    });
+  }
+  return out;
+}
+
+// ── I RIEPILOGHI ─────────────────────────────────────────────────────────
+export type Vista =
+  | "cliente"
+  | "contratto"
+  | "voce"
+  | "servizio"
+  | "persona"
+  | "persona_servizio"
+  | "mese";
+
+export const VISTE: { id: Vista; nome: string; spiega: string }[] = [
+  { id: "cliente", nome: "Per cliente", spiega: "ore, costo, venduto e incassato di ogni cliente" },
+  { id: "contratto", nome: "Per contratto", spiega: "ogni preventivo accettato" },
+  { id: "voce", nome: "Per servizio del contratto", spiega: "ogni voce venduta, cliente per cliente" },
+  { id: "servizio", nome: "Per servizio", spiega: "lo stesso servizio su tutti i clienti" },
+  { id: "persona", nome: "Per persona", spiega: "ore e costo di ciascuno" },
+  { id: "persona_servizio", nome: "Persona × servizio", spiega: "quanto ci ha messo ognuno su un servizio, contro quanto ce lo pagano" },
+  { id: "mese", nome: "Per mese", spiega: "l'andamento mese per mese" },
+];
+
+export type Filtri = {
+  dal?: string; // "YYYY-MM"
+  al?: string;
+  aziendaId?: string;
+  personaId?: string;
+  servizioCodice?: string;
+  preventivoId?: string;
+  stato?: StatoPagamento | "non_pagato";
+};
+
+export type RigaRiepilogo = {
+  chiave: string;
+  etichetta: string;
+  sotto?: string;
+  minuti: number;
+  costo: number;
+  venduto: number;
+  incassato: number;
+  daIncassare: number;
+  /** venduto «di riferimento» per persona × servizio (intero, non diviso) */
+  vendutoServizio?: number;
+};
+
+const nelPeriodo = (m: string, f: Filtri) =>
+  !!m && (!f.dal || m >= f.dal) && (!f.al || m <= f.al);
+
+export function filtraOre(ore: OraLavoro[], f: Filtri): OraLavoro[] {
+  return ore.filter(
+    (o) =>
+      (!f.dal && !f.al ? true : nelPeriodo(o.mese, f)) &&
+      (!f.aziendaId || o.aziendaId === f.aziendaId) &&
+      (!f.personaId || o.personaId === f.personaId) &&
+      (!f.servizioCodice || o.servizioCodice === f.servizioCodice) &&
+      (!f.preventivoId || o.preventivoId === f.preventivoId),
+  );
+}
+
+export function filtraVoci(voci: VoceRicavo[], f: Filtri): VoceRicavo[] {
+  return voci.filter(
+    (v) =>
+      (!f.dal && !f.al ? true : nelPeriodo(v.mese, f)) &&
+      (!f.aziendaId || v.aziendaId === f.aziendaId) &&
+      (!f.servizioCodice || v.servizioCodice === f.servizioCodice) &&
+      (!f.preventivoId || v.preventivoId === f.preventivoId) &&
+      (!f.stato ||
+        (f.stato === "non_pagato" ? v.stato === "da_pagare" || v.stato === "parziale" : v.stato === f.stato)),
+  );
+}
+
+export function riepiloga(
+  vista: Vista,
+  ore: OraLavoro[],
+  voci: VoceRicavo[],
+  etichettaContratto: (preventivoId: string) => string,
+): RigaRiepilogo[] {
+  const righe = new Map<string, RigaRiepilogo>();
+  const riga = (chiave: string, etichetta: string, sotto?: string) => {
+    let r = righe.get(chiave);
+    if (!r) {
+      r = { chiave, etichetta, sotto, minuti: 0, costo: 0, venduto: 0, incassato: 0, daIncassare: 0 };
+      righe.set(chiave, r);
+    }
+    return r;
+  };
+  const chiaveOra = (o: OraLavoro): [string, string, string?] | null => {
+    switch (vista) {
+      case "cliente":
+        return [o.aziendaId || o.cliente, o.cliente];
+      case "contratto":
+        return o.preventivoId
+          ? [o.preventivoId, etichettaContratto(o.preventivoId)]
+          : [`fuori:${o.aziendaId || o.cliente}`, `${o.cliente} · fuori dai contratti`];
+      case "voce":
+        return o.rigaId
+          ? [o.rigaId, o.servizio, o.cliente]
+          : [`fuori:${o.aziendaId || o.cliente}:${o.servizio}`, o.servizio, o.cliente];
+      case "servizio":
+        return [o.servizioCodice || o.servizio, o.servizio];
+      case "persona":
+        return [o.personaId || o.persona, o.persona];
+      case "persona_servizio":
+        return [`${o.personaId || o.persona}|${o.servizioCodice || o.servizio}`, o.persona, o.servizio];
+      case "mese":
+        return [o.mese, etichettaMeseIt(o.mese)];
+    }
+  };
+  for (const o of ore) {
+    const k = chiaveOra(o);
+    if (!k) continue;
+    const r = riga(...k);
+    r.minuti += o.minuti;
+    r.costo += o.costo;
+  }
+  // per persona il ricavo non si divide; persona × servizio mostra il
+  // venduto del servizio intero, come riferimento
+  if (vista !== "persona") {
+    const vendutoPerServizio = new Map<string, { venduto: number; incassato: number }>();
+    for (const v of voci) {
+      const s = vendutoPerServizio.get(v.servizioCodice) ?? { venduto: 0, incassato: 0 };
+      s.venduto += v.dovuto;
+      s.incassato += Math.min(v.pagato, v.dovuto);
+      vendutoPerServizio.set(v.servizioCodice, s);
+    }
+    if (vista === "persona_servizio") {
+      for (const r of righe.values()) {
+        const codice = r.chiave.split("|")[1];
+        r.vendutoServizio = vendutoPerServizio.get(codice)?.venduto ?? 0;
+      }
+    } else {
+      for (const v of voci) {
+        let k: [string, string, string?];
+        switch (vista) {
+          case "cliente":
+            k = [v.aziendaId || v.cliente, v.cliente];
+            break;
+          case "contratto":
+            k = [v.preventivoId, etichettaContratto(v.preventivoId)];
+            break;
+          case "voce":
+            k = [v.rigaId, v.servizio, v.cliente];
+            break;
+          case "servizio":
+            k = [v.servizioCodice, v.servizio];
+            break;
+          default:
+            k = [v.mese, etichettaMeseIt(v.mese)];
+        }
+        const r = riga(...k);
+        r.venduto += v.dovuto;
+        r.incassato += Math.min(v.pagato, v.dovuto);
+        r.daIncassare += Math.max(0, v.dovuto - v.pagato);
+      }
+    }
+  }
+  const tutte = [...righe.values()].map((r) => ({
+    ...r,
+    costo: arrot(r.costo),
+    venduto: arrot(r.venduto),
+    incassato: arrot(r.incassato),
+    daIncassare: arrot(r.daIncassare),
+  }));
+  return vista === "mese"
+    ? tutte.sort((a, b) => a.chiave.localeCompare(b.chiave))
+    : tutte.sort((a, b) => b.venduto - a.venduto || b.costo - a.costo || a.etichetta.localeCompare(b.etichetta, "it"));
+}
+
+export const margine = (r: Pick<RigaRiepilogo, "venduto" | "costo">) => arrot(r.venduto - r.costo);
+export const marginePct = (r: Pick<RigaRiepilogo, "venduto" | "costo">) =>
+  r.venduto > 0 ? Math.round(((r.venduto - r.costo) / r.venduto) * 1000) / 10 : null;
