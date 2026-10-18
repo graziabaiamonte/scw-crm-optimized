@@ -78,7 +78,16 @@ export type OraLavoro = {
   servizio: string;
   /** il progetto o l'appuntamento/compito */
   lavoro: string;
+  lavoroId?: string;
+  numeroGiro?: number;
+  /** IL PAGAMENTO DEL LAVORO (18/10/2026, regola amministrativa NON bloccante
+   *  «si lavora solo se è pagato»): pagato · prima (pagato, ma DOPO che il
+   *  lavoro era già stato fatto) · non_pagato (anche in parte) · nessuno
+   *  (appuntamenti, compiti, report: non c'è una voce da incassare). */
+  pagamento?: PagamentoOra;
 };
+
+export type PagamentoOra = "pagato" | "prima" | "non_pagato" | "nessuno";
 
 export type DatiOre = {
   lavori: Lavoro[];
@@ -137,6 +146,8 @@ export function oreDiLavoro(d: DatiOre): OraLavoro[] {
       servizioCodice: l.servizioCodice,
       servizio,
       lavoro: l.titolo,
+      lavoroId: l.id,
+      numeroGiro: l.numeroGiro,
     };
     for (const s of stepDi(l)) {
       const ts = tempiPerStep.get(s.id);
@@ -417,6 +428,11 @@ export type RigaRiepilogo = {
   daIncassare: number;
   /** venduto «di riferimento» per persona × servizio (intero, non diviso) */
   vendutoServizio?: number;
+  /** ore (e costo) su lavori il cui pagamento non è ancora arrivato */
+  minutiNonPagati?: number;
+  costoNonPagato?: number;
+  /** ore fatte prima che il cliente pagasse (poi ha pagato) */
+  minutiPrima?: number;
 };
 
 const nelPeriodo = (m: string, f: Filtri) =>
@@ -488,6 +504,11 @@ export function riepiloga(
     const r = riga(...k);
     r.minuti += o.minuti;
     r.costo += o.costo;
+    if (o.pagamento === "non_pagato") {
+      r.minutiNonPagati = (r.minutiNonPagati ?? 0) + o.minuti;
+      r.costoNonPagato = (r.costoNonPagato ?? 0) + o.costo;
+    }
+    if (o.pagamento === "prima") r.minutiPrima = (r.minutiPrima ?? 0) + o.minuti;
   }
   // per persona il ricavo non si divide; persona × servizio mostra il
   // venduto del servizio intero, come riferimento
@@ -536,6 +557,7 @@ export function riepiloga(
     venduto: arrot(r.venduto),
     incassato: arrot(r.incassato),
     daIncassare: arrot(r.daIncassare),
+    costoNonPagato: r.costoNonPagato != null ? arrot(r.costoNonPagato) : undefined,
   }));
   return vista === "mese"
     ? tutte.sort((a, b) => a.chiave.localeCompare(b.chiave))
@@ -545,3 +567,34 @@ export function riepiloga(
 export const margine = (r: Pick<RigaRiepilogo, "venduto" | "costo">) => arrot(r.venduto - r.costo);
 export const marginePct = (r: Pick<RigaRiepilogo, "venduto" | "costo">) =>
   r.venduto > 0 ? Math.round(((r.venduto - r.costo) / r.venduto) * 1000) / 10 : null;
+
+/**
+ * A QUALE VOCE DA INCASSARE APPARTIENE UN'ORA (18/10/2026) e se quella voce
+ * era pagata: canone mensile → il giro N è l'N-esimo mese del canone; altri
+ * canoni → il periodo in corso nel mese del lavoro; una tantum → l'ACCONTO
+ * (il lavoro dovrebbe partire dopo l'acconto). Senza voce: «nessuno».
+ */
+export function conPagamento(ore: OraLavoro[], voci: VoceRicavo[]): OraLavoro[] {
+  const perRiga = new Map<string, VoceRicavo[]>();
+  for (const v of voci) perRiga.set(v.rigaId, [...(perRiga.get(v.rigaId) ?? []), v]);
+  for (const vv of perRiga.values()) vv.sort((a, b) => a.periodo.localeCompare(b.periodo));
+  return ore.map((o) => {
+    const vv = o.rigaId ? perRiga.get(o.rigaId) : undefined;
+    if (!vv?.length) return { ...o, pagamento: "nessuno" as const };
+    let v: VoceRicavo | undefined;
+    if (vv[0].ricorrenza === "una_tantum") v = vv.find((x) => x.periodo === "acconto");
+    else if (vv[0].ricorrenza === "mensile" && o.numeroGiro) v = vv[o.numeroGiro - 1];
+    else v = [...vv].reverse().find((x) => x.mese && x.mese <= o.mese) ?? vv[0];
+    if (!v) return { ...o, pagamento: "nessuno" as const };
+    if (v.stato !== "pagato" && v.stato !== "zero") return { ...o, pagamento: "non_pagato" as const };
+    const giorno = o.giorno.slice(0, 10);
+    return { ...o, pagamento: v.pagatoIl && v.pagatoIl > giorno ? ("prima" as const) : ("pagato" as const) };
+  });
+}
+
+export const PAGAMENTO_ORA_LABELS: Record<PagamentoOra, string> = {
+  pagato: "Pagato",
+  prima: "Lavorato prima del pagamento",
+  non_pagato: "Non ancora pagato",
+  nessuno: "—",
+};

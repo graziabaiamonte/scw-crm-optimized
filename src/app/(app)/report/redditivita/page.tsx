@@ -52,6 +52,8 @@ import {
   margine,
   marginePct,
   oreDiLavoro,
+  conPagamento,
+  PAGAMENTO_ORA_LABELS,
   riepiloga,
   vociDiRicavo,
   type Filtri,
@@ -157,13 +159,15 @@ function useEconomia() {
   const servizi = useServizi();
   const costiOrari = useCostiOrari();
   const incassi = useIncassi();
-  const tutteOre = useMemo(
-    () => oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }),
-    [lavori, tempi, eventi, compiti, aziende, costiOrari, team],
-  );
   const tutteVoci = useMemo(
     () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi }),
     [preventivi, lavori, incassi, aziende, servizi],
+  );
+  // ogni ora sa se il lavoro era già pagato (regola amministrativa non
+  // bloccante «si lavora solo se è pagato», 18/10/2026)
+  const tutteOre = useMemo(
+    () => conPagamento(oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }), tutteVoci),
+    [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci],
   );
   const accettati = useMemo(
     () => preventivi.filter((p) => statoPreventivo(p) === "accettato"),
@@ -224,7 +228,12 @@ function SchedaReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [vista, oreF, vociF],
   );
-  const zero = useMemo(() => lavoriAZero(lavori, tempi, f.dal, f.al), [lavori, tempi, f.dal, f.al]);
+  // con una persona scelta, il controllo guarda solo i suoi lavori
+  const nomePersona = team.find((p) => p.id === f.personaId)?.nome;
+  const zero = useMemo(
+    () => lavoriAZero(lavori, tempi, f.dal, f.al).filter((z) => !nomePersona || z.persona === nomePersona),
+    [lavori, tempi, f.dal, f.al, nomePersona],
+  );
   const totZero = zero.reduce((n, z) => n + z.quanti, 0);
 
   // i numeri in cima: sempre sul totale filtrato, qualunque sia la vista
@@ -233,7 +242,11 @@ function SchedaReport() {
     const incassato = vociF.reduce((s, v) => s + Math.min(v.pagato, v.dovuto), 0);
     const costo = oreF.reduce((s, o) => s + o.costo, 0);
     const minuti = oreF.reduce((s, o) => s + o.minuti, 0);
-    return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, minuti };
+    const nonPagate = oreF.filter((o) => o.pagamento === "non_pagato");
+    const minutiNonPagati = nonPagate.reduce((s, o) => s + o.minuti, 0);
+    const costoNonPagato = nonPagate.reduce((s, o) => s + o.costo, 0);
+    const minutiPrima = oreF.filter((o) => o.pagamento === "prima").reduce((s, o) => s + o.minuti, 0);
+    return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
   }, [vociF, oreF]);
   const marg = margine(kpi);
   const pct = marginePct(kpi);
@@ -300,6 +313,8 @@ function SchedaReport() {
           [nomeVista(vista)]: r.etichetta,
           Dettaglio: r.sotto ?? "",
           Ore: Math.round((r.minuti / 60) * 100) / 100,
+          "Ore su lavori non pagati": Math.round(((r.minutiNonPagati ?? 0) / 60) * 100) / 100,
+          "Ore lavorate prima del pagamento": Math.round(((r.minutiPrima ?? 0) / 60) * 100) / 100,
           "Costo ore (€)": r.costo,
           ...(conRicavi && !riferimento
             ? {
@@ -328,6 +343,7 @@ function SchedaReport() {
           Ore: Math.round((o.minuti / 60) * 100) / 100,
           "Costo orario (€)": o.costoOrario,
           "Costo (€)": o.costo,
+          Pagamento: PAGAMENTO_ORA_LABELS[o.pagamento ?? "nessuno"],
         })),
       ),
       "Ore",
@@ -466,6 +482,19 @@ function SchedaReport() {
         <Numero titolo="Margine" valore={euro(marg)} colore={marg < 0 ? "text-red-700" : undefined} sotto={`costo ore ${euro(kpi.costo)} · ${ore(kpi.minuti)}${pct != null ? ` · ${pct}%` : ""}`} />
       </div>
 
+      {(kpi.minutiNonPagati > 0 || kpi.minutiPrima > 0) && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-red-800">
+          {kpi.minutiNonPagati > 0 && (
+            <span className="inline-flex items-center gap-1">
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+              <b>{ore(kpi.minutiNonPagati)}</b> ({euro(kpi.costoNonPagato)}) su lavori non ancora pagati
+            </span>
+          )}
+          {kpi.minutiPrima > 0 && (
+            <span>⚠️ <b>{ore(kpi.minutiPrima)}</b> lavorate prima che il cliente pagasse</span>
+          )}
+        </p>
+      )}
       {totZero > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-amber-800">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
@@ -520,6 +549,7 @@ function SchedaReport() {
             <tr>
               <th className="px-3 py-2">{nomeVista(vista).replace("Per ", "")}</th>
               <th className="px-3 py-2 text-right">Ore</th>
+              <th className="px-3 py-2 text-right" title="Ore spese su lavori il cui pagamento non è ancora arrivato (canone del mese o acconto)">Su non pagati</th>
               <th className="px-3 py-2 text-right">Costo</th>
               {conRicavi && !riferimento && (
                 <>
@@ -535,7 +565,7 @@ function SchedaReport() {
           <tbody className="divide-y divide-slate-100">
             {righe.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-slate-400">Niente in questo periodo.</td>
+                <td colSpan={8} className="px-3 py-6 text-center text-slate-400">Niente in questo periodo.</td>
               </tr>
             )}
             {righe.map((r) => (
@@ -588,11 +618,17 @@ function RigaTabella({
       <td className="px-3 py-1.5">
         <span className="flex items-center gap-1 font-medium text-slate-800">
           {r.etichetta}
+          {(r.minutiPrima ?? 0) > 0 && (
+            <span title={`${ore(r.minutiPrima ?? 0)} lavorate prima del pagamento`} className="text-xs">⚠️</span>
+          )}
           {onClick && <ChevronRight className="h-3.5 w-3.5 text-slate-300 print:hidden" />}
         </span>
         {r.sotto && <span className="block text-xs text-slate-400">{r.sotto}</span>}
       </td>
       <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{ore(r.minuti)}</td>
+      <td className={cn("px-3 py-1.5 text-right tabular-nums", (r.minutiNonPagati ?? 0) > 0 ? "font-medium text-red-700" : "text-slate-300")}>
+        {(r.minutiNonPagati ?? 0) > 0 ? ore(r.minutiNonPagati ?? 0) : "—"}
+      </td>
       <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{euro(r.costo)}</td>
       {conRicavi && (
         <>
