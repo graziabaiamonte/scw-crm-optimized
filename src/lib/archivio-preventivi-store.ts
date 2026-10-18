@@ -1,4 +1,5 @@
 "use client";
+import type { ObiettiviPreventivo } from "@/lib/obiettivi-store";
 import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 
@@ -95,6 +96,9 @@ export type PreventivoInviato = {
    * condizioni del cliente non riscrive i preventivi già fatti.
    */
   condizioniPagamento?: string;
+  /** GLI OBIETTIVI DEL CLIENTE (18/10/2026, blocco 97): scelti nel
+   *  preventivo, all'accettazione sono quelli pattuiti. */
+  obiettivi?: ObiettiviPreventivo;
   scadenza?: string; // ISO: entro quando il lavoro andrà eseguito
   /** IL NUMERO DI PRIMA (02/09/2026, richiesta dell'utente): caricando i
    *  preventivi vecchi, quelli avevano già una loro numerazione, e il

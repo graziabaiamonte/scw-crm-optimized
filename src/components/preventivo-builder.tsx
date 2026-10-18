@@ -32,6 +32,7 @@ import {
   avvisaAssegnati,
 } from "@/components/assegnato-a";
 import { ScegliServizio } from "@/components/scegli-servizio";
+import { ObiettiviDelCliente } from "@/components/obiettivi-preventivo";
 import { useServizi, ricorrenteMensileDi } from "@/lib/servizi-store";
 import {
   usePreventivo,
@@ -46,6 +47,7 @@ import {
   setDurataMesi,
   setSenzaRaggruppamenti,
   setCondizioniPagamento,
+  setObiettivi,
   setIdArchivio,
   resetPreventivo,
   totaliPreventivo,
@@ -390,6 +392,8 @@ export function PreventivoBuilder() {
     // le condizioni di pagamento sono fotografate qui: cambiare domani lo
     // standard di casa non riscrive i preventivi già fatti
     condizioniPagamento: pagamentoTxt.trim() || undefined,
+    // gli obiettivi del cliente (18/10/2026)
+    obiettivi: prev.obiettivi?.voci.length ? prev.obiettivi : undefined,
   });
 
   // Salva senza inviare: il preventivo compare in elenco come BOZZA.
@@ -681,6 +685,23 @@ export function PreventivoBuilder() {
           </label>
         </div>
       </div>
+
+      {/* ── GLI OBIETTIVI DEL CLIENTE (18/10/2026): prima gli obiettivi,
+          poi i prodotti che il CRM propone per raggiungerli ─────────── */}
+      <ObiettiviDelCliente
+        obiettivi={prev.obiettivi}
+        codiciInPreventivo={prev.righe.map((r) => r.codice)}
+        onCambia={setObiettivi}
+        onAggiungi={(s) =>
+          addRiga({
+            codice: s.codice,
+            nome: s.nome,
+            ricorrenza: (s.ricorrenza as Ricorrenza) || "una_tantum",
+            prezzoNetto: s.prezzoNetto ?? null,
+            descrizione: s.descrizione,
+          })
+        }
+      />
 
       {/* ── LISTA PRODOTTI ─────────────────────────────────────────────── */}
       {vuoto ? (

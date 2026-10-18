@@ -1,4 +1,5 @@
 "use client";
+import type { ObiettiviPreventivo } from "@/lib/obiettivi-store";
 
 // Store LOCALE del "preventivo in composizione" (bozza). Nessun database.
 import { useSyncExternalStore } from "react";
@@ -142,6 +143,8 @@ export type Preventivo = {
    * lo standard non tocca i preventivi già fatti.
    */
   condizioniPagamento?: string;
+  /** gli obiettivi del cliente (18/10/2026): da qui il CRM propone i prodotti */
+  obiettivi?: ObiettiviPreventivo;
   /** se presente si sta MODIFICANDO un preventivo già in archivio */
   idArchivio?: string;
 };
@@ -307,6 +310,10 @@ export function setDurataMesi(mesi: number | null) {
  * diverse — solo sul primo scatta il precompilato dall'anagrafica o dallo
  * standard, altrimenti il testo che hai tolto tornerebbe da solo.
  */
+/** Gli obiettivi del cliente (18/10/2026). */
+export function setObiettivi(obiettivi: ObiettiviPreventivo | undefined) {
+  write({ ...read(), obiettivi });
+}
 export function setCondizioniPagamento(testo: string) {
   write({ ...read(), condizioniPagamento: testo });
 }
@@ -349,6 +356,7 @@ export function caricaPreventivo(p: {
   inviatoAt?: string;
   senzaRaggruppamenti?: boolean;
   condizioniPagamento?: string;
+  obiettivi?: ObiettiviPreventivo;
 }) {
   write({
     righe: conChiave(p.righe),
@@ -359,6 +367,7 @@ export function caricaPreventivo(p: {
     // la scelta su come impaginarlo viaggia col preventivo
     senzaRaggruppamenti: p.senzaRaggruppamenti || undefined,
     condizioniPagamento: p.condizioniPagamento || undefined,
+    obiettivi: p.obiettivi,
     // un preventivo archiviato senza voce dell'anagrafica ma con una
     // percentuale era stato scontato a mano: si riapre così
     scontoId: p.scontoId ?? (p.scontoPct ? SCONTO_PERSONALIZZATO : ""),

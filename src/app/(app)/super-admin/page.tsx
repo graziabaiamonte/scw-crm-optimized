@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { difettoPassword, MINIMO_PASSWORD } from "@/lib/regole-password";
 import { PannelloScadenzeContratti } from "@/components/avvisi-scadenza-contratti";
 import { PannelloCollegamenti } from "@/components/salute-collegamenti";
+import { PannelloObiettivi } from "@/components/libreria-obiettivi";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import {
@@ -118,6 +119,8 @@ const TABS: Tab[] = [
   // I MOTIVI DELLE DUPLICHE (01/10/2026): la tendina «Motivo» della duplica
   // degli step in calendario.
   { key: "motivi", label: "Motivi duplica" },
+  // GLI OBIETTIVI DEI CLIENTI (18/10/2026): la libreria obiettivo → prodotti
+  { key: "obiettivi", label: "Obiettivi" },
   { key: "parametri", label: "Parametri" },
   // I CONTRATTI (08/10/2026): scadenze, rinnovo automatico e giri a confronto
   { key: "contratti", label: "Contratti" },
@@ -190,6 +193,7 @@ export default function SuperAdminPage() {
       {tab === "aree" && <PannelloAree />}
       {tab === "argomenti" && <PannelloArgomenti />}
       {tab === "motivi" && <PannelloMotivi />}
+      {tab === "obiettivi" && <PannelloObiettivi />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "contratti" && <PannelloScadenzeContratti />}
       {tab === "collegamenti" && <PannelloCollegamenti />}

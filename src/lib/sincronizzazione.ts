@@ -757,6 +757,8 @@ const TABELLE: Tabella[] = [
       ["durataMesi", "durata_mesi"],
       ["senzaRaggruppamenti", "senza_raggruppamenti", false], // blocco 43
       ["condizioniPagamento", "condizioni_pagamento"], // blocco 44
+      // 18/10/2026: gli obiettivi del cliente scelti nel preventivo (blocco 97)
+      ["obiettivi", "obiettivi"],
       ["data", "data"],
       ["inviatoAt", "inviato_at"],
       ["modificatoAt", "modificato_at"],
@@ -1091,6 +1093,27 @@ const TABELLE: Tabella[] = [
       ["descrizione", "descrizione"],
       ["tipo", "tipo", "varie"],
       ["progettoId", "progetto_id"],
+      ...FIRMA,
+    ],
+  },
+
+  // ── LA LIBRERIA DEGLI OBIETTIVI (18/10/2026, blocco 97): la leggono
+  // tutti (chi fa i preventivi), la cambia solo la Proprietà.
+  {
+    chiave: "crm-obiettivi-libreria",
+    tabella: "obiettivi_libreria",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["descrizione", "descrizione"],
+      ["indicatore", "indicatore"],
+      ["fonte", "fonte"],
+      ["daModulo", "da_modulo", false],
+      ["ordine", "ordine", 0],
+      ["servizi", "servizi", []],
+      ["ritirato", "ritirato", false],
+      ["aggiornatoAt", "aggiornato_at"],
       ...FIRMA,
     ],
   },
