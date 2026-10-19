@@ -26,6 +26,7 @@ import {
 } from "@/lib/lavori-store";
 import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
+import { chiVedeStep, chiVedeCompito } from "@/lib/lo-vedono";
 import { useNote } from "@/lib/note-store";
 import { ARGOMENTO_LABELS } from "@/lib/argomenti";
 import {
@@ -160,7 +161,8 @@ export function useImpegniProduzione(): ImpegnoProduzione[] {
     });
 
     stepProgrammati(lavori).forEach(({ lavoro: l, step: s }) => {
-      if (!vede(l)) return;
+      // chi è stato aggiunto allo step lo vede anche senza il progetto
+      if (!vede(l) && !(chiSei && (s.ancheA ?? []).includes(chiSei.id))) return;
       out.push({
         id: `s-${l.id}-${s.id}`,
         tipo: "step",
@@ -169,10 +171,7 @@ export function useImpegniProduzione(): ImpegnoProduzione[] {
         durataMin: durataStep(s),
         titolo: s.testo,
         sottotitolo: titoloProgetto(l),
-        proprietari: inCaricoA(
-          s.assegnatoA ? [s.assegnatoA] : (l.assegnatiA ?? []),
-          l.creatoDaId,
-        ),
+        proprietari: inCaricoA(chiVedeStep(l, s), l.creatoDaId),
         fatto: s.fatto,
         href: `/calendario?apri=s-${l.id}-${s.id}`,
       });
@@ -204,7 +203,7 @@ export function useImpegniProduzione(): ImpegnoProduzione[] {
         tuttoIlGiorno: true,
         titolo: c.titolo,
         sottotitolo: `Entro il giorno${c.assegnatoNome ? ` · ${c.assegnatoNome}` : ""}`,
-        proprietari: inCaricoA([c.assegnatoA], c.creatoDaId),
+        proprietari: inCaricoA(chiVedeCompito(c), c.creatoDaId),
         fatto: c.fatto,
         href: `/calendario?apri=cp-${c.id}`,
       });

@@ -39,6 +39,11 @@ export type Compito = Argomento & {
   serieSenzaFine?: boolean;
   assegnatoA?: string; // persona del team
   assegnatoNome?: string;
+  /** «LO VEDONO» (19/10/2026, richiesta dell'utente): le persone aggiunte
+   *  dalla scheda del calendario, che se lo trovano nel loro calendario.
+   *  Colonne `anche_a` / `anche_nomi` (blocco 99). Vedi lo-vedono.ts. */
+  ancheA?: string[];
+  ancheNomi?: string[];
   cliente?: string;
   taskId?: string; // task/lavoro padre (la task contenitore da cui nasce)
   // ── Compiti nati da una TASK del preventivo ──

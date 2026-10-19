@@ -900,6 +900,9 @@ const TABELLE: Tabella[] = [
           ["motivoTipo", "motivo_tipo"],
           // 09/10/2026: le note degli operatori sullo step (blocco 79)
           ["note", "note"],
+          // 19/10/2026: chi lo vede anche nel suo calendario (blocco 99)
+          ["ancheA", "anche_a", []],
+          ["ancheNomi", "anche_nomi", []],
         ],
       },
     ],
@@ -1457,6 +1460,9 @@ const TABELLE: Tabella[] = [
       ["serieId", "serie_id"],
       ["serieCadenza", "serie_cadenza"],
       ["serieSenzaFine", "serie_senza_fine", false],
+      // 19/10/2026: chi lo vede anche nel suo calendario (blocco 99)
+      ["ancheA", "anche_a", []],
+      ["ancheNomi", "anche_nomi", []],
       ["aggiornatoAt", "aggiornato_at"], // il timbro (blocco 56)
       ...FIRMA,
     ],

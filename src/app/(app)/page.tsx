@@ -159,7 +159,8 @@ export default function DashboardPage() {
     if ((l.sezioni?.length ?? 0) === 0) return;
     stepDi(l).forEach((s) => {
       if (s.fatto || !s.quando || !isDue(s.quando)) return;
-      const mio = s.assegnatoA === chiSei?.id;
+      const mio =
+        s.assegnatoA === chiSei?.id || (s.ancheA ?? []).includes(chiSei?.id ?? "");
       if (!mio && !vedeTutto) return;
       const gg = giorniA(s.quando) ?? 0;
       voci.push({
@@ -204,7 +205,8 @@ export default function DashboardPage() {
   // i COMPITI in scadenza oggi (o già scaduti e mai conclusi)
   compiti.forEach((c) => {
     if (c.fatto || !isDue(c.entroData)) return;
-    const mio = c.assegnatoA === chiSei?.id;
+    const mio =
+      c.assegnatoA === chiSei?.id || (c.ancheA ?? []).includes(chiSei?.id ?? "");
     if (!mio && !vedeTutto) return;
     voci.push({
       id: "comp-" + c.id,

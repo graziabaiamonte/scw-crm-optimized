@@ -127,6 +127,11 @@ export type StepProgetto = {
    *  piccolo diario sullo step, dalla sveglia e dal calendario. Ognuna con
    *  chi l'ha scritta e quando. Colonna `note` (blocco 79). */
   note?: NotaStep[];
+  /** «LO VEDONO» (19/10/2026, richiesta dell'utente): le persone aggiunte
+   *  dalla scheda del calendario, che se lo trovano nel loro calendario.
+   *  Colonne `anche_a` / `anche_nomi` (blocco 99). Vedi lo-vedono.ts. */
+  ancheA?: string[];
+  ancheNomi?: string[];
 };
 
 export type NotaStep = {

@@ -25,6 +25,7 @@ import {
   ExternalLink,
   ArrowRight,
   TrendingUp,
+  UserPlus,
 } from "lucide-react";
 import {
   useImpegniVendite,
@@ -113,6 +114,16 @@ import {
   type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
+import {
+  chiVedeStep,
+  nomiStep,
+  chiVedeCompito,
+  nomiCompito,
+  aggiungiAStep,
+  togliDaStep,
+  aggiungiACompito,
+  togliDaCompito,
+} from "@/lib/lo-vedono";
 import {
   aggiornaStepChiedendo,
   confermaSpostamento,
@@ -259,6 +270,16 @@ type EventoCal = {
   nota?: Nota; // nota originale: serve a duplicarla
   // ── Step di progetto messi in calendario ──
   step?: { lavoro: Lavoro; step: StepProgetto; sezione: string };
+  /** «LO VEDONO» (19/10/2026, richiesta dell'utente): chi ha l'impegno in
+   *  calendario e, se chi guarda ne fa parte, il modo di aggiungere una
+   *  collega (e di togliere chi era stato aggiunto). Vedi lo-vedono.ts. */
+  loVedono?: {
+    ids: string[];
+    aggiungi?: (p: Persona) => void;
+    /** le persone aggiunte dopo: solo queste si tolgono da qui */
+    aggiunti?: string[];
+    togli?: (id: string) => void;
+  };
   /** Quanto occupa in calendario (minuti). Senza indicazione, blocco corto. */
   durataMin?: number;
   /** Spostamento col trascinamento: torna il messaggio d'errore, o null. */
@@ -753,6 +774,25 @@ export default function CalendarioPage() {
         personeNomi: e.personaNomi,
         colore: coloreCondiviso(e.personaIds, e.creatoDaId),
         proprietari: inCaricoA(e.personaIds ?? [], e.creatoDaId),
+        loVedono: (() => {
+          const ids = inCaricoA(e.personaIds ?? [], e.creatoDaId);
+          const dentro =
+            role === "admin" ||
+            (!!chiSei && (ids.includes(chiSei.id) || e.creatoDaId === chiSei.id));
+          const nomeDi = (id: string) =>
+            team.find((t) => t.id === id)?.nome ??
+            e.personaNomi?.[(e.personaIds ?? []).indexOf(id)] ??
+            "";
+          return {
+            ids,
+            aggiungi: dentro
+              ? (p: Persona) => {
+                  if (ids.includes(p.id)) return;
+                  cambiaPartecipanti(e.id, [...ids, p.id], [...ids.map(nomeDi), p.nome], chiSei);
+                }
+              : undefined,
+          };
+        })(),
         fatto: e.fatto,
         // l'azienda vera prima (13/10/2026): contattoId è una copia che resta
         // solo nel browser e dopo un'unione può puntare alla doppia archiviata
@@ -823,7 +863,9 @@ export default function CalendarioPage() {
     // che l'operativo ha dichiarato (il "tempo di realizzo"). Si trascinano
     // e si allargano, ma mai oltre la consegna del progetto.
     stepProgrammati(lavori).forEach(({ lavoro: l, sezione, step: s }) => {
-      if (!vedeTask(l)) return;
+      const vedono = chiVedeStep(l, s);
+      // chi è stato aggiunto allo step lo vede anche senza il progetto
+      if (!vedeTask(l) && !(chiSei && (s.ancheA ?? []).includes(chiSei.id))) return;
       const fatto = s.fatto;
       out.push({
         id: `s-${l.id}-${s.id}`,
@@ -835,12 +877,15 @@ export default function CalendarioPage() {
         sottotitolo: titoloProgetto(l),
         cliente: l.cliente,
         colore: fatto ? COLORE_STEP_CAL.fatto : COLORE_STEP_CAL.programmato,
-        personeIds: s.assegnatoA ? [s.assegnatoA] : l.assegnatiA,
-        personeNomi: s.assegnatoNome ? [s.assegnatoNome] : l.assegnatiNomi,
-        proprietari: inCaricoA(
-          s.assegnatoA ? [s.assegnatoA] : (l.assegnatiA ?? []),
-          l.creatoDaId,
-        ),
+        personeIds: vedono,
+        personeNomi: nomiStep(l, s),
+        proprietari: inCaricoA(vedono, l.creatoDaId),
+        loVedono: {
+          ids: inCaricoA(vedono, l.creatoDaId),
+          aggiungi: chiSei ? (p) => aggiungiAStep(l, s, p, chiSei) : undefined,
+          aggiunti: s.ancheA,
+          togli: (id) => togliDaStep(l, s, id),
+        },
         fatto,
         // spuntando lo step di un ALTRO si chiede chi l'ha fatto (12/10/2026)
         completa: () =>
@@ -1043,8 +1088,8 @@ export default function CalendarioPage() {
         titolo: `${!c.fatto && !avvioCompleto(c) ? "🚦 " : ""}${c.titolo}`,
         sottotitolo: `Entro il ${new Date(c.entroData).toLocaleDateString("it-IT")}${c.assegnatoNome ? ` · ${c.assegnatoNome}` : ""}${c.oreStimate != null ? ` · ${c.oreStimate}h` : ""}`,
         cliente: c.cliente ?? c.aziendaNome,
-        personeIds: c.assegnatoA ? [c.assegnatoA] : undefined,
-        personeNomi: c.assegnatoNome ? [c.assegnatoNome] : undefined,
+        personeIds: chiVedeCompito(c).length ? chiVedeCompito(c) : undefined,
+        personeNomi: nomiCompito(c).length ? nomiCompito(c) : undefined,
         fatto: c.fatto,
         // La CONCLUSIONE passa dalla scheda (checklist + ore effettive):
         // qui solo la riapertura di un compito già concluso.
@@ -1069,7 +1114,19 @@ export default function CalendarioPage() {
         dettaglio: c.note,
         creatoDaNome: c.creatoDaNome,
         colore: colorDi(c.assegnatoA),
-        proprietari: inCaricoA([c.assegnatoA], c.creatoDaId),
+        proprietari: inCaricoA(chiVedeCompito(c), c.creatoDaId),
+        loVedono: (() => {
+          const ids = inCaricoA(chiVedeCompito(c), c.creatoDaId);
+          const dentro =
+            role === "admin" ||
+            (!!chiSei && (ids.includes(chiSei.id) || c.creatoDaId === chiSei.id));
+          return {
+            ids,
+            aggiungi: dentro ? (p: Persona) => aggiungiACompito(c, p, chiSei) : undefined,
+            aggiunti: c.ancheA,
+            togli: dentro ? (id: string) => togliDaCompito(c, id) : undefined,
+          };
+        })(),
         rimuovi: puoEliminare(c.creatoDaId)
           ? () => removeCompito(c.id)
           : undefined,
@@ -2911,6 +2968,76 @@ function GrigliaOraria({
   );
 }
 
+// ── «Lo vedono»: chi ha l'impegno, e un clic per aggiungere una collega ─
+function RigaLoVedono({ v }: { v: NonNullable<EventoCal["loVedono"]> }) {
+  const team = useTeam();
+  const [scegli, setScegli] = useState(false);
+  const nome = (id: string) => team.find((t) => t.id === id)?.nome ?? "—";
+  const altri = team.filter((t) => !v.ids.includes(t.id));
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
+      <span className="font-medium text-slate-500">Lo vedono:</span>
+      {v.ids.length === 0 && <span className="text-slate-400">nessuno</span>}
+      {v.ids.map((id) => (
+        <span
+          key={id}
+          className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-medium text-slate-700 ring-1 ring-slate-200"
+        >
+          <span
+            className="h-2 w-2 rounded-full"
+            style={{ backgroundColor: colorePersona(team.find((t) => t.id === id)) }}
+          />
+          {nome(id)}
+          {v.togli && v.aggiunti?.includes(id) && (
+            <button
+              type="button"
+              onClick={() => v.togli?.(id)}
+              aria-label={`Togli ${nome(id)}`}
+              title="Non lo vede più"
+              className="rounded-full text-slate-300 hover:text-red-600"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </span>
+      ))}
+      {v.aggiungi && altri.length > 0 && (
+        scegli ? (
+          <select
+            autoFocus
+            defaultValue=""
+            onChange={(ev) => {
+              const p = team.find((t) => t.id === ev.target.value);
+              if (p) v.aggiungi?.(p);
+              setScegli(false);
+            }}
+            onBlur={() => setScegli(false)}
+            className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+            aria-label="Chi lo deve vedere"
+          >
+            <option value="" disabled>
+              Chi lo deve vedere?
+            </option>
+            {altri.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.nome}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setScegli(true)}
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-0.5 font-medium text-slate-600 hover:border-slate-500 hover:bg-white"
+          >
+            <UserPlus className="h-3 w-3" /> aggiungi
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
 // ── Scheda evento: popup stile Outlook con dettagli e azioni ────────────
 function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
   const M = TIPO_META[e.tipo];
@@ -2996,6 +3123,8 @@ function SchedaEvento({ e, onClose }: { e: EventoCal; onClose: () => void }) {
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {e.loVedono && <RigaLoVedono v={e.loVedono} />}
 
         {/* Segna fatto / letta. Sugli STEP no: il fatto sta nel riquadro
             qui sotto, che salva anche giorno e tempo di realizzo — due
