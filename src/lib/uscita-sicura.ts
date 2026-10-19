@@ -24,10 +24,11 @@ const DA_TENERE = new Set([
   "crm-preview-role",
   "crm-preview-caps",
   "crm-ultima-attivita",
-  // LA CASSAFORTE DELLE PASSWORD (19/10/2026): sta SOLO in questo browser
-  // (non sale al database) ed è cifrata col PIN, che non si salva mai.
-  // Svuotarla uscendo vorrebbe dire perdere le password per sempre.
+  // LA CASSAFORTE DELLE PASSWORD (19/10/2026): è cifrata col PIN, che non
+  // si salva mai. Resta qui anche uscendo: ciò che non è ancora arrivato
+  // al database (e le vecchie cassaforti personali) non va perso.
   "crm-cassaforte",
+  "crm-cassaforte-personale",
 ]);
 const RIPARAZIONE_FATTA = /^crm-(bonifica|ripartenza|azzera)-.*\d{8}$/;
 

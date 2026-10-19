@@ -500,7 +500,6 @@ export function rimuoviCancellatePerSempre(): boolean {
 export function scollegaAziendeMorte(): boolean {
   let riparato = false;
   const idsAziende = new Set(leggi("crm-contatti").map((a) => String(a.id)));
-  const idsPersone = new Set(leggi("crm-persone").map((p) => String(p.id)));
 
   const cura = (
     chiave: string,
@@ -527,10 +526,7 @@ export function scollegaAziendeMorte(): boolean {
   };
 
   cura("crm-persone", [["aziendaId", "aziendaNome", idsAziende]]);
-  cura("crm-cassaforte", [
-    ["aziendaId", "aziendaNome", idsAziende],
-    ["personaId", "personaNome", idsPersone],
-  ]);
+  // la cassaforte è cifrata: i suoi collegamenti non si leggono da qui
   return riparato;
 }
 

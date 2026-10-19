@@ -21,6 +21,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useRole } from "@/components/role-context";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useContatti } from "@/lib/contatti-store";
@@ -36,7 +37,11 @@ import {
 import {
   useCredenziali,
   useSbloccata,
-  cassaforteCreata,
+  comeAprire,
+  aggiornaCassaforte,
+  apriVecchiaCassaforte,
+  useStatoCassaforte,
+  type ComeAprire,
   creaCassaforte,
   sbloccaCassaforte,
   bloccaCassaforte,
@@ -61,6 +66,8 @@ function PaginaPassword() {
   const team = useTeam();
   const sbloccata = useSbloccata();
   const credenziali = useCredenziali();
+  const { role } = useRole();
+  const proprieta = role === "admin";
   const params = useSearchParams();
   const aziendaFiltro = params.get("azienda") ?? "";
   const personaFiltro = params.get("persona") ?? "";
@@ -73,6 +80,19 @@ function PaginaPassword() {
 
   // Per sicurezza la cassaforte si richiude uscendo dalla pagina.
   useEffect(() => () => bloccaCassaforte(), []);
+
+  // La cassaforte è dell'ufficio: le password dei colleghi arrivano
+  // tornando sulla pagina e comunque ogni minuto.
+  useEffect(() => {
+    if (!sbloccata) return;
+    const vai = () => void aggiornaCassaforte();
+    const t = window.setInterval(vai, 60_000);
+    window.addEventListener("focus", vai);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener("focus", vai);
+    };
+  }, [sbloccata]);
 
   // (1) Primo controllo: deve essere un utente del CRM.
   if (!chiSei) {
@@ -91,7 +111,7 @@ function PaginaPassword() {
   }
 
   // (2) Secondo controllo: il PIN riservato.
-  if (!sbloccata) return <Sblocco nome={chiSei.nome} />;
+  if (!sbloccata) return <Sblocco nome={chiSei.nome} proprieta={proprieta} />;
 
   const visibili = credenziali.filter((c) => {
     if (!soloCollegate) return true;
@@ -210,6 +230,8 @@ function PaginaPassword() {
         </div>
       </div>
 
+      <StatoComune />
+
       {(aziendaFiltro || personaFiltro) && (
         <label className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-sm text-blue-900">
           <input
@@ -247,27 +269,45 @@ function PaginaPassword() {
         vuoto="Nessuna credenziale salvata. Tocca Crea per aggiungerne una."
       />
 
-      <CambioPin />
+      {proprieta && <CambioPin />}
     </div>
   );
 }
 
 // ── Schermata di sblocco (o di primo avvio) ─────────────────────────────
-function Sblocco({ nome }: { nome: string }) {
+function Sblocco({ nome, proprieta }: { nome: string; proprieta: boolean }) {
   const [pin, setPin] = useState("");
   const [pin2, setPin2] = useState("");
   const [errore, setErrore] = useState("");
   const [attesa, setAttesa] = useState(false);
-  // Letto una volta sola al primo render lato browser (evita il salto di stato).
-  const [esiste] = useState<boolean | null>(() =>
-    typeof window === "undefined" ? null : cassaforteCreata(),
-  );
+  // apri / crea / aspetta la Proprietà / database irraggiungibile
+  const [come, setCome] = useState<ComeAprire | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    comeAprire(proprieta).then((c) => vivo && setCome(c));
+    return () => {
+      vivo = false;
+    };
+  }, [proprieta]);
 
-  if (esiste === null) return null;
+  if (come === null) return null;
+
+  if (come === "attendi-proprieta" || come === "offline") {
+    return (
+      <Riquadro icona={Lock} titolo="Cassaforte password">
+        <p>
+          {come === "offline"
+            ? "Non riesco a raggiungere il database: riprova tra poco."
+            : "La cassaforte comune dell'ufficio non è ancora stata aperta: la apre per prima la Proprietà, poi qui si entra col PIN d'ufficio."}
+        </p>
+      </Riquadro>
+    );
+  }
+  const crea = come === "crea";
 
   const conferma = async () => {
     setErrore("");
-    if (!esiste) {
+    if (crea) {
       if (pin.length < 5) {
         setErrore("Scegli un PIN di almeno 5 caratteri.");
         return;
@@ -277,12 +317,13 @@ function Sblocco({ nome }: { nome: string }) {
         return;
       }
       setAttesa(true);
-      await creaCassaforte(pin);
+      const ok = await creaCassaforte(pin);
       setAttesa(false);
+      if (!ok) setErrore("Non riesco a salvarla sul database: riprova tra poco.");
       return;
     }
     setAttesa(true);
-    const ok = await sbloccaCassaforte(pin);
+    const ok = await sbloccaCassaforte(pin, { proprieta });
     setAttesa(false);
     if (!ok) {
       setErrore("PIN errato.");
@@ -296,14 +337,14 @@ function Sblocco({ nome }: { nome: string }) {
         <Lock className="h-5 w-5" /> Cassaforte password
       </h1>
       <p className="text-sm text-slate-500">
-        Ciao {nome}. {esiste
-          ? "Inserisci il PIN riservato per aprire le credenziali."
-          : "Prima volta: scegli il PIN riservato che apre questa pagina. Serve a te e a chi deve vedere le password — se lo perdi, le credenziali non sono più recuperabili."}
+        Ciao {nome}. {crea
+          ? "Prima volta: scegli il PIN d'ufficio che apre le password a tutti voi — se lo perdete, le credenziali non sono più recuperabili."
+          : "Inserisci il PIN d'ufficio per aprire le credenziali."}
       </p>
 
       <label className="relative block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
-          PIN riservato
+          PIN d&apos;ufficio
         </span>
         <input
           type="password"
@@ -320,7 +361,7 @@ function Sblocco({ nome }: { nome: string }) {
         <AvvisoCampo testo={errore} />
       </label>
 
-      {!esiste && (
+      {crea && (
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">
             Ripeti il PIN
@@ -350,14 +391,95 @@ function Sblocco({ nome }: { nome: string }) {
           className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
         >
           <Unlock className="h-4 w-4" />
-          {attesa ? "Attendi…" : esiste ? "Apri" : "Crea cassaforte"}
+          {attesa ? "Attendi…" : crea ? "Crea cassaforte" : "Apri"}
         </button>
       </div>
 
       <p className="border-t border-slate-100 pt-2 text-[11px] text-slate-400">
-        Le credenziali vengono cifrate con questo PIN: senza di esso non sono
-        leggibili nemmeno guardando i dati salvati dal browser.
+        Le credenziali vengono cifrate con questo PIN prima di lasciare il
+        browser: sul database arrivano illeggibili, e il PIN non si salva mai.
       </p>
+    </div>
+  );
+}
+
+// ── Comune o solo qui, cosa aspetta di salire, vecchie cassaforti ───────
+function StatoComune() {
+  const s = useStatoCassaforte();
+  const [pin, setPin] = useState("");
+  const [esito, setEsito] = useState("");
+  const [attesa, setAttesa] = useState(false);
+  const [riprova, setRiprova] = useState(false);
+
+  return (
+    <div className="space-y-2">
+      {!s.comune && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Questa cassaforte è <strong>solo in questo browser</strong>: i colleghi
+          non la vedono. Diventa quella comune quando la Proprietà apre la sua.
+        </p>
+      )}
+      {s.comune && s.inAttesa > 0 && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {s.inAttesa === 1
+            ? "1 modifica non è ancora arrivata sul database"
+            : `${s.inAttesa} modifiche non sono ancora arrivate sul database`}{" "}
+          (sono al sicuro qui).
+          <button
+            type="button"
+            disabled={riprova}
+            onClick={async () => {
+              setRiprova(true);
+              await aggiornaCassaforte();
+              setRiprova(false);
+            }}
+            className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium hover:bg-amber-100 disabled:opacity-40"
+          >
+            {riprova ? "Attendi…" : "Riprova ora"}
+          </button>
+        </p>
+      )}
+      {s.illeggibili > 0 && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+          {s.illeggibili === 1 ? "1 credenziale" : `${s.illeggibili} credenziali`} sul
+          database non si aprono con questo PIN (salvate con un PIN di prima).
+          Restano lì: dillo alla Proprietà.
+        </p>
+      )}
+      {s.vecchie > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+          <span>
+            In questo browser c&apos;è anche una <strong>vecchia cassaforte personale</strong>,
+            con un altro PIN. Scrivilo per portare le sue password in quella comune:
+          </span>
+          <input
+            type="password"
+            value={pin}
+            onChange={(e) => {
+              setPin(e.target.value);
+              setEsito("");
+            }}
+            autoComplete="off"
+            className="input w-36 py-1 text-sm"
+            placeholder="vecchio PIN"
+          />
+          <button
+            type="button"
+            disabled={!pin || attesa}
+            onClick={async () => {
+              setAttesa(true);
+              const n = await apriVecchiaCassaforte(pin);
+              setAttesa(false);
+              setPin("");
+              setEsito(n < 0 ? "PIN errato." : n === 1 ? "Passata 1 password." : `Passate ${n} password.`);
+            }}
+            className="rounded-md bg-blue-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-40"
+          >
+            {attesa ? "Attendi…" : "Porta qui"}
+          </button>
+          {esito && <span className="text-xs">{esito}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -679,7 +801,7 @@ function CambioPin() {
         onClick={() => setAperto((v) => !v)}
         className="text-xs font-medium text-slate-500 hover:text-slate-800"
       >
-        {aperto ? "Chiudi" : "Cambia il PIN riservato"}
+        {aperto ? "Chiudi" : "Cambia il PIN d'ufficio"}
       </button>
       {aperto && (
         <div className="mt-2 flex flex-wrap items-end gap-2">
@@ -708,10 +830,11 @@ function CambioPin() {
             onClick={async () => {
               if (pin.length < 5) return setEsito("Almeno 5 caratteri.");
               if (pin !== pin2) return setEsito("I due PIN non coincidono.");
-              await cambiaPin(pin);
+              const ok = await cambiaPin(pin);
+              if (!ok) return setEsito("Non riesco a salvarlo sul database: niente è cambiato, riprova tra poco.");
               setPin("");
               setPin2("");
-              setEsito("PIN aggiornato: le credenziali sono state ricifrate.");
+              setEsito("PIN d'ufficio aggiornato: le credenziali sono state ricifrate. Comunicalo ai colleghi.");
             }}
             className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
           >

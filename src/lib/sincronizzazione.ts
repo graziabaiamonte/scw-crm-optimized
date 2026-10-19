@@ -710,26 +710,9 @@ const TABELLE: Tabella[] = [
       ["createdAt", "creato_at"],
     ],
   },
-  {
-    chiave: "crm-cassaforte",
-    tabella: "cassaforte",
-    colonne: [
-      ...BASE,
-      ["piattaforma", "piattaforma"],
-      ["link", "link"],
-      ["utente", "utente"],
-      ["email", "email"],
-      ["password", "password"],
-      ["telefono", "telefono"],
-      ["note", "note"],
-      ["aziendaId", "azienda_id"],
-      ["aziendaNome", "azienda_nome"],
-      ["personaId", "contatto_id"],
-      ["personaNome", "contatto_nome"],
-      ["createdAt", "creato_at"],
-      ["aggiornatoAt", "aggiornato_at"],
-    ],
-  },
+  // LA CASSAFORTE DELLE PASSWORD non passa di qui (19/10/2026): è cifrata
+  // col PIN d'ufficio e si allinea da sé con cassaforte_cifrata (vedi
+  // password-store, blocco 98). La vecchia tabella in chiaro non si usa più.
 
   // ── PREVENTIVI (prima dei progetti, che li citano) ────────────────────
   {
