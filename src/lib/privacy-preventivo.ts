@@ -72,9 +72,16 @@ export const eLicenza = (codice: string) => tagliaDaCodice(codice) !== undefined
 /** Un tool PrivacyLab della famiglia nuova: vuole la licenza. */
 export const eTool = (codice: string) => CODICI_TOOL.includes(codice);
 
-/** Un sito (o e-commerce) venduto da noi: porta con sé Elmo. */
+/** Un prodotto che lavora su un sito (categoria Sito web / E-commerce):
+ *  anche hosting, modifiche, gestione, blog, inserimento prodotti. */
 export const eSito = (categoria?: string) =>
   !!categoria && /^(sito web|ecommerce|e-commerce)/i.test(categoria.trim());
+/** UN SITO NUOVO fatto da noi (20/10/2026): Sito Vetrina, Sito Custom,
+ *  E-commerce, Landing page. Solo questi portano Elmo d'ufficio; gli altri
+ *  lavori su un sito che c'è già fanno chiedere se il banner è a norma. */
+export const eSitoNuovo = (codice: string) => /^(SWSIT|SWECO|SWLANP)/.test(codice);
+/** L'obiettivo «Restyling sito e immagine»: il sito c'è già. */
+export const ID_RESTYLING = "restyling";
 
 // ── LA TAGLIA DEL CLIENTE ───────────────────────────────────────────────
 type PreventivoPerTaglia = {
@@ -172,11 +179,13 @@ export type EsitoPrivacy = {
 
 /**
  * DALLE RISPOSTE ALLE PROPOSTE. `codici` = le voci già nel preventivo,
- * `conSito` = c'è un sito o un e-commerce nostro.
+ * `conSito` = c'è un sito nuovo nostro (Elmo d'ufficio),
+ * `conSitoEsistente` = si lavora su un sito che c'è già (restyling,
+ * modifiche, hosting…): si chiede se il banner è a norma.
  */
 export function propostePrivacy(
   r: RispostePrivacy,
-  ctx: { codici: string[]; conSito: boolean; licenzaCliente?: Taglia },
+  ctx: { codici: string[]; conSito: boolean; conSitoEsistente?: boolean; licenzaCliente?: Taglia },
 ): EsitoPrivacy {
   const inPreventivo = new Set(ctx.codici);
   // la taglia: dal cliente, a meno che i dipendenti siano cambiati; scuole
@@ -210,7 +219,7 @@ export function propostePrivacy(
     r.visite === "600" ? ELMO.STD : r.visite === "oltre" ? ELMO.ULT : ELMO.BAS;
   if (ctx.conSito) {
     proponi({ codice: elmoTaglia, quantita: 1, livello: "consigliato", motivo: "B · il sito che vendiamo ha bisogno del cookie banner" });
-  } else if (r.attivo && r.sito === "si") {
+  } else if ((r.attivo && r.sito === "si") || ctx.conSitoEsistente) {
     if (r.banner === "no")
       proponi({ codice: elmoTaglia, quantita: 1, livello: "consigliato", motivo: "B · il sito non ha un cookie banner a norma" });
     else if (r.banner === "si" || r.banner === "nonso")

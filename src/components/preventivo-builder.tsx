@@ -34,7 +34,7 @@ import {
 import { ScegliServizio } from "@/components/scegli-servizio";
 import { ObiettiviDelCliente } from "@/components/obiettivi-preventivo";
 import { PrivacyDelCliente } from "@/components/privacy-preventivo";
-import { eSito, licenzaDelCliente, propostePrivacy } from "@/lib/privacy-preventivo";
+import { eSito, eSitoNuovo, ID_RESTYLING, licenzaDelCliente, propostePrivacy } from "@/lib/privacy-preventivo";
 import { useServizi, ricorrenteMensileDi } from "@/lib/servizi-store";
 import {
   usePreventivo,
@@ -201,13 +201,19 @@ export function PreventivoBuilder() {
     (p) => statoPreventivo(p) === "accettato",
     prev.idArchivio,
   );
-  const conSito = prev.righe.some((r) =>
-    eSito(servizi.find((s) => s.codice === r.codice)?.categoria),
-  );
+  // un sito NUOVO nostro porta Elmo; un lavoro su un sito che c'è già
+  // (restyling, modifiche, hosting… o l'obiettivo Restyling) fa chiedere
+  // se il banner è a norma (20/10/2026)
+  const conSito = prev.righe.some((r) => eSitoNuovo(r.codice));
+  const conSitoEsistente =
+    prev.righe.some(
+      (r) => !eSitoNuovo(r.codice) && eSito(servizi.find((s) => s.codice === r.codice)?.categoria),
+    ) || !!prev.obiettivi?.voci.some((v) => v.obiettivoId === ID_RESTYLING);
   const privacyMancante = () => {
     const { blocchi } = propostePrivacy(prev.obiettivi?.privacy ?? {}, {
       codici: prev.righe.map((r) => r.codice),
       conSito,
+      conSitoEsistente: conSitoEsistente && !conSito,
       licenzaCliente: licenzaCliente?.taglia,
     });
     setErrPrivacy(blocchi.join(" "));
@@ -742,6 +748,7 @@ export function PreventivoBuilder() {
           obiettivi={prev.obiettivi}
           codiciInPreventivo={prev.righe.map((r) => r.codice)}
           conSito={conSito}
+          conSitoEsistente={conSitoEsistente}
           licenzaCliente={licenzaCliente}
           onCambia={(o) => {
             setObiettivi(o);

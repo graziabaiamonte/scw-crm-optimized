@@ -99,6 +99,7 @@ export function PrivacyDelCliente({
   obiettivi,
   codiciInPreventivo,
   conSito,
+  conSitoEsistente = false,
   licenzaCliente,
   onCambia,
   onAggiungi,
@@ -106,6 +107,8 @@ export function PrivacyDelCliente({
   obiettivi?: ObiettiviPreventivo;
   codiciInPreventivo: string[];
   conSito: boolean;
+  /** si lavora su un sito che c'è già (restyling, modifiche, hosting…) */
+  conSitoEsistente?: boolean;
   licenzaCliente?: { taglia: Taglia; quando?: string };
   onCambia: (o: ObiettiviPreventivo | undefined) => void;
   onAggiungi: (s: Servizio, quantita: number) => void;
@@ -117,11 +120,14 @@ export function PrivacyDelCliente({
     codiciInPreventivo.some((c) => c.startsWith("SWPCY")) ||
     // «Lavorare in regola e al sicuro» scelto fra gli obiettivi
     !!obiettivi?.voci.some((v) => v.obiettivoId === "regola");
-  const [aperto, setAperto] = useState(!!r.attivo || conSito || conPrivacy);
+  // un sito che c'è già conta solo se non ne vendiamo anche uno nuovo
+  const sitoEsistente = conSitoEsistente && !conSito;
+  const [aperto, setAperto] = useState(!!r.attivo || conSito || sitoEsistente || conPrivacy);
 
   const esito = propostePrivacy(r, {
     codici: codiciInPreventivo,
     conSito,
+    conSitoEsistente: sitoEsistente,
     licenzaCliente: licenzaCliente?.taglia,
   });
   // i prodotti collegati in Super Admin › Obiettivi («Privacy A…I»): un
@@ -145,7 +151,7 @@ export function PrivacyDelCliente({
   const aggiungi = (p: (typeof proposte)[number]) => p.servizio && onAggiungi(p.servizio, p.quantita);
 
   // nessun motivo per mostrarlo: una riga sola per aprirlo
-  if (!r.attivo && !conSito && !conPrivacy) {
+  if (!r.attivo && !conSito && !sitoEsistente && !conPrivacy) {
     return (
       <button
         type="button"
@@ -159,6 +165,31 @@ export function PrivacyDelCliente({
       </button>
     );
   }
+
+  const haSitoEsistente = sitoEsistente || (r.attivo && r.sito === "si");
+  const domandeSito = (
+    <>
+      {!conSito && haSitoEsistente && (
+        <>
+          <Domanda
+            testo="Avete già un cookie banner a norma GDPR?"
+            valore={r.banner}
+            opzioni={[...SN, { v: "nonso" as const, nome: "Non so" }]}
+            onScegli={(v) => scrivi({ banner: v })}
+          />
+          {r.banner === "si" && (
+            <Testo etichetta="Quale?" valore={r.bannerQuale} onCambia={(v) => scrivi({ bannerQuale: v })} segnaposto="es. Iubenda, Cookiebot, fatto dal webmaster" />
+          )}
+        </>
+      )}
+      {(conSito || haSitoEsistente) && (
+        <>
+          <Domanda testo="Quante visite all'anno?" valore={r.visite} opzioni={VISITE} onScegli={(v) => scrivi({ visite: v })} nota="non lo sa → Elmo BASE" />
+          <Domanda testo={conSito ? "Il sito sarà in altre lingue?" : "Il sito è anche in altre lingue?"} valore={r.sitoLingue} opzioni={SN} onScegli={(v) => scrivi({ sitoLingue: v })} />
+        </>
+      )}
+    </>
+  );
 
   const riassunto = esito.taglia
     ? `licenza ${NOME_TAGLIA[esito.taglia]}${proposte.length ? ` · ${proposte.length} proposte` : ""}`
@@ -235,11 +266,12 @@ export function PrivacyDelCliente({
           </div>
 
           {/* IL SITO CHE VENDIAMO: la taglia di Elmo e le lingue */}
-          {conSito && !r.attivo && (
+          {(conSito || sitoEsistente) && !r.attivo && (
             <div className="space-y-1.5 rounded-lg bg-white px-2.5 py-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-700">Il sito nel preventivo</p>
-              <Domanda testo="Quante visite all'anno?" valore={r.visite} opzioni={VISITE} onScegli={(v) => scrivi({ visite: v })} nota="non lo sa → Elmo BASE" />
-              <Domanda testo="Il sito sarà in altre lingue?" valore={r.sitoLingue} opzioni={SN} onScegli={(v) => scrivi({ sitoLingue: v })} />
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-teal-700">
+                {conSito ? "Il sito nuovo nel preventivo" : "Il sito che c'è già (restyling, modifiche, hosting…)"}
+              </p>
+              {domandeSito}
               {r.sitoLingue === "si" && <SceltaLingue r={r} scrivi={scrivi} />}
             </div>
           )}
@@ -263,29 +295,13 @@ export function PrivacyDelCliente({
 
               <Sezione titolo="B · Sito, e-commerce o app a norma">
                 {conSito ? (
-                  <p className="text-xs text-slate-500">Nel preventivo c&apos;è un nostro sito: Elmo si propone comunque.</p>
+                  <p className="text-xs text-slate-500">Nel preventivo c&apos;è un nostro sito nuovo: Elmo si propone comunque.</p>
+                ) : sitoEsistente ? (
+                  <p className="text-xs text-slate-500">Si lavora su un sito che c&apos;è già: va controllato il banner.</p>
                 ) : (
                   <Domanda testo="Avete un sito, un e-commerce o un'app?" valore={r.sito} opzioni={SN} onScegli={(v) => scrivi({ sito: v })} />
                 )}
-                {!conSito && r.sito === "si" && (
-                  <>
-                    <Domanda
-                      testo="Avete già un cookie banner a norma GDPR?"
-                      valore={r.banner}
-                      opzioni={[...SN, { v: "nonso" as const, nome: "Non so" }]}
-                      onScegli={(v) => scrivi({ banner: v })}
-                    />
-                    {r.banner === "si" && (
-                      <Testo etichetta="Quale?" valore={r.bannerQuale} onCambia={(v) => scrivi({ bannerQuale: v })} segnaposto="es. Iubenda, Cookiebot, fatto dal webmaster" />
-                    )}
-                  </>
-                )}
-                {(conSito || r.sito === "si") && (
-                  <>
-                    <Domanda testo="Quante visite all'anno?" valore={r.visite} opzioni={VISITE} onScegli={(v) => scrivi({ visite: v })} nota="non lo sa → Elmo BASE" />
-                    <Domanda testo={conSito ? "Il sito sarà in altre lingue?" : "Il sito è anche in altre lingue?"} valore={r.sitoLingue} opzioni={SN} onScegli={(v) => scrivi({ sitoLingue: v })} />
-                  </>
-                )}
+                {domandeSito}
               </Sezione>
 
               <Sezione titolo="C · Fornitori esterni">
