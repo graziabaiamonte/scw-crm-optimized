@@ -24,6 +24,7 @@ import {
   removeInviato,
   eliminaPreventivoConProgetti,
   cambiaStatoPreventivo,
+  ostacoloALasciareAccettato,
   segnaMotivoPerdita,
   ostacoloAdAccettare,
   statoPreventivo,
@@ -284,6 +285,12 @@ function PaginaPreventivi() {
             // data di consegna non si accetta
             const ostacolo =
               nuovo === "accettato" ? ostacoloAdAccettare(r) : "";
+            // già accettato e ci si lavora: non torna indietro (20/10/2026)
+            const fermo = nuovo !== "accettato" ? ostacoloALasciareAccettato(r) : "";
+            if (fermo) {
+              setRifiutoRiga({ id: r.id, testo: fermo });
+              return;
+            }
             if (ostacolo) {
               setEsitoArchivio({ testo: `⚠️ ${ostacolo} Aprilo e scrivila.` });
               setRifiutoRiga({

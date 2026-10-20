@@ -90,6 +90,7 @@ const tempi = creaStore<TempoStep>("crm-step-tempi", false);
 export const useTimerStep = timer.use;
 export const useTempiStep = tempi.use;
 export const elencoTempiStep = () => tempi.read();
+export const elencoTimerStep = () => timer.read();
 
 type Persona = { id: string; nome: string };
 

@@ -17,7 +17,9 @@ import {
   togliVociTolte,
   allineaTitoli,
   rimuoviProgettiDiPreventivo,
+  lavoroGiaPartito,
 } from "@/lib/lavori-store";
+import { elencoTempiStep, elencoTimerStep } from "@/lib/tempi-step-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
 import {
   spostaInZona,
@@ -343,6 +345,31 @@ export function archiviaPreventivo(
  * cliente a tutti gli effetti. Su ogni altro stato non succede altro.
  * Torna quanti progetti sono stati generati (0 se c'erano già).
  */
+/**
+ * SI PUÒ TOGLIERE «ACCETTATO»? (20/10/2026, richiesta dell'utente dopo il
+ * caso Elena Kolt). Se sui suoi progetti c'è già lavoro — uno step fatto,
+ * uno in calendario, un tempo registrato — NO, per nessuno (Proprietà
+ * compresa): il cliente uscirebbe da report, incassi e avvisi di scadenza
+ * mentre i ragazzi ci lavorano. Torna il motivo, o "" se si può.
+ */
+export function ostacoloALasciareAccettato(p: PreventivoInviato): string {
+  if (statoPreventivo(p) !== "accettato") return "";
+  const tempi = new Set(elencoTempiStep().map((t) => t.stepId));
+  const timer = new Set(
+    elencoTimerStep()
+      .filter((t) => t.accumulatoSec > 0 || t.avviatoAt)
+      .map((t) => t.stepId),
+  );
+  const l = lavoroGiaPartito(p.id, (id) => tempi.has(id) || timer.has(id));
+  if (l.fatti + l.inCalendario + l.conTempo === 0) return "";
+  const pezzi = [
+    l.fatti > 0 ? `${l.fatti} ${l.fatti === 1 ? "step fatto" : "step fatti"}` : "",
+    l.inCalendario > 0 ? `${l.inCalendario} in calendario` : "",
+    l.conTempo > 0 ? `${l.conTempo} con del tempo registrato` : "",
+  ].filter(Boolean);
+  return `Non si può: questo preventivo ha ${l.progetti} ${l.progetti === 1 ? "progetto già partito" : "progetti già partiti"}, con ${pezzi.join(", ")}. Se il cliente ha disdetto, usa la disdetta del contratto.`;
+}
+
 /** Manca qualcosa per accettarlo? Torna il motivo, o "" se si può. */
 export function ostacoloAdAccettare(p: PreventivoInviato): string {
   if (!p.scadenza)
@@ -402,6 +429,7 @@ export function cambiaStatoPreventivo(
   const p = read().find((x) => x.id === id);
   if (!p) return 0;
   if (stato === "accettato" && ostacoloAdAccettare(p)) return -1;
+  if (stato !== "accettato" && ostacoloALasciareAccettato(p)) return -2;
   const prima = statoPreventivo(p);
   // DATA DI INVIO: la timbra il passaggio a "Inviato" (i pulsanti "Invia" non
   // ci sono più). Si scrive una volta sola: se il preventivo torna indietro e

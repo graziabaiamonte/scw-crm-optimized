@@ -2183,6 +2183,28 @@ export function rinominaClienteNeiProgetti(clienteId: string, nome: string) {
   rinominaClienteNeiPiani(suoi.map((l) => l.id), nome);
 }
 
+/** IL LAVORO GIÀ PARTITO sui progetti di un preventivo (20/10/2026): step
+ *  fatti, step messi in calendario, tempi registrati (anche senza spunta).
+ *  Serve a non far tornare indietro un preventivo accettato su cui si sta
+ *  già lavorando (caso Elena Kolt, rimesso «Pronto» con 7 step fatti). */
+export function lavoroGiaPartito(
+  preventivoId: string,
+  conTempo: (stepId: string) => boolean,
+): { progetti: number; fatti: number; inCalendario: number; conTempo: number } {
+  const suoi = read().filter((l) => l.preventivoId === preventivoId);
+  let fatti = 0;
+  let inCalendario = 0;
+  let tempi = 0;
+  for (const l of suoi)
+    for (const sez of l.sezioni ?? [])
+      for (const s of sez.step) {
+        if (s.fatto && !s.saltato) fatti++;
+        else if (s.quando) inCalendario++;
+        if (!s.fatto && conTempo(s.id)) tempi++;
+      }
+  return { progetti: suoi.length, fatti, inCalendario, conTempo: tempi };
+}
+
 export function rimuoviProgettiDiPreventivo(preventivoId: string): string[] {
   const suoi = read().filter((l) => l.preventivoId === preventivoId);
   if (suoi.length > 0)

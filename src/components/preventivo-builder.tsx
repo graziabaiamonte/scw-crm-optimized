@@ -85,6 +85,7 @@ import {
   updateInviato,
   useArchivioPreventivi,
   cambiaStatoPreventivo,
+  ostacoloALasciareAccettato,
   ostacoloAdAccettare,
   completaProgettiDiPreventivo,
   statoPreventivo,
@@ -1171,6 +1172,13 @@ export function PreventivoBuilder() {
                 nuovo === "accettato" ? ostacoloAdAccettare(inArchivio) : "";
               if (ostacolo) {
                 setEsitoProgetti(`⚠️ ${ostacolo}`);
+                return;
+              }
+              // già accettato e ci si lavora: non torna indietro (20/10/2026)
+              const fermo =
+                nuovo !== "accettato" ? ostacoloALasciareAccettato(inArchivio) : "";
+              if (fermo) {
+                setEsitoProgetti(`⛔ ${fermo}`);
                 return;
               }
               const creati = cambiaStatoPreventivo(inArchivio.id, nuovo);
