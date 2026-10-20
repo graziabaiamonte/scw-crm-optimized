@@ -32,6 +32,8 @@ import {
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
 import { BadgeNumero } from "@/components/numero-progressivo";
+import { useArchivioPreventivi, statoPreventivo } from "@/lib/archivio-preventivi-store";
+import { licenzaDelCliente, NOME_TAGLIA } from "@/lib/privacy-preventivo";
 import { numeroDi } from "@/lib/progressivi-store";
 import { BottoneSalva } from "@/components/bottone-salva";
 import { TimelineOpportunita } from "@/components/timeline-opportunita";
@@ -518,6 +520,7 @@ export function SchedaAzienda({
           )}
         </h1>
         <div className="flex items-center gap-2">
+          <LicenzaPrivacy aziendaId={c.id} />
           {/* Credenziali di questo cliente (pagina protetta da PIN) */}
           <Link
             href={`/password?azienda=${c.id}`}
@@ -885,5 +888,22 @@ export function SchedaAzienda({
         </div>
       </div>
     </div>
+  );
+}
+
+/** 🔒 LA LICENZA PRIVACYLAB DEL CLIENTE (20/10/2026): la taglia viene
+ *  dall'ultimo preventivo accettato con una licenza, e da lì i tool si
+ *  propongono sempre in quella taglia. Cambia con una licenza nuova. */
+function LicenzaPrivacy({ aziendaId }: { aziendaId: string }) {
+  const preventivi = useArchivioPreventivi();
+  const l = licenzaDelCliente(aziendaId, preventivi, (p) => statoPreventivo(p) === "accettato");
+  if (!l) return null;
+  return (
+    <span
+      title={`Licenza PrivacyLab dal preventivo accettato${l.quando ? ` il ${new Date(l.quando).toLocaleDateString("it-IT")}` : ""}: i tool si propongono in questa taglia`}
+      className="rounded-full bg-teal-50 px-2 py-1 text-xs font-medium text-teal-800 ring-1 ring-teal-200"
+    >
+      🔒 PrivacyLab {NOME_TAGLIA[l.taglia]}
+    </span>
   );
 }

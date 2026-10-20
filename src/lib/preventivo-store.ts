@@ -179,9 +179,9 @@ function write(next: Preventivo) {
 // SEMPRE UNA RIGA NUOVA (10/09/2026): lo stesso prodotto può comparire più
 // volte, con la sua variante di descrizione e il suo prezzo. Prima, se il
 // codice c'era già, si limitava ad aumentare la quantità.
-export function addRiga(r: Omit<RigaPreventivo, "quantita">) {
+export function addRiga(r: Omit<RigaPreventivo, "quantita">, quantita = 1) {
   const d = read();
-  const righe = [...d.righe, { ...r, id: crypto.randomUUID(), quantita: 1 }];
+  const righe = [...d.righe, { ...r, id: crypto.randomUUID(), quantita: Math.max(1, quantita) }];
   write({ ...d, righe, inviatoA: undefined, inviatoAt: undefined });
 }
 

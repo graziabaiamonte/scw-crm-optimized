@@ -38,7 +38,7 @@ export function ObiettiviDelCliente({
 
   const scrivi = (patch: Partial<ObiettiviPreventivo>) => {
     const next: ObiettiviPreventivo = { voci, ...obiettivi, ...patch };
-    onCambia(next.voci.length || next.budgetMensile || next.budgetUnaTantum ? next : undefined);
+    onCambia(next.voci.length || next.budgetMensile || next.budgetUnaTantum || next.privacy ? next : undefined);
   };
   const cambiaVoce = (id: string, patch: Partial<ObiettivoScelto>) =>
     scrivi({ voci: voci.map((v) => (v.obiettivoId === id ? { ...v, ...patch } : v)) });
@@ -62,7 +62,8 @@ export function ObiettiviDelCliente({
     .map((c) => servizi.find((s) => s.codice === c.codice && !s.ritirato))
     .filter((s): s is Servizio => !!s);
   const daAggiungere = proposte.filter((p) => p.consigliato && !inPreventivo.has(p.servizio.codice));
-  const scelti = libreria.filter((o) => o.id !== ID_PARTENZA);
+  // i «Privacy A…I» hanno il loro riquadro (privacy-preventivo.tsx)
+  const scelti = libreria.filter((o) => o.id !== ID_PARTENZA && !o.id.startsWith("privacy-"));
   const numero = (s: string) => {
     const n = Number(s.replace(/\./g, "").replace(",", "."));
     return s.trim() === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n));

@@ -14,6 +14,7 @@ import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro
 import { timbra } from "@/lib/timbro";
 import { firma } from "@/lib/team-store";
 import type { Servizio } from "@/lib/servizi-store";
+import type { RispostePrivacy } from "@/lib/privacy-preventivo";
 
 export type TipoCollegamento = "modulo" | "proposta";
 
@@ -137,6 +138,8 @@ export type ObiettiviPreventivo = {
   budgetUnaTantum?: number;
   budgetMensile?: number;
   voci: ObiettivoScelto[];
+  /** le risposte alle domande sulla privacy (20/10/2026, privacy-preventivo.ts) */
+  privacy?: RispostePrivacy;
 };
 
 // ── LO STAGE DAL BUDGET (soglie del modulo SW01) ────────────────────────

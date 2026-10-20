@@ -33,6 +33,8 @@ import {
 } from "@/components/assegnato-a";
 import { ScegliServizio } from "@/components/scegli-servizio";
 import { ObiettiviDelCliente } from "@/components/obiettivi-preventivo";
+import { PrivacyDelCliente } from "@/components/privacy-preventivo";
+import { eSito, licenzaDelCliente, propostePrivacy } from "@/lib/privacy-preventivo";
 import { useServizi, ricorrenteMensileDi } from "@/lib/servizi-store";
 import {
   usePreventivo,
@@ -188,7 +190,31 @@ export function PreventivoBuilder() {
   // Il cliente è obbligatorio e va preso dall'anagrafica: se manca, invece di
   // non fare nulla il preventivo lo dice.
   const [errCliente, setErrCliente] = useState("");
+  // la privacy (20/10/2026): cosa manca per salvare
+  const [errPrivacy, setErrPrivacy] = useState("");
   const [nuovaAzienda, setNuovaAzienda] = useState(false);
+  // 🔒 LA PRIVACY (20/10/2026): la licenza che il cliente ha già, se nel
+  // preventivo c'è un nostro sito (vuole Elmo) e cosa manca per salvare
+  const licenzaCliente = licenzaDelCliente(
+    prev.clienteId,
+    inviati,
+    (p) => statoPreventivo(p) === "accettato",
+    prev.idArchivio,
+  );
+  const conSito = prev.righe.some((r) =>
+    eSito(servizi.find((s) => s.codice === r.codice)?.categoria),
+  );
+  const privacyMancante = () => {
+    const { blocchi } = propostePrivacy(prev.obiettivi?.privacy ?? {}, {
+      codici: prev.righe.map((r) => r.codice),
+      conSito,
+      licenzaCliente: licenzaCliente?.taglia,
+    });
+    setErrPrivacy(blocchi.join(" "));
+    if (blocchi.length && typeof window !== "undefined")
+      document.getElementById("riquadro-privacy")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return blocchi.length > 0;
+  };
   const clienteMancante = () => {
     if (prev.clienteId) return false;
     setErrCliente(
@@ -393,12 +419,13 @@ export function PreventivoBuilder() {
     // standard di casa non riscrive i preventivi già fatti
     condizioniPagamento: pagamentoTxt.trim() || undefined,
     // gli obiettivi del cliente (18/10/2026)
-    obiettivi: prev.obiettivi?.voci.length ? prev.obiettivi : undefined,
+    obiettivi: prev.obiettivi?.voci.length || prev.obiettivi?.privacy ? prev.obiettivi : undefined,
   });
 
   // Salva senza inviare: il preventivo compare in elenco come BOZZA.
   const salva = () => {
     if (clienteMancante()) return;
+    if (privacyMancante()) return;
     let id = prev.idArchivio;
     setEsitoVoci("");
     if (id) {
@@ -702,6 +729,39 @@ export function PreventivoBuilder() {
           })
         }
       />
+
+      {/* ── LA PRIVACY (20/10/2026): domande e prodotti PrivacyLab nella
+          taglia del cliente ─────────────────────────────────────────── */}
+      <div id="riquadro-privacy" className="space-y-1">
+        {errPrivacy && (
+          <p className="rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-600">
+            Non salvato. {errPrivacy}
+          </p>
+        )}
+        <PrivacyDelCliente
+          obiettivi={prev.obiettivi}
+          codiciInPreventivo={prev.righe.map((r) => r.codice)}
+          conSito={conSito}
+          licenzaCliente={licenzaCliente}
+          onCambia={(o) => {
+            setObiettivi(o);
+            setErrPrivacy("");
+          }}
+          onAggiungi={(s, quantita) => {
+            addRiga(
+              {
+                codice: s.codice,
+                nome: s.nome,
+                ricorrenza: (s.ricorrenza as Ricorrenza) || "una_tantum",
+                prezzoNetto: s.prezzoNetto ?? null,
+                descrizione: s.descrizione,
+              },
+              quantita,
+            );
+            setErrPrivacy("");
+          }}
+        />
+      </div>
 
       {/* ── LISTA PRODOTTI ─────────────────────────────────────────────── */}
       {vuoto ? (
