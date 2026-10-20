@@ -4,10 +4,12 @@ import type { NextConfig } from "next";
 // Regole che il sito dà al browser: non farsi mettere dentro pagine altrui,
 // non indovinare il tipo dei file, non passare l'indirizzo completo ad
 // altri siti, niente fotocamera/microfono.
-// La regola sulle FONTI FIDATE (CSP) per ora è in SOLA OSSERVAZIONE
-// (Report-Only): il browser non blocca niente, segnala soltanto a
-// /api/csp-segnalazione cosa avrebbe bloccato. Quando per qualche giorno
-// non arriva niente di strano, si toglie «-Report-Only» e diventa attiva.
+// La regola sulle FONTI FIDATE (CSP): dal 16/10 in sola osservazione
+// (Report-Only); dal 20/10/2026 ATTIVA, dopo 4 giorni di uso vero con zero
+// segnalazioni. Il browser BLOCCA ciò che non viene da qui sotto e lo
+// segnala comunque a /api/csp-segnalazione (tabella csp_segnalazioni):
+// se qualcosa smette di funzionare, lì si vede cosa. Per tornare alla
+// sola osservazione basta rimettere «-Report-Only» nel nome.
 // Le fonti esterne che il browser usa davvero (verificato 16/10/2026):
 // Supabase (dati e aggiornamenti in diretta), le miniature di SharePoint
 // (*.sharepoint.com, *.svc.ms), le mappe di OpenStreetMap con le ricerche
@@ -49,7 +51,7 @@ const nextConfig: NextConfig = {
     // in produzione
     if (process.env.NODE_ENV === "production") {
       sempre.push({
-        key: "Content-Security-Policy-Report-Only",
+        key: "Content-Security-Policy",
         value: fontiFidate,
       });
     }
