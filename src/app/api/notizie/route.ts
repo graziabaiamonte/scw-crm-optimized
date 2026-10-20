@@ -10,7 +10,12 @@
 // Riservata a chi è entrato col login (guardia-api).
 import { NextResponse } from "next/server";
 import { chiamanteAttivo } from "@/lib/guardia-api";
-import { clienteServizio, finestraDiAdesso } from "@/lib/notizie-server";
+import {
+  clienteServizio,
+  finestraDiAdesso,
+  fuoriArea,
+  preparaParoleArea,
+} from "@/lib/notizie-server";
 
 export async function GET() {
   const chi = await chiamanteAttivo();
@@ -25,8 +30,14 @@ export async function GET() {
     );
 
   const finestra = finestraDiAdesso();
-  const [{ data: notizie }, { data: aree }, { data: ultima }, { data: fatta }] =
-    await Promise.all([
+  const [
+    { data: notizie },
+    { data: aree },
+    { data: ultima },
+    { data: fatta },
+    { data: paroleDb },
+    { data: bloccateDb },
+  ] = await Promise.all([
       db
         .from("notizie")
         .select(
@@ -44,7 +55,23 @@ export async function GET() {
       finestra
         ? db.from("notizie_raccolte").select("id").eq("id", finestra).maybeSingle()
         : Promise.resolve({ data: null }),
+      db.from("notizie_parole_area").select("area_id, parola, tipo"),
+      db.from("notizie_fonti").select("dominio").eq("bloccata", true),
     ]);
+
+  // LE REGOLE NUOVE VALGONO ANCHE PER QUELLE GIÀ RACCOLTE (20/10/2026): una
+  // notizia fuori dal mestiere della sua area, o di una testata col veto,
+  // non si mostra più — senza cancellarla. Quelle tenute da parte restano.
+  const paroleArea = preparaParoleArea(
+    (paroleDb ?? []) as { area_id: string; parola: string; tipo: string }[],
+  );
+  const bloccate = new Set((bloccateDb ?? []).map((f) => f.dominio as string));
+  const visibili = (notizie ?? []).filter(
+    (n) =>
+      (n.tenuta_da ?? []).length > 0 ||
+      (!bloccate.has(n.dominio as string) &&
+        !fuoriArea(n.titolo as string, n.area_id as string, paroleArea)),
+  );
 
   return NextResponse.json({
     ok: true,
@@ -53,7 +80,7 @@ export async function GET() {
     aggiornataAt: ultima?.fatta_at ?? null,
     io: chi.nome,
     aree: aree ?? [],
-    notizie: (notizie ?? []).map((n) => ({
+    notizie: visibili.map((n) => ({
       id: n.id,
       titolo: n.titolo,
       link: n.link,

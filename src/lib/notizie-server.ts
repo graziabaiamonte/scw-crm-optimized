@@ -401,6 +401,61 @@ function centratura(titolo: string, ricerca: string): number {
   return parole.filter((p) => t.includes(p)).length / parole.length;
 }
 
+// ── IL VOCABOLARIO DI OGNI AREA (20/10/2026, blocco 101) ──────────────
+// Le operative hanno trovato sagre e sport in tv fra gli Eventi, cucine
+// fra la Grafica, «Revolut down» fra i Software, Garlasco fra la Privacy:
+// Google restituisce quel che vuole e il motore teneva tutto. Ora una
+// notizia sta in un'area solo se il titolo usa almeno UNA parola del suo
+// mestiere («serve») e nessuna di quelle che lì portano fuori strada
+// («evita»). Le liste stanno nella tabella notizie_parole_area.
+// Una parola si cerca dall'INIZIO di una parola del titolo, senza accenti
+// («pericolos» prende «pericolosi»); quelle fino a 4 lettere, o scritte con
+// «=» davanti, devono essere intere («ai» non prende «aiuto»).
+
+export type ParoleArea = Map<string, { serve: RegExp[]; evita: RegExp[] }>;
+
+const senzaAccenti = (t: string) =>
+  t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’']/g, " ");
+
+function regolaParola(parola: string): RegExp {
+  let p = senzaAccenti(parola.trim());
+  let intera = p.length <= 4;
+  if (p.startsWith("=")) {
+    p = p.slice(1);
+    intera = true;
+  }
+  const sicura = p.replace(/[.*+?^()|[\]{}\\$]/g, "\\$&");
+  return new RegExp(`(^|[^a-z0-9])${sicura}${intera ? "([^a-z0-9]|$)" : ""}`);
+}
+
+export function preparaParoleArea(
+  righe: { area_id: string; parola: string; tipo: string }[],
+): ParoleArea {
+  const out: ParoleArea = new Map();
+  for (const r of righe) {
+    if (!r.parola?.trim()) continue;
+    const a = out.get(r.area_id) ?? { serve: [], evita: [] };
+    (r.tipo === "evita" ? a.evita : a.serve).push(regolaParola(r.parola));
+    out.set(r.area_id, a);
+  }
+  return out;
+}
+
+/** Perché un titolo NON sta in quell'area (null = ci sta). Un'area senza
+ *  vocabolario tiene tutto, come prima. */
+export function fuoriArea(
+  titolo: string,
+  areaId: string,
+  pa: ParoleArea | undefined,
+): "evita" | "fuori" | null {
+  const a = pa?.get(areaId);
+  if (!a) return null;
+  const t = senzaAccenti(titolo);
+  if (a.evita.some((r) => r.test(t))) return "evita";
+  if (a.serve.length > 0 && !a.serve.some((r) => r.test(t))) return "fuori";
+  return null;
+}
+
 // ── LA RACCOLTA ─────────────────────────────────────────────────────────
 
 const ORE_MASSIME = 96; // più vecchia di quattro giorni: fuori
@@ -428,6 +483,8 @@ export type Contesto = {
   fonti: Fonte[];
   /** parole che buttano fuori una notizia (tabella notizie_esclusioni) */
   escluse: string[];
+  /** il vocabolario di ogni area (notizie_parole_area) */
+  paroleArea?: ParoleArea;
   /** dominio → quante volte è uscito in rassegna negli ultimi giorni */
   usciteRecenti: Map<string, number>;
   /** per far ruotare i canali a turno fra un giro e l'altro */
@@ -450,6 +507,8 @@ export type Dettaglio = {
     parolaVietata: number;
     esteroSenzaConferma: number;
     ingleseFuoriTema: number;
+    /** il titolo non usa le parole dell'area, o ne usa una da evitare */
+    fuoriArea: number;
   };
   storieUnite: number;
 };
@@ -483,6 +542,7 @@ export async function raccogli(
       parolaVietata: 0,
       esteroSenzaConferma: 0,
       ingleseFuoriTema: 0,
+      fuoriArea: 0,
     },
     storieUnite: 0,
   };
@@ -659,6 +719,13 @@ export async function raccogli(
     // che risponde davvero all'argomento.
     if (g.lingua === "en" && g.centratura < 0.5) {
       conto.scartate.ingleseFuoriTema += 1;
+      continue;
+    }
+
+    // IL MESTIERE DELL'AREA (20/10/2026): fuori le sagre dagli Eventi,
+    // le cucine dalla Grafica, i «down» dai Software
+    if (fuoriArea(migliore.titolo, g.areaId, c.paroleArea)) {
+      conto.scartate.fuoriArea += 1;
       continue;
     }
 

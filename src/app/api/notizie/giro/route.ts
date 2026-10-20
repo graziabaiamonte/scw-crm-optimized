@@ -20,6 +20,7 @@ import {
   clienteServizio,
   finestraDiAdesso,
   pesoAggiornato,
+  preparaParoleArea,
   raccogli,
   trovaFeed,
   type Fonte,
@@ -79,6 +80,7 @@ async function giro(db: Db, finestra: string): Promise<number> {
     { data: inVetrina },
     { count },
     { data: escluseDb },
+    { data: paroleDb },
   ] = await Promise.all([
     db.from("notizie_ricerche").select("area_id, testo, lingua").eq("attiva", true),
     db
@@ -87,6 +89,8 @@ async function giro(db: Db, finestra: string): Promise<number> {
     db.from("notizie").select("dominio"),
     db.from("notizie_raccolte").select("id", { count: "exact", head: true }),
     db.from("notizie_esclusioni").select("parola"),
+    // il vocabolario di ogni area (blocco 101): senza la tabella resta vuoto
+    db.from("notizie_parole_area").select("area_id, parola, tipo"),
   ]);
 
   const ricerche: Ricerca[] = (ricercheDb ?? []).map((r) => ({
@@ -119,6 +123,7 @@ async function giro(db: Db, finestra: string): Promise<number> {
     ricerche,
     fonti,
     escluse: (escluseDb ?? []).map((e) => e.parola as string),
+    paroleArea: preparaParoleArea((paroleDb ?? []) as { area_id: string; parola: string; tipo: string }[]),
     usciteRecenti,
     giro: count ?? 0,
   });
