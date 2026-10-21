@@ -200,6 +200,10 @@ export type Piano = {
   /** Il mese di LAVORO che il piano copre, "2026-10". */
   mese: string;
   righe: RigaPiano[];
+  /** L'ORDINE SCELTO A MANO (21/10/2026, blocco 104): le operative hanno
+   *  trascinato le righe dove volevano, quindi il piano non si riordina più
+   *  da solo per data (le righe nuove però vanno vicino alla loro data). */
+  ordineManuale?: boolean;
   stato: StatoPiano;
   /** L'OBIETTIVO del piano (19/08/2026, dal PED aziendale): lead generation,
    *  visibilità, nuovi rivenditori… Dice al cliente e a chi lavora PERCHÉ
@@ -446,6 +450,82 @@ export function updateRigaPiano(
             ),
           }
         : p,
+    ),
+  );
+}
+
+// ── L'ORDINE DELLE RIGHE (21/10/2026, richiesta delle operative) ──────
+// Una riga nuova finiva sempre in fondo, anche con una data di prima.
+// Ora le righe stanno in ordine di data (quelle senza data in fondo); chi
+// vuole le trascina dove preferisce, e da lì il piano tiene quell'ordine.
+
+const dataDi = (r: RigaPiano) => r.data ?? "";
+
+/** Le righe in ordine di data, senza rimescolare quelle dello stesso giorno. */
+export function righePerData(righe: RigaPiano[]): RigaPiano[] {
+  return righe
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => {
+      const da = dataDi(a.r);
+      const db = dataDi(b.r);
+      if (!da !== !db) return da ? -1 : 1; // senza data in fondo
+      return da.localeCompare(db) || a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+
+export function inOrdineDiData(righe: RigaPiano[]): boolean {
+  return righePerData(righe).every((r, i) => r.id === righe[i].id);
+}
+
+/** Rimette tutto il piano in ordine di data (e torna «automatico»). */
+export function ordinaPianoPerData(pianoId: string) {
+  write(
+    read().map((p) =>
+      p.id === pianoId
+        ? { ...p, righe: righePerData(p.righe), ordineManuale: false }
+        : p,
+    ),
+  );
+}
+
+/** Una riga sola al suo posto per data, senza toccare l'ordine delle
+ *  altre (vale anche nei piani ordinati a mano). */
+export function mettiRigaAlPosto(pianoId: string, rigaId: string) {
+  const p = read().find((x) => x.id === pianoId);
+  const riga = p?.righe.find((r) => r.id === rigaId);
+  if (!p || !riga) return;
+  const altre = p.righe.filter((r) => r.id !== rigaId);
+  const d = dataDi(riga);
+  const dove = d
+    ? altre.findIndex((r) => !dataDi(r) || dataDi(r) > d)
+    : -1;
+  const righe =
+    dove < 0 ? [...altre, riga] : [...altre.slice(0, dove), riga, ...altre.slice(dove)];
+  if (righe.every((r, i) => r.id === p.righe[i].id)) return; // già lì
+  write(read().map((x) => (x.id === pianoId ? { ...x, righe } : x)));
+}
+
+/** IL TRASCINAMENTO: la riga va prima (o dopo) di quella su cui la si
+ *  lascia, e il piano tiene l'ordine scelto. */
+export function spostaRigaPiano(
+  pianoId: string,
+  rigaId: string,
+  versoId: string,
+  dopo: boolean,
+) {
+  if (rigaId === versoId) return;
+  const p = read().find((x) => x.id === pianoId);
+  const riga = p?.righe.find((r) => r.id === rigaId);
+  if (!p || !riga) return;
+  const altre = p.righe.filter((r) => r.id !== rigaId);
+  const i = altre.findIndex((r) => r.id === versoId);
+  if (i < 0) return;
+  const dove = dopo ? i + 1 : i;
+  const righe = [...altre.slice(0, dove), riga, ...altre.slice(dove)];
+  write(
+    read().map((x) =>
+      x.id === pianoId ? { ...x, righe, ordineManuale: true } : x,
     ),
   );
 }

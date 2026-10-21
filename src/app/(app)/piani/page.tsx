@@ -37,6 +37,10 @@ import {
   updateRigaPiano,
   removeRigaPiano,
   updatePiano,
+  inOrdineDiData,
+  ordinaPianoPerData,
+  mettiRigaAlPosto,
+  spostaRigaPiano,
   segnaInviato,
   segnaDaRivedere,
   righeDaApprovare,
@@ -240,6 +244,17 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
   useEffect(() => {
     if (campagnaGoogle) assicuraSezioniCampagna(p.id);
   }, [campagnaGoogle, p.id, p.righe.length]);
+  // IN ORDINE DI DATA (21/10/2026): un piano non ordinato a mano si
+  // rimette in ordine quando lo si apre — una volta, non mentre si scrive
+  // una data (la riga salterebbe sotto le dita)
+  useEffect(() => {
+    if (!campagnaGoogle && !p.ordineManuale && !inOrdineDiData(p.righe))
+      ordinaPianoPerData(p.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id]);
+  // IL TRASCINAMENTO: quale riga si sta spostando e su quale passa sopra
+  const [trascinata, setTrascinata] = useState<string | null>(null);
+  const [sopra, setSopra] = useState<{ id: string; dopo: boolean } | null>(null);
   const lavori = useLavori();
   const giro: Lavoro | undefined = lavori.find((l) => l.id === p.lavoroId);
   // LE MODIFICHE DOPO L'OK (01/10/2026): gli step duplicati in calendario
@@ -531,6 +546,16 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
           {campagnaSocial ? "Aggiungi annuncio" : "Aggiungi riga"}
         </button>
         )}
+        {p.ordineManuale && p.righe.length > 1 && (
+          <button
+            type="button"
+            onClick={() => ordinaPianoPerData(p.id)}
+            title="Le righe sono nell'ordine scelto a mano: tornano in ordine di data"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          >
+            Rimetti in ordine di data
+          </button>
+        )}
         {/* Il PDF da mandare al cliente: stessa tabella, più le caselle da
             spuntare riga per riga e quella finale su tutto il piano. */}
         <a
@@ -699,6 +724,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
         <table className="w-full min-w-[1100px] text-[10px]">
           <thead className="bg-slate-50 text-[9px] uppercase tracking-wide text-slate-400">
             <tr>
+              <th className="w-4 px-0 py-1" aria-label="Sposta" />
               <th className="w-[68px] px-1.5 py-1 text-left font-medium">
                 {campagnaSocial ? "Periodo" : email ? "Mese" : "Giorno"}
               </th>
@@ -733,7 +759,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
             {p.righe.length === 0 && (
               <tr>
                 <td
-                  colSpan={email ? 6 : blog || campagnaSocial ? 8 : 9}
+                  colSpan={email ? 7 : blog || campagnaSocial ? 9 : 10}
                   className="px-3 py-8 text-center text-slate-400"
                 >
                   Piano vuoto: aggiungi la prima riga.
@@ -741,7 +767,46 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
               </tr>
             )}
             {p.righe.map((r) => (
-              <tr key={r.id} className="border-t border-slate-100 align-top">
+              <tr
+                key={r.id}
+                draggable={trascinata === r.id}
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = "move";
+                  e.dataTransfer.setData("text/plain", r.id);
+                }}
+                onDragOver={(e) => {
+                  if (!trascinata || trascinata === r.id) return;
+                  e.preventDefault();
+                  const box = e.currentTarget.getBoundingClientRect();
+                  const dopo = e.clientY > box.top + box.height / 2;
+                  if (sopra?.id !== r.id || sopra.dopo !== dopo) setSopra({ id: r.id, dopo });
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (trascinata && sopra) spostaRigaPiano(p.id, trascinata, sopra.id, sopra.dopo);
+                  setTrascinata(null);
+                  setSopra(null);
+                }}
+                onDragEnd={() => {
+                  setTrascinata(null);
+                  setSopra(null);
+                }}
+                className={cn(
+                  "border-t border-slate-100 align-top",
+                  trascinata === r.id && "opacity-40",
+                  sopra?.id === r.id && (sopra.dopo ? "border-b-2 border-b-blue-500" : "border-t-2 border-t-blue-500"),
+                )}
+              >
+                <td
+                  className="cursor-grab select-none px-0.5 py-1.5 text-center text-slate-300 hover:text-slate-600 active:cursor-grabbing"
+                  title="Trascina per spostare la riga"
+                  onMouseDown={() => setTrascinata(r.id)}
+                  onMouseUp={() => {
+                    if (!sopra) setTrascinata(null);
+                  }}
+                >
+                  ⠿
+                </td>
                 <td className="px-1.5 py-1">
                   {email ? (
                     /* l'Email Marketing va per MESE, non per giorno */
@@ -755,6 +820,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                             : undefined,
                         })
                       }
+                      onBlur={() => mettiRigaAlPosto(p.id, r.id)}
                       className="input min-w-[8.5rem] px-1 py-0.5 text-[10px]"
                     />
                   ) : (
@@ -770,6 +836,7 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                           : undefined,
                       })
                     }
+                    onBlur={() => mettiRigaAlPosto(p.id, r.id)}
                     className="input px-1 py-0.5 text-[10px]"
                   />
                   {campagnaSocial ? (

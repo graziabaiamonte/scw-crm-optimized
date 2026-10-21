@@ -954,6 +954,8 @@ const TABELLE: Tabella[] = [
       ["rispostaAt", "risposta_at"],
       ["approvatoAt", "approvato_at"],
       ["giriDiModifiche", "giri_di_modifiche", 0],
+      // 21/10/2026: l'ordine delle righe scelto a mano (blocco 104)
+      ["ordineManuale", "ordine_manuale", false],
       ["creatoAt", "creato_at"],
       ["creatoDaId", "creato_da_id"],
       ["creatoDaNome", "creato_da_nome"],
