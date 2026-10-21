@@ -38,6 +38,9 @@ const APERTE = [
   // la persona sceglie la sua password (16/10/2026): la rotta controlla da
   // sé la sessione, e chi deve cambiarla non ha ancora il secondo passaggio
   "/api/accessi/cambia-password",
+  // la copia notturna (21/10/2026): la chiama Vercel, senza login — la
+  // rotta vuole il segreto CRON_SECRET, chiunque altro riceve 401
+  "/api/backup/notte",
 ];
 
 export async function proxy(request: NextRequest) {

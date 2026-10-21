@@ -118,6 +118,12 @@ async function gettone(
   return { ok: true, dati: dati.access_token };
 }
 
+/** Il gettone dell'app Archivio clienti, per chi scrive nel sito Dati
+ *  Clienti da fuori di qui (la copia notturna, 21/10/2026). */
+export async function gettoneArchivio(): Promise<EsitoSharePoint<string>> {
+  return gettone("archivio");
+}
+
 async function chiedi<T>(
   token: string,
   percorso: string,
