@@ -44,7 +44,8 @@ export async function GET() {
           "id, titolo, link, dominio, fonte_nome, area_id, lingua, pubblicata_at, punteggio, motivo, riprese, aperta_da, tenuta_da",
         )
         .order("punteggio", { ascending: false })
-        .limit(200),
+        // TUTTE (la pulizia le tiene a una settimana): si filtrano qui sotto
+        .limit(1000),
       db.from("aree_operative").select("id, nome").order("nome"),
       db
         .from("notizie_raccolte")
@@ -66,12 +67,26 @@ export async function GET() {
     (paroleDb ?? []) as { area_id: string; parola: string; tipo: string }[],
   );
   const bloccate = new Set((bloccateDb ?? []).map((f) => f.dominio as string));
-  const visibili = (notizie ?? []).filter(
+  const inTema = (notizie ?? []).filter(
     (n) =>
       (n.tenuta_da ?? []).length > 0 ||
       (!bloccate.has(n.dominio as string) &&
         !fuoriArea(n.titolo as string, n.area_id as string, paroleArea)),
   );
+  // OGNI AREA HA IL SUO SPAZIO (21/10/2026): prendendo le prime 200 per
+  // punteggio, l'Intelligenza Artificiale (che di notizie ne fa tantissime)
+  // se ne prendeva 141 e Strategia, Software, Siti restavano con 1-3 pur
+  // avendone 20 buone. Ora al massimo PER_AREA a testa, le tenute sempre.
+  const PER_AREA = 25;
+  const contate = new Map<string, number>();
+  const visibili = inTema.filter((n) => {
+    if ((n.tenuta_da ?? []).length > 0) return true;
+    const k = n.area_id as string;
+    const quante = contate.get(k) ?? 0;
+    if (quante >= PER_AREA) return false;
+    contate.set(k, quante + 1);
+    return true;
+  });
 
   return NextResponse.json({
     ok: true,
