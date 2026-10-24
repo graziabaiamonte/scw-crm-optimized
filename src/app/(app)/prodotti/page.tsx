@@ -769,6 +769,26 @@ function SchedaServizio({
         hint="Solo avvisi: chi è qui riceve una notifica nella campana quando questa scheda cambia. Chi lavorerà i progetti si decide in «Chi lo lavora», qui sotto."
       />
 
+      {/* 🗓️ SCADENZA TECNICA (24/10/2026): i rinnovi li vedono anche gli operativi */}
+      {isAdmin && (
+        <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+          <input
+            type="checkbox"
+            checked={!!s.scadenzaTecnica}
+            onChange={(e) => aggiorna({ scadenzaTecnica: e.target.checked || undefined })}
+            className="mt-0.5"
+          />
+          <span>
+            <span className="font-semibold text-slate-800">Scadenza tecnica</span>
+            <span className="block text-xs text-slate-500">
+              I rinnovi e le consegne di questo prodotto (hosting, dominio, email,
+              licenze…) li vedono nelle Scadenze anche gli operativi, così si
+              ricordano di rinnovare. Senza la spunta li vede solo la Proprietà.
+            </span>
+          </span>
+        </label>
+      )}
+
       {/* Tempo di realizzo */}
       <div className="rounded-lg border border-slate-200 bg-white p-3">
         <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">

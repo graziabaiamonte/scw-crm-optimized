@@ -343,6 +343,8 @@ const TABELLE: Tabella[] = [
       ["prezzoNetto", "prezzo_netto"],
       ["prezzoAcquisto", "prezzo_acquisto"],
       ["tempoOverride", "tempo_override"],
+      // 24/10/2026: i suoi rinnovi li vedono anche gli operativi (blocco 111)
+      ["scadenzaTecnica", "scadenza_tecnica", false],
       ["custom", "custom", false],
       ["ritirato", "ritirato", false],
       ["ritiratoIl", "ritirato_il"],

@@ -47,6 +47,10 @@ export type Servizio = {
   checklistAvvio?: string[]; // (vecchio) punti cardine PRIMA di iniziare
   checklistChiusura?: string[]; // (vecchio) punti per l'ok definitivo
   tempoOverride?: number; // ore impostate a mano (vince sulla formula)
+  /** SCADENZA TECNICA (24/10/2026, blocco 111): i rinnovi di questo
+   *  prodotto (hosting, dominio, email, licenze, PrivacyLab…) li vedono
+   *  nelle Scadenze anche gli operativi, non solo la Proprietà. */
+  scadenzaTecnica?: boolean;
   custom?: boolean; // creato a mano (non dal catalogo)
   // RITIRATO DAL CATALOGO (10/09/2026): non si vede più nell'elenco né nella
   // ricerca del preventivo, ma resta in vita per i preventivi e i progetti

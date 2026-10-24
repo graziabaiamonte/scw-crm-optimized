@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock } from "lucide-react";
+import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock, CalendarRange } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
@@ -107,14 +107,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       : [];
   const navGruppo =
     sezioni.length > 0 ? navDaSezioni(sezioni) : navFor(role, capabilities);
-  // LO SCADENZIARIO (10/10/2026): è di Stefano, nel menù c'è solo per lui
+  // LE SCADENZE (24/10/2026, fase 5): per tutti — la pagina mostra a ognuno
+  // le sue (contratti ed economiche alla Proprietà, tecniche anche agli
+  // operativi). LO SCADENZIARIO (10/10/2026) è di Stefano, solo per lui.
+  const conScadenze = [
+    ...navGruppo,
+    { href: "/scadenze", label: "Scadenze", icon: CalendarRange },
+  ];
   const nav =
     chiSeiOra?.id === STEFANO_ID
       ? [
-          ...navGruppo,
+          ...conScadenze,
           { href: "/scadenziario", label: "Scadenziario", icon: CalendarClock },
         ]
-      : navGruppo;
+      : conScadenze;
   // PERMESSO DI ENTRARE: nascondere la voce dal menu non basta, perché ai
   // record si arriva anche dai link delle notifiche. Qui la pagina viene
   // sostituita da un avviso, così la notifica resta leggibile ma il contenuto
