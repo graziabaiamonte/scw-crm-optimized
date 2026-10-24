@@ -769,6 +769,33 @@ function SchedaServizio({
         hint="Solo avvisi: chi è qui riceve una notifica nella campana quando questa scheda cambia. Chi lavorerà i progetti si decide in «Chi lo lavora», qui sotto."
       />
 
+      {/* 🔁 GLI STEP DEL RINNOVO (24/10/2026): il lavoro di ogni anno dopo il primo */}
+      {isAdmin && (s.ricorrenza === "annuale" || s.scadenzaTecnica) && (
+        <div className="rounded-lg border border-slate-200 bg-white p-3 text-sm">
+          <span className="font-semibold text-slate-800">Step del rinnovo</span>
+          <span className="block text-xs text-slate-500">
+            Ogni anno, quando la voce si rinnova, nasce da solo il lavoro di rinnovo con
+            questi step (uno per riga), nella sveglia di chi lavora la voce. Se è vuoto,
+            nasce con un solo step «Rinnovare «{s.nome}»».
+          </span>
+          <textarea
+            defaultValue={(s.stepRinnovo ?? []).join("\n")}
+            key={s.codice}
+            onBlur={(e) =>
+              aggiorna({
+                stepRinnovo: e.target.value
+                  .split("\n")
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+              })
+            }
+            rows={4}
+            placeholder={"Rinnovo della licenza sul portale\nVerifica annuale col cliente"}
+            className="mt-2 w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm"
+          />
+        </div>
+      )}
+
       {/* 🗓️ SCADENZA TECNICA (24/10/2026): i rinnovi li vedono anche gli operativi */}
       {isAdmin && (
         <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm">

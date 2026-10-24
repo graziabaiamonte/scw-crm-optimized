@@ -25,10 +25,13 @@ export function chiaveProgetto(x: {
   pezzo?: unknown;
   giro?: unknown;
   mese?: unknown;
+  rinnovo?: unknown;
 }): string | null {
   const prev = x.preventivo ? String(x.preventivo) : "";
   const codice = x.codice ? String(x.codice) : "";
   if (!prev || !codice) return null; // un progetto fatto a mano: niente regola
+  // il lavoro di rinnovo di una voce annuale (24/10/2026): uno per anniversario
+  if (x.rinnovo) return `${prev}|${codice}|R${String(x.rinnovo)}`;
   if (codice === CODICE_REPORT_DOPPI)
     return x.mese ? `${prev}|${codice}|${String(x.mese)}` : null;
   return `${prev}|${codice}|${Number(x.pezzo ?? 1)}|${Number(x.giro ?? 0)}`;
@@ -42,6 +45,7 @@ export const chiaveDaLocale = (l: Record<string, unknown>) =>
     pezzo: l.numeroPezzo,
     giro: l.numeroGiro,
     mese: l.mese,
+    rinnovo: l.rinnovoDel,
   });
 
 /** Dalla riga com'è nel database (nomi delle colonne). */
@@ -52,6 +56,7 @@ export const chiaveDaDb = (r: Record<string, unknown>) =>
     pezzo: r.numero_pezzo,
     giro: r.numero_giro,
     mese: r.mese,
+    rinnovo: r.rinnovo_del,
   });
 
 /** Un progetto appena nato che nessuno ha ancora toccato: farlo cadere non

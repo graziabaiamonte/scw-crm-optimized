@@ -355,6 +355,8 @@ const TABELLE: Tabella[] = [
       ["giorniPreparazione", "giorni_preparazione"],
       ["giorniOkCliente", "giorni_ok_cliente"],
       ["sottoTask", "sotto_task", []],
+      // 24/10/2026: gli step del rinnovo annuale (blocco 113)
+      ["stepRinnovo", "step_rinnovo", []],
       ["checklistAvvio", "checklist_avvio", []],
       ["checklistChiusura", "checklist_chiusura", []],
       ["creatoDaId", "creato_da_id"],
@@ -850,6 +852,8 @@ const TABELLE: Tabella[] = [
       ["mese", "mese"],
       ["numeroGiro", "numero_giro"],
       ["giriTotali", "giri_totali"],
+      // 24/10/2026: il lavoro di rinnovo di una voce annuale (blocco 113)
+      ["rinnovoDel", "rinnovo_del"],
       // 24/08/2026: la catena delle campagne (una si sblocca dopo l'altra)
       ["sbloccaDopoId", "sblocca_dopo_id"],
       ["apreIl", "apre_il"],
@@ -2181,7 +2185,7 @@ async function fermaProgettiDoppi(
   for (let i = 0; i < preventivi.length; i += 50) {
     const { data, error } = await supabase
       .from("progetti")
-      .select("id, preventivo_id, servizio_codice, numero_pezzo, numero_giro, mese")
+      .select("id, preventivo_id, servizio_codice, numero_pezzo, numero_giro, mese, rinnovo_del")
       .in("preventivo_id", preventivi.slice(i, i + 50));
     // il database non risponde: si spinge come sempre
     if (error) return false;

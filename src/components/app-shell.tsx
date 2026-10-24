@@ -14,6 +14,7 @@ import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti"
 import { MotoreScadenziario } from "@/components/motore-scadenziario";
 import { AvvisoAttesaCliente } from "@/components/avviso-attesa-cliente";
 import { AvvisoDecisioni } from "@/components/coda-decisioni";
+import { MotoreRinnovi } from "@/components/motore-rinnovi";
 import { DomandaOre } from "@/components/domanda-ore";
 import { SpiaTimer } from "@/components/timer-step";
 import { STEFANO_ID } from "@/lib/scadenziario";
@@ -367,6 +368,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AvvisoAttesaCliente />
       {/* ✋ le decisioni nuove della coda, nella campana della Proprietà */}
       <AvvisoDecisioni />
+      {/* 🔁 il lavoro di rinnovo delle voci annuali, quando è il momento */}
+      <MotoreRinnovi />
       <DomandaOre />
 
       {/* RELAZIONI — colonna di destra: compare quando si sta guardando una

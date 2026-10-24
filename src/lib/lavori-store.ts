@@ -200,6 +200,10 @@ export type Lavoro = {
   /** Il mese che questo giro copre, in formato "2026-09". */
   mese?: string;
   numeroGiro?: number; // 3 di 24
+  /** IL LAVORO DI RINNOVO di una voce annuale (24/10/2026, blocco 113):
+   *  l'anniversario a cui si riferisce (aaaa-mm-gg). Non è un «giro»: le
+   *  serie mensili e i loro allineamenti non lo toccano. */
+  rinnovoDel?: string;
   giriTotali?: number;
   /** STORICO: il vecchio «mese di avvio» (tolto il 28/08/2026, quando il
    *  piano ha smesso di essere un cancello). Nessuno lo legge più. */
@@ -1588,6 +1592,8 @@ export function allineaTitoli(
   const rinominati: { id: string; nome: string }[] = [];
   const tutti = read();
   const nuovi = tutti.map((l) => {
+    // i lavori di rinnovo hanno il loro titolo («Rinnovo … 2027»): non si toccano
+    if (l.rinnovoDel) return l;
     if (l.preventivoId !== preventivoId || !l.servizioCodice || eProgettoReport(l)) return l;
     const elenco = nomi.get(l.servizioCodice);
     const nome = elenco?.[(l.numeroPezzo ?? 1) - 1]?.trim();
