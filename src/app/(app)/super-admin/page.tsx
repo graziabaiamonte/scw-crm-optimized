@@ -46,6 +46,7 @@ import { cn } from "@/lib/utils";
 import { difettoPassword, MINIMO_PASSWORD } from "@/lib/regole-password";
 import { PannelloScadenzeContratti } from "@/components/avvisi-scadenza-contratti";
 import { PannelloCollegamenti } from "@/components/salute-collegamenti";
+import { PannelloPeriodi } from "@/components/periodo-voce";
 import { PannelloObiettivi } from "@/components/libreria-obiettivi";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
@@ -124,6 +125,8 @@ const TABS: Tab[] = [
   { key: "parametri", label: "Parametri" },
   // I CONTRATTI (08/10/2026): scadenze, rinnovo automatico e giri a confronto
   { key: "contratti", label: "Contratti" },
+  // I PERIODI DELLE VOCI (24/10/2026, fase 1): quelle da guardare una volta
+  { key: "periodi", label: "Periodi delle voci" },
   // LA SALUTE DEI COLLEGAMENTI (13/10/2026): doppioni, cartelle SharePoint
   // e nomi da sistemare (l'avviso arriva da solo ogni giorno)
   { key: "collegamenti", label: "Salute dei collegamenti" },
@@ -196,6 +199,7 @@ export default function SuperAdminPage() {
       {tab === "obiettivi" && <PannelloObiettivi />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "contratti" && <PannelloScadenzeContratti />}
+      {tab === "periodi" && <PannelloPeriodi />}
       {tab === "collegamenti" && <PannelloCollegamenti />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}

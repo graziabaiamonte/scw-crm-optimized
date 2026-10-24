@@ -791,6 +791,8 @@ const TABELLE: Tabella[] = [
           ["scadenza", "scadenza"],
           ["scontoId", "sconto_id"],
           ["scontoPct", "sconto_pct"],
+          // 24/10/2026: il periodo della voce corretto a mano (blocco 109)
+          ["periodo", "periodo"],
         ],
       },
     ],

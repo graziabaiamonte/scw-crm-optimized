@@ -24,6 +24,7 @@ const nomeAziendaViva = (id?: string) => {
 };
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/storico-commessa";
+import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
@@ -935,6 +936,12 @@ export function PreventivoBuilder() {
                 vedePrezzi={vedePrezzi}
                 sconti={sconti}
                 rifDoppiCodici={rifDoppiCodici}
+                periodo={
+                  // 📅 il periodo della voce, solo sui preventivi accettati
+                  inArchivio && r.id ? (
+                    <PeriodoDellaVoce p={inArchivio} r={r} puoCorreggere={role === "admin"} />
+                  ) : null
+                }
               />
             ))}
           </ul>
@@ -1399,8 +1406,11 @@ function RigaVoce({
   vedePrezzi,
   sconti,
   rifDoppiCodici,
+  periodo,
 }: {
   r: RigaPreventivo;
+  /** la riga del periodo della voce (preventivi accettati, 24/10/2026) */
+  periodo?: React.ReactNode;
   vedePrezzi: boolean;
   sconti: { id: string; nome: string; percentuale: number }[];
   /** i codici che compaiono su più di una voce: qui servono a tingere di
@@ -1630,6 +1640,7 @@ function RigaVoce({
           </>
         )}
       </div>
+      {periodo}
     </li>
   );
 }

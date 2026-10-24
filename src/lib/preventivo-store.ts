@@ -50,6 +50,22 @@ export type RigaPreventivo = {
   // già inviato non cambia valore se poi quello sconto viene modificato.
   scontoId?: string;
   scontoPct?: number;
+  /** IL PERIODO DELLA VOCE corretto a mano (24/10/2026, blocco 109): senza,
+   *  si calcola dal pagamento e dalle date del contratto (periodo-voce.ts).
+   *  Non cambia prezzi, PDF, giri né step. */
+  periodo?: PeriodoVoce;
+};
+
+/** Ogni quanto si ripete una voce (il suo periodo, non il pagamento). */
+export type OgniVoce = "una_volta" | "mese" | "trimestre" | "semestre" | "anno";
+export type PeriodoVoce = {
+  ogni?: OgniVoce;
+  /** date «aaaa-mm-gg» scritte a mano: vincono su quelle del contratto */
+  inizio?: string;
+  fine?: string;
+  /** «va bene così» detto una volta dalla Proprietà */
+  confermatoDa?: string;
+  confermatoAt?: string;
 };
 
 // IVA: 22% è quella normale; le altre servono per i casi particolari.
