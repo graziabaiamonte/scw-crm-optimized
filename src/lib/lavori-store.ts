@@ -2205,6 +2205,28 @@ export function lavoroGiaPartito(
   return { progetti: suoi.length, fatti, inCalendario, conTempo: tempi };
 }
 
+/** IL LAVORO GIÀ FATTO SU UNA VOCE del preventivo (24/10/2026, storico
+ *  delle revisioni): step spuntati e i loro minuti, su tutti i progetti
+ *  nati da quella voce (la SEO base compresa, che porta la stessa voce). */
+export function lavoroSullaVoce(
+  preventivoId: string,
+  voce: { id: string; codice: string },
+): { step: number; minuti: number } {
+  let step = 0;
+  let minuti = 0;
+  for (const l of read()) {
+    if (l.preventivoId !== preventivoId) continue;
+    const suo = l.rigaId ? l.rigaId === voce.id : l.servizioCodice === voce.codice;
+    if (!suo) continue;
+    for (const s of stepDi(l))
+      if (s.fatto && !s.saltato) {
+        step++;
+        minuti += s.minuti ?? 0;
+      }
+  }
+  return { step, minuti };
+}
+
 export function rimuoviProgettiDiPreventivo(preventivoId: string): string[] {
   const suoi = read().filter((l) => l.preventivoId === preventivoId);
   if (suoi.length > 0)

@@ -34,6 +34,7 @@ import {
 } from "@/lib/opportunita-store";
 import { personeDa, elencoGruppi, membriTotali } from "@/lib/gruppi-store";
 import { addNotifica } from "@/lib/notifiche-store";
+import { fotografaAccettazione } from "@/lib/revisioni-store";
 import { getServizioByCodice, sezioniDi } from "@/lib/servizi-store";
 import type { Destinazione, RigaPreventivo } from "@/lib/preventivo-store";
 
@@ -455,6 +456,10 @@ export function cambiaStatoPreventivo(
   // Chi segue il preventivo ("Assegnato a") lo trova nella campana: vale
   // per OGNI cambio di stato, anche fatto dalla tendina dell'elenco.
   const chiCambia = chiSeiAdesso();
+  // LA FOTOGRAFIA DELLA COMMESSA (24/10/2026, fase 1): all'«Accettato» si
+  // fissano voci, quantità, prezzi, sconti e durata
+  if (stato === "accettato" && prima !== "accettato")
+    fotografaAccettazione(read().find((x) => x.id === id) ?? p, chiCambia);
   if (prima !== stato) {
     const destinatari = personeDa(p.assegnatiA ?? [], elencoGruppi()).filter(
       (x) => x && x !== chiCambia?.id,

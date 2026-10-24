@@ -23,6 +23,13 @@ const nomeAziendaViva = (id?: string) => {
   return a ? (a.azienda || a.nome || "").trim() : "";
 };
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
+import { DomandaMotivo, StoricoCommessa } from "@/components/storico-commessa";
+import {
+  cambiamentiDaSalvare,
+  registraRevisione,
+  type Differenza,
+  type MotivoRevisione,
+} from "@/lib/revisioni-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -83,6 +90,7 @@ import {
 import {
   archiviaPreventivo,
   updateInviato,
+  getInviato,
   useArchivioPreventivi,
   cambiaStatoPreventivo,
   ostacoloALasciareAccettato,
@@ -188,6 +196,9 @@ export function PreventivoBuilder() {
   // le voci aggiunte a un preventivo GIÀ ACCETTATO (05/10/2026): quante
   // sono andate nella sveglia, oppure perché no
   const [esitoVoci, setEsitoVoci] = useState("");
+  // 📸 la modifica di un preventivo GIÀ ACCETTATO (24/10/2026): prima di
+  // salvare si chiede il motivo, e nasce una revisione della commessa
+  const [domandaMotivo, setDomandaMotivo] = useState<Differenza[] | null>(null);
   // Il cliente è obbligatorio e va preso dall'anagrafica: se manca, invece di
   // non fare nulla il preventivo lo dice.
   const [errCliente, setErrCliente] = useState("");
@@ -433,6 +444,26 @@ export function PreventivoBuilder() {
   const salva = () => {
     if (clienteMancante()) return;
     if (privacyMancante()) return;
+    // GIÀ ACCETTATO E CAMBIATO (voci, quantità, prezzi, sconti, durata,
+    // nomi): prima il motivo. Le descrizioni e i testi non chiedono niente.
+    if (inArchivio && statoPreventivo(inArchivio) === "accettato") {
+      const d = daArchiviare();
+      const diff = cambiamentiDaSalvare(inArchivio.id, inArchivio, {
+        righe: d.righe,
+        durataMesi: d.durataMesi,
+        scontoPct: d.scontoPct,
+      });
+      if (diff.length > 0) {
+        setDomandaMotivo(diff);
+        return;
+      }
+    }
+    salvaDavvero();
+  };
+  const salvaDavvero = (motivo?: { tipo: MotivoRevisione; testo: string }) => {
+    setDomandaMotivo(null);
+    // com'era prima di salvare: serve alla revisione
+    const primaDiSalvare = inArchivio;
     let id = prev.idArchivio;
     setEsitoVoci("");
     if (id) {
@@ -456,6 +487,16 @@ export function PreventivoBuilder() {
             }
           : {}),
       });
+      // la revisione della commessa, col motivo scelto
+      const dopo = getInviato(id);
+      if (motivo && primaDiSalvare && dopo)
+        registraRevisione({
+          prima: primaDiSalvare,
+          dopo,
+          motivoTipo: motivo.tipo,
+          motivo: motivo.testo,
+          chi: chiSei,
+        });
       // GIÀ ACCETTATO: le voci nuove diventano subito progetti nella
       // sveglia; quelle che avevano già il loro progetto non si toccano
       if (inArchivio && statoPreventivo(inArchivio) === "accettato") {
@@ -1004,6 +1045,14 @@ export function PreventivoBuilder() {
               <Check className="h-4 w-4" />
               {prev.idArchivio ? "Salva modifiche" : "Salva preventivo"}
             </button>
+            {domandaMotivo && (
+              <DomandaMotivo
+                differenze={domandaMotivo}
+                prezzi={vedePrezzi}
+                onConferma={(tipo, testo) => salvaDavvero({ tipo, testo })}
+                onAnnulla={() => setDomandaMotivo(null)}
+              />
+            )}
             {salvato && !esitoVoci && (
               <span className="self-center text-xs font-medium text-emerald-700">
                 Salvato.
@@ -1232,6 +1281,10 @@ export function PreventivoBuilder() {
       )}
       {/* ⏳ da quando a quando vale il contratto, e il rinnovo (08/10/2026) */}
       {inArchivio && <ScadenzaDelContratto p={inArchivio} />}
+      {/* 📸 la fotografia della commessa e le sue revisioni (24/10/2026) */}
+      {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
+        <StoricoCommessa preventivoId={inArchivio.id} prezzi={vedePrezzi} />
+      )}
     </section>
   );
 }

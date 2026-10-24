@@ -1397,6 +1397,29 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── LE REVISIONI DELLA COMMESSA (24/10/2026, blocco 107): una riga per
+  // fotografia o revisione, mai riscritta da due browser ──
+  {
+    chiave: "crm-revisioni",
+    tabella: "preventivo_revisioni",
+    colonne: [
+      ...BASE,
+      ["preventivoId", "preventivo_id"],
+      ["numero", "numero", 0],
+      ["tipo", "tipo", "revisione"],
+      ["motivoTipo", "motivo_tipo"],
+      ["motivo", "motivo"],
+      ["stato", "stato", "valida"],
+      ["voci", "voci", []],
+      ["durataMesi", "durata_mesi"],
+      ["scontoPct", "sconto_pct"],
+      ["differenze", "differenze"],
+      ["decisoDaId", "deciso_da_id"],
+      ["decisoDaNome", "deciso_da_nome"],
+      ["decisoAt", "deciso_at"],
+      ...FIRMA,
+    ],
+  },
   // ── IL DIARIO DELLE NOTE (13/10/2026, blocco 86): una riga per nota ──
   {
     chiave: "crm-note-diario",
