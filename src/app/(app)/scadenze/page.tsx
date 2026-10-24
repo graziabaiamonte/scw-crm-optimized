@@ -15,6 +15,7 @@ import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
 import { useLavori } from "@/lib/lavori-store";
 import { getServizioByCodice, useServizi } from "@/lib/servizi-store";
 import { scadenzeDelleCommesse, type Scadenza, type TipoScadenza } from "@/lib/scadenze-unico";
+import { CodaDecisioni } from "@/components/coda-decisioni";
 
 const TIPI: Record<TipoScadenza, { nome: string; colore: string }> = {
   contratto: { nome: "Contratto", colore: "bg-violet-50 text-violet-700" },
@@ -76,6 +77,9 @@ export default function PaginaScadenze() {
             : "Le scadenze tecniche dei clienti (hosting, dominio, email, licenze, PrivacyLab…): così ci si ricorda di rinnovare in tempo."}
         </p>
       </div>
+
+      {/* ✋ le domande a cui rispondere (solo la Proprietà) */}
+      {proprieta && <CodaDecisioni />}
 
       {scelte.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

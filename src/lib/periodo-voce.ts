@@ -99,12 +99,16 @@ export function periodoDi(
     // prima dell anniversario) si mostra lo stesso: solo oltre un mese
     // dalla fine il contratto è davvero finito prima
     prossima = fine && x.getTime() > fine.getTime() + 31 * 86_400_000 ? null : x;
+    // disdetta (risposta della coda decisioni): niente rinnovi da lì in poi
+    const disdetta = giorno(c?.disdettaDal);
+    if (prossima && disdetta && prossima >= disdetta) prossima = null;
   }
   const pezzi: string[] = [OGNI_LABELS[ogni]];
   if (ogni === "una_volta") pezzi.push(fine ? `consegna ${data(fine)}` : "consegna non scritta");
   else {
     pezzi.push(`dal ${data(inizio)}`);
-    pezzi.push(fine ? `fino al ${data(fine)}` : "senza una fine scritta");
+    if (c?.disdettaDal) pezzi.push(`disdetta dal ${data(giorno(c.disdettaDal))}`);
+    else pezzi.push(fine ? `fino al ${data(fine)}` : "senza una fine scritta");
     if (prossima) pezzi.push(`prossimo rinnovo ${data(prossima)}`);
   }
   return { ogni, inizio, fine, prossima, corretto, testo: pezzi.join(" · ") };

@@ -309,6 +309,8 @@ export async function rinnovoAutomatico(
       at: new Date().toISOString(),
       auto: true,
       perFine,
+      // nessuno ha detto «non ha disdetto»: si rinnova lo stesso, ma si vede
+      ...(p.confermaRinnovo?.perFine === perFine ? {} : { senzaConferma: true }),
     },
   ];
   const { data: scritte, error: errScrivi } = await sb

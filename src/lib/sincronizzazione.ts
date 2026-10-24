@@ -757,6 +757,8 @@ const TABELLE: Tabella[] = [
       // 24/10/2026: la cartella su SharePoint è già pronta (blocco 106)
       ["archiviatoAt", "archiviato_at"],
       ["rinnovi", "rinnovi"],
+      // 24/10/2026: «nessuna disdetta» confermato dalla Proprietà (blocco 112)
+      ["confermaRinnovo", "conferma_rinnovo"],
       // il contratto scritto, il rinnovo automatico, la disdetta (blocco 75)
       ["contrattoInizio", "contratto_inizio"],
       ["contrattoFine", "contratto_fine"],

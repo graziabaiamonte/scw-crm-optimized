@@ -940,7 +940,7 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
           {rinnovi
             .map(
               (r) =>
-                `${r.mesi} mesi il ${fmtGiorno(new Date(r.at))}${r.auto ? " (automatico)" : r.daNome ? ` (${r.daNome})` : ""}`,
+                `${r.mesi} mesi il ${fmtGiorno(new Date(r.at))}${r.auto ? (r.senzaConferma ? " (automatico, senza conferma)" : " (automatico)") : r.daNome ? ` (${r.daNome})` : ""}`,
             )
             .join(" · ")}
         </div>

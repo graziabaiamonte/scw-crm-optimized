@@ -146,6 +146,7 @@ export type PreventivoInviato = {
    *  avanti dei suoi mesi. La durata qui sopra resta quella del primo
    *  periodo, che è quella scritta nel contratto. */
   rinnovi?: RinnovoContratto[];
+  confermaRinnovo?: ConfermaRinnovo;
   assegnatiA?: string[]; // persone/gruppi del CRM da tenere informati
   data: string; // ISO
   /** QUANDO È STATO MANDATO al cliente: lo timbra da sé il passaggio di stato
@@ -172,6 +173,18 @@ export type RinnovoContratto = {
   /** la fine che questo rinnovo ha allungato (YYYY-MM-DD): impedisce di
    *  rinnovare due volte la stessa scadenza */
   perFine?: string;
+  /** rinnovato in automatico SENZA che nessuno abbia risposto alla domanda
+   *  «ha disdetto?» (24/10/2026, decisione D9) */
+  senzaConferma?: boolean;
+};
+
+/** LA RISPOSTA «NESSUNA DISDETTA» (24/10/2026, D9, blocco 112): 30 giorni
+ *  prima della fine la Proprietà conferma che il cliente non ha disdetto. */
+export type ConfermaRinnovo = {
+  perFine: string;
+  daId?: string;
+  daNome?: string;
+  at: string;
 };
 
 /** Una data + N mesi, a mezzanotte: il 31 gennaio + 1 mese è il 28 (o 29)

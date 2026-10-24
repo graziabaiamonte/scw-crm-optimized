@@ -66,6 +66,20 @@ export type PeriodoVoce = {
   /** «va bene così» detto una volta dalla Proprietà */
   confermatoDa?: string;
   confermatoAt?: string;
+  /** LE RISPOSTE DELLA CODA DECISIONI (24/10/2026, fase 5): per ogni
+   *  rinnovo («perData», aaaa-mm-gg) cosa si è risposto e chi */
+  esiti?: EsitoVoce[];
+  /** la voce disdetta: dal rinnovo di questa data non si rinnova più */
+  disdettaDal?: string;
+};
+
+export type EsitoVoce = {
+  perData: string;
+  domanda: "disdetta" | "privacy";
+  /** disdetta: «confermato» | «disdetto» · privacy: «uguali» | «cambiati» | «teniamo» */
+  esito: string;
+  daNome?: string;
+  at: string;
 };
 
 // IVA: 22% è quella normale; le altre servono per i casi particolari.

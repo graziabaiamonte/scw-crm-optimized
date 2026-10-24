@@ -16,6 +16,7 @@ import {
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
 import { periodoDi } from "@/lib/periodo-voce";
+import { giornoIso } from "@/lib/scadenze-contratti";
 import { statoDi, type Lavoro } from "@/lib/lavori-store";
 import type { Servizio } from "@/lib/servizi-store";
 
@@ -78,7 +79,9 @@ export function scadenzeDelleCommesse(params: {
           nota: disdetto
             ? "disdetto: non si rinnova"
             : p.rinnovoAutoMesi
-              ? `si rinnova da solo per ${p.rinnovoAutoMesi} mesi`
+              ? p.confermaRinnovo?.perFine === giornoIso(fine)
+                ? `si rinnova per ${p.rinnovoAutoMesi} mesi · confermato da ${p.confermaRinnovo.daNome ?? "?"}`
+                : `si rinnova da solo per ${p.rinnovoAutoMesi} mesi · nessuno ha ancora confermato`
               : "nessun rinnovo automatico: va deciso",
           tecnica: false,
         });
