@@ -38,7 +38,7 @@ import { durataEvento, minutiDi, type Evento } from "@/lib/eventi-store";
 import type { Compito } from "@/lib/compiti-store";
 import type { TempoStep } from "@/lib/tempi-step-store";
 import type { Contatto } from "@/lib/contatti-store";
-import type { Servizio } from "@/lib/servizi-store";
+import { MARGINE, type Servizio } from "@/lib/servizi-store";
 import type { CostoOrario, Incasso } from "@/lib/economia-store";
 
 export const COSTO_ORARIO_BASE = 35;
@@ -416,6 +416,17 @@ export type Filtri = {
   preventivoId?: string;
   stato?: StatoPagamento | "non_pagato";
 };
+
+/**
+ * IL TEMPO MASSIMO USATO (24/10/2026, fase 2, regola dell'utente): il tempo
+ * che possiamo fare è (venduto −40%) ÷ costo orario, quindi in euro il
+ * costo delle ore può arrivare al 60% del venduto. Questo è quanto se n'è
+ * usato, in %: oltre 100 si è lavorato più del previsto.
+ */
+export function tempoUsato(r: { costo: number; venduto: number }): number | null {
+  const massimo = r.venduto * (1 - MARGINE);
+  return massimo > 0 ? Math.round((r.costo / massimo) * 100) : null;
+}
 
 export type RigaRiepilogo = {
   chiave: string;

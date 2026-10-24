@@ -51,6 +51,7 @@ import {
   lavoriAZero,
   margine,
   marginePct,
+  tempoUsato,
   oreDiLavoro,
   conPagamento,
   PAGAMENTO_ORA_LABELS,
@@ -323,6 +324,7 @@ function SchedaReport() {
                 "Da incassare (€)": r.daIncassare,
                 "Margine (€)": margine(r),
                 "Margine %": marginePct(r) ?? "",
+                "Tempo massimo usato %": tempoUsato(r) ?? "",
               }
             : {}),
           ...(riferimento ? { "Venduto del servizio, intero (€)": r.vendutoServizio ?? 0 } : {}),
@@ -479,7 +481,7 @@ function SchedaReport() {
         <Numero titolo="Venduto" valore={euro(kpi.venduto)} sotto="voci maturate nel periodo" />
         <Numero titolo="Incassato" valore={euro(kpi.incassato)} colore="text-emerald-700" sotto={kpi.venduto > 0 ? `${Math.round((kpi.incassato / kpi.venduto) * 100)}% del venduto` : undefined} />
         <Numero titolo="Da incassare" valore={euro(kpi.daIncassare)} colore={kpi.daIncassare > 0 ? "text-red-700" : undefined} />
-        <Numero titolo="Margine" valore={euro(marg)} colore={marg < 0 ? "text-red-700" : undefined} sotto={`costo ore ${euro(kpi.costo)} · ${ore(kpi.minuti)}${pct != null ? ` · ${pct}%` : ""}`} />
+        <Numero titolo="Margine" valore={euro(marg)} colore={marg < 0 ? "text-red-700" : undefined} sotto={`costo ore ${euro(kpi.costo)} · ${ore(kpi.minuti)}${pct != null ? ` · ${pct}%` : ""}${tempoUsato(kpi) != null ? ` · tempo massimo usato ${tempoUsato(kpi)}%` : ""}`} />
       </div>
 
       {(kpi.minutiNonPagati > 0 || kpi.minutiPrima > 0) && (
@@ -557,6 +559,12 @@ function SchedaReport() {
                   <th className="px-3 py-2 text-right">Incassato</th>
                   <th className="px-3 py-2 text-right">Da incassare</th>
                   <th className="px-3 py-2 text-right">Margine</th>
+                  <th
+                    className="px-3 py-2 text-right"
+                    title="Il tempo massimo che possiamo fare è (venduto −40%) ÷ costo orario: qui quanto se n'è usato. Oltre 100% si è lavorato più del previsto."
+                  >
+                    Tempo usato
+                  </th>
                 </>
               )}
               {riferimento && <th className="px-3 py-2 text-right" title="Il venduto del servizio intero, non diviso tra le persone">Il servizio vale</th>}
@@ -565,7 +573,7 @@ function SchedaReport() {
           <tbody className="divide-y divide-slate-100">
             {righe.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-3 py-6 text-center text-slate-400">Niente in questo periodo.</td>
+                <td colSpan={9} className="px-3 py-6 text-center text-slate-400">Niente in questo periodo.</td>
               </tr>
             )}
             {righe.map((r) => (
@@ -638,6 +646,15 @@ function RigaTabella({
           <td className={cn("px-3 py-1.5 text-right font-medium tabular-nums", m < 0 ? "text-red-700" : "text-slate-800")}>
             {euro(m)}
             {pct != null && <span className="ml-1 text-[11px] font-normal text-slate-400">{pct}%</span>}
+          </td>
+          <td
+            className={cn(
+              "px-3 py-1.5 text-right tabular-nums",
+              (tempoUsato(r) ?? 0) > 100 ? "font-medium text-red-700" : "text-slate-500",
+            )}
+          >
+            {tempoUsato(r) == null ? "—" : `${tempoUsato(r)}%`}
+            {(tempoUsato(r) ?? 0) > 100 && " ⚠️"}
           </td>
         </>
       )}

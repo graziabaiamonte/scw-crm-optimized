@@ -12,6 +12,7 @@ import { ContattoAlVolo } from "@/components/contatto-al-volo";
 import { PannelloRelazioni } from "@/components/pannello-relazioni";
 import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti";
 import { MotoreScadenziario } from "@/components/motore-scadenziario";
+import { AvvisoAttesaCliente } from "@/components/avviso-attesa-cliente";
 import { DomandaOre } from "@/components/domanda-ore";
 import { SpiaTimer } from "@/components/timer-step";
 import { STEFANO_ID } from "@/lib/scadenziario";
@@ -355,6 +356,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* lo scadenziario tiene allineati i compiti nei calendari (solo
           nel CRM di Stefano) */}
       <MotoreScadenziario />
+      {/* ⏳ i progetti in attesa del cliente da 7 giorni (24/10/2026) */}
+      <AvvisoAttesaCliente />
       <DomandaOre />
 
       {/* RELAZIONI — colonna di destra: compare quando si sta guardando una

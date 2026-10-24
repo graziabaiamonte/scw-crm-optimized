@@ -827,6 +827,8 @@ const TABELLE: Tabella[] = [
       ["link", "link"],
       ["note", "note"],
       ["stato", "stato", "da_fare"],
+      // 24/10/2026: da quando si aspetta il cliente (blocco 110)
+      ["attesaDal", "attesa_dal"],
       ["gruppoId", "gruppo_id"],
       ["gruppoNome", "gruppo_nome"],
       ["specializzazioni", "specializzazioni", []],

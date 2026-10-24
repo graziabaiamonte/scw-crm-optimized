@@ -55,14 +55,21 @@ export const DEST_LABELS: Record<Destinatario | "esterni", string> = {
   venditore: "Venditore",
 };
 
-export type StatoLavoro = "da_fare" | "in_corso" | "bloccato" | "completato";
+// «In attesa del cliente» (24/10/2026, fase 2, deciso dall'utente): diverso
+// da «Bloccato», che è un problema nostro. Si ricorda da quando si aspetta
+// (`attesaDal`) e dopo 7 giorni chi segue il progetto riceve un avviso.
+export type StatoLavoro = "da_fare" | "in_corso" | "bloccato" | "attesa_cliente" | "completato";
 
 export const STATO_LAVORO_LABELS: Record<StatoLavoro, string> = {
   da_fare: "Da fare",
   in_corso: "In corso",
   bloccato: "⛔ Bloccato",
+  attesa_cliente: "⏳ In attesa del cliente",
   completato: "Completato",
 };
+
+/** Dopo quanti giorni di attesa del cliente parte l'avviso. */
+export const GIORNI_ATTESA_CLIENTE = 7;
 
 export type Priorita = "alta" | "media" | "bassa";
 export const PRIORITA: Priorita[] = ["alta", "media", "bassa"];
@@ -164,6 +171,8 @@ export type Lavoro = {
   link?: string; // brief, cartella Drive, file esterno…
   note?: string; // istruzioni su come svolgere il lavoro
   stato?: StatoLavoro;
+  /** da quando si aspetta il cliente (solo con stato «attesa_cliente») */
+  attesaDal?: string;
   gruppoId?: string; // assegnata a un GRUPPO di lavoro (la vedono solo i membri)
   gruppoNome?: string;
   creatoDaId?: string; // chi ha creato la task (per il permesso di eliminazione)
@@ -608,7 +617,12 @@ export function aggiornaStep(
       // Tutti gli step fatti → il progetto è concluso (e sparisce dai da fare)
       const tutti = sezioni.flatMap((x) => x.step);
       const finito = tutti.length > 0 && tutti.every((s) => s.fatto);
-      next.stato = finito ? "completato" : "in_corso";
+      // BLOCCATO o IN ATTESA DEL CLIENTE restano tali se si sposta uno step
+      // o si scrive una nota: cambia solo con una spunta (24/10/2026)
+      const fermo =
+        (l.stato === "bloccato" || l.stato === "attesa_cliente") && !("fatto" in patch);
+      next.stato = finito ? "completato" : fermo ? l.stato : "in_corso";
+      if (!fermo) next.attesaDal = undefined;
       next.fatto = finito;
       next.completatoAt = finito
         ? (l.completatoAt ?? new Date().toISOString())
@@ -701,6 +715,7 @@ function ricalcolaStato(l: Lavoro): Lavoro {
   return {
     ...l,
     stato: finito ? "completato" : "in_corso",
+    attesaDal: undefined,
     fatto: finito,
     completatoAt: finito ? (l.completatoAt ?? new Date().toISOString()) : undefined,
   };
@@ -1338,6 +1353,13 @@ export function setStatoLavoro(id: string, stato: StatoLavoro) {
         ? {
             ...l,
             stato,
+            // l'attesa del cliente parte adesso (o resta quella di prima)
+            attesaDal:
+              stato === "attesa_cliente"
+                ? l.stato === "attesa_cliente" && l.attesaDal
+                  ? l.attesaDal
+                  : new Date().toISOString()
+                : undefined,
             fatto: stato === "completato",
             completatoAt:
               stato === "completato"

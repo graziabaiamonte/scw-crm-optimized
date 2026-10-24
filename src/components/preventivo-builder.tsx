@@ -25,6 +25,7 @@ const nomeAziendaViva = (id?: string) => {
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/storico-commessa";
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
+import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
@@ -1381,6 +1382,10 @@ export function PreventivoBuilder() {
       )}
       {/* ⏳ da quando a quando vale il contratto, e il rinnovo (08/10/2026) */}
       {inArchivio && <ScadenzaDelContratto p={inArchivio} />}
+      {/* 📈 l'avanzamento della commessa (24/10/2026, fase 2) */}
+      {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
+        <AvanzamentoCommessa p={inArchivio} prezzi={role === "admin"} />
+      )}
       {/* 📸 la fotografia della commessa e le sue revisioni (24/10/2026) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <StoricoCommessa preventivoId={inArchivio.id} prezzi={vedePrezzi} />
