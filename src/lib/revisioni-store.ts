@@ -77,6 +77,10 @@ export type Revisione = {
   decisoDaId?: string;
   decisoDaNome?: string;
   decisoAt?: string;
+  /** LA MODIFICA PROPOSTA (passo 2, blocco 108): tutto quello che il
+   *  salvataggio avrebbe scritto sul preventivo. Resta qui finché la
+   *  Proprietà non conferma; intanto valgono preventivo e progetti di prima. */
+  proposta?: Record<string, unknown>;
 };
 
 const KEY = "crm-revisioni";
@@ -119,6 +123,13 @@ export function revisioniDi(tutte: Revisione[], preventivoId: string): Revisione
   return tutte
     .filter((r) => r.preventivoId === preventivoId)
     .sort((a, b) => a.numero - b.numero || a.createdAt.localeCompare(b.createdAt));
+}
+
+/** La modifica in attesa di conferma su un preventivo, se c'è. */
+export function inAttesaDi(tutte: Revisione[], preventivoId: string): Revisione | undefined {
+  return revisioniDi(tutte, preventivoId)
+    .filter((r) => r.stato === "in_attesa")
+    .at(-1);
 }
 
 /** L'ultima fotografia che vale: con lei si confronta la modifica nuova. */
@@ -254,12 +265,7 @@ export function registraRevisione(params: {
     base = nuova(prima, { tipo: "partenza", motivo: "Com'era prima della prima revisione" }, chi);
     aggiunte.push(base);
   }
-  const differenze = differenzeTra(base, statoDi(dopo)).map((d) => {
-    if (d.cosa !== "tolta") return d;
-    const voce = base.voci.find((v) => v.id === d.voceId);
-    const lavoro = voce ? lavoroSullaVoce(prima.id, voce) : { step: 0, minuti: 0 };
-    return lavoro.step > 0 ? { ...d, lavoro } : d;
-  });
+  const differenze = conLavoro(prima.id, base, differenzeTra(base, statoDi(dopo)));
   if (differenze.length === 0) {
     if (aggiunte.length) write([...read(), ...aggiunte]);
     return null;
@@ -274,6 +280,93 @@ export function registraRevisione(params: {
   };
   write([...read(), ...aggiunte, rev]);
   return rev;
+}
+
+/** Le differenze di una voce tolta, col lavoro già fatto su di lei. */
+function conLavoro(preventivoId: string, base: Stato, d: Differenza[]): Differenza[] {
+  return d.map((x) => {
+    if (x.cosa !== "tolta") return x;
+    const voce = base.voci.find((v) => v.id === x.voceId);
+    const lavoro = voce ? lavoroSullaVoce(preventivoId, voce) : { step: 0, minuti: 0 };
+    return lavoro.step > 0 ? { ...x, lavoro } : x;
+  });
+}
+
+/**
+ * 🙋 LA MODIFICA DA CONFERMARE (24/10/2026, passo 2, regola decisa
+ * dall'utente): il lavoro sul preventivo è già iniziato e la modifica la
+ * fa chi non è della Proprietà. Il preventivo NON cambia: la modifica resta
+ * qui «in attesa», e la Proprietà la conferma o la rifiuta.
+ */
+export function proponiRevisione(params: {
+  prima: PreventivoInviato;
+  proposta: Record<string, unknown> & Pick<PreventivoInviato, "righe" | "durataMesi" | "scontoPct">;
+  motivoTipo: MotivoRevisione;
+  motivo?: string;
+  chi: Chi;
+}): Revisione | null {
+  const { prima, proposta, chi } = params;
+  const aggiunte: Revisione[] = [];
+  let base = ultimaValida(prima.id);
+  if (!base) {
+    base = nuova(prima, { tipo: "partenza", motivo: "Com'era prima della prima revisione" }, chi);
+    aggiunte.push(base);
+  }
+  const differenze = conLavoro(prima.id, base, differenzeTra(base, statoDi(proposta)));
+  if (differenze.length === 0) return null;
+  const rev: Revisione = {
+    ...nuova({ ...proposta, id: prima.id }, { tipo: "revisione" }, chi),
+    numero: aggiunte.length ? base.numero + 1 : numeroDopo(prima.id),
+    stato: "in_attesa",
+    motivoTipo: params.motivoTipo,
+    motivo: params.motivo?.trim() || undefined,
+    differenze,
+    proposta,
+  };
+  write([...read(), ...aggiunte, rev]);
+  return rev;
+}
+
+/** Le differenze di una proposta rispetto a com'è il preventivo ADESSO
+ *  (nel frattempo la Proprietà può averlo cambiato). */
+export function differenzeDellaProposta(rev: Revisione, attuale: PreventivoInviato): Differenza[] {
+  const p = (rev.proposta ?? {}) as Pick<PreventivoInviato, "righe" | "durataMesi" | "scontoPct">;
+  if (!p.righe) return rev.differenze ?? [];
+  const base = ultimaValida(attuale.id) ?? statoDi(attuale);
+  return conLavoro(attuale.id, base, differenzeTra(base, statoDi(p)));
+}
+
+/** La Proprietà decide: confermata (diventa la revisione che vale, col
+ *  numero dopo l'ultima e le differenze di quel momento) o rifiutata. */
+export function decidiRevisione(
+  id: string,
+  esito: "valida" | "rifiutata",
+  chi: Chi,
+  differenze?: Differenza[],
+) {
+  const r = read().find((x) => x.id === id);
+  if (!r || r.stato !== "in_attesa") return;
+  const numero =
+    esito === "valida"
+      ? revisioniDi(read(), r.preventivoId)
+          .filter((x) => x.id !== id && x.stato === "valida")
+          .reduce((n, x) => Math.max(n, x.numero), -1) + 1
+      : r.numero;
+  write(
+    read().map((x) =>
+      x.id !== id
+        ? x
+        : {
+            ...x,
+            stato: esito,
+            numero,
+            ...(differenze ? { differenze } : {}),
+            decisoDaId: chi?.id,
+            decisoDaNome: chi?.nome,
+            decisoAt: new Date().toISOString(),
+          },
+    ),
+  );
 }
 
 // ── a parole, per lo storico ────────────────────────────────────────────

@@ -1417,6 +1417,8 @@ const TABELLE: Tabella[] = [
       ["decisoDaId", "deciso_da_id"],
       ["decisoDaNome", "deciso_da_nome"],
       ["decisoAt", "deciso_at"],
+      // 24/10/2026: la modifica in attesa di conferma (blocco 108)
+      ["proposta", "proposta"],
       ...FIRMA,
     ],
   },

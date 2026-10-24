@@ -23,13 +23,22 @@ const nomeAziendaViva = (id?: string) => {
   return a ? (a.azienda || a.nome || "").trim() : "";
 };
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
-import { DomandaMotivo, StoricoCommessa } from "@/components/storico-commessa";
+import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/storico-commessa";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
+  proponiRevisione,
+  decidiRevisione,
+  differenzeDellaProposta,
+  inAttesaDi,
+  useRevisioni,
   type Differenza,
   type MotivoRevisione,
+  type Revisione,
 } from "@/lib/revisioni-store";
+import { addNotifica } from "@/lib/notifiche-store";
+import { elencoTeam } from "@/lib/team-store";
+import type { EsitoCompleta, PreventivoInviato } from "@/lib/archivio-preventivi-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
@@ -72,6 +81,7 @@ import {
   imponibileRiga,
   totaliPerRicorrenza,
   validitaOfferta,
+  caricaPreventivo,
   type Ricorrenza,
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
@@ -199,6 +209,10 @@ export function PreventivoBuilder() {
   // 📸 la modifica di un preventivo GIÀ ACCETTATO (24/10/2026): prima di
   // salvare si chiede il motivo, e nasce una revisione della commessa
   const [domandaMotivo, setDomandaMotivo] = useState<Differenza[] | null>(null);
+  // …e se il lavoro è già iniziato e non è la Proprietà a modificarlo, la
+  // modifica va confermata (24/10/2026, passo 2)
+  const [daConfermare, setDaConfermare] = useState(false);
+  const revisioni = useRevisioni();
   // Il cliente è obbligatorio e va preso dall'anagrafica: se manca, invece di
   // non fare nulla il preventivo lo dice.
   const [errCliente, setErrCliente] = useState("");
@@ -454,11 +468,78 @@ export function PreventivoBuilder() {
         scontoPct: d.scontoPct,
       });
       if (diff.length > 0) {
+        const serveConferma = !proprieta && !!ostacoloALasciareAccettato(inArchivio);
+        // una modifica alla volta: la prossima dopo che la Proprietà ha deciso
+        const gia = inAttesaDi(revisioni, inArchivio.id);
+        if (serveConferma && gia) {
+          setEsitoVoci(
+            `⏳ C'è già una modifica in attesa di conferma (di ${gia.creatoDaNome ?? "?"}): la prossima si potrà mandare dopo che la Proprietà ha deciso.`,
+          );
+          return;
+        }
+        setDaConfermare(serveConferma);
         setDomandaMotivo(diff);
         return;
       }
     }
     salvaDavvero();
+  };
+  // chi è della Proprietà: conferma le modifiche e le sue valgono subito
+  const proprieta = role === "admin";
+  const testoSveglia = (e: EsitoCompleta, prima: string) => {
+    const pezzi = [
+      e.nati > 0 ? `${e.nati} ${e.nati === 1 ? "progetto nuovo" : "progetti nuovi"}` : "",
+      (e.rinominati ?? 0) > 0 ? `${e.rinominati} ${e.rinominati === 1 ? "progetto rinominato" : "progetti rinominati"}` : "",
+      e.aggiunti > 0 ? `${e.aggiunti} ${e.aggiunti === 1 ? "mese aggiunto" : "mesi aggiunti"}` : "",
+      e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "progetto tolto" : "progetti tolti"} (nessuno li aveva toccati)` : "",
+      e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "progetto tenuto perché già lavorato" : "progetti tenuti perché già lavorati"}` : "",
+    ].filter(Boolean);
+    if (e.ostacolo) return `${prima}, ma le voci nuove non sono andate nella sveglia. ${e.ostacolo}`;
+    if (pezzi.length) return `${prima}. Sveglia aggiornata: ${pezzi.join(" · ")}.`;
+    return prima === "Salvato" ? "" : `${prima}.`;
+  };
+  // la fine del contratto segue la durata nuova (08/10/2026)
+  const fineSeDurataCambia = (p: PreventivoInviato, mesi: number | null | undefined) =>
+    mesi && mesi !== p.durataMesi
+      ? {
+          contrattoFine: scadenzaDi(
+            p.contrattoInizio ?? p.accettatoAt ?? new Date().toISOString(),
+            mesi,
+          ).toISOString(),
+        }
+      : {};
+  const avvisa = (perIds: string[], testo: string, id: string) =>
+    addNotifica({
+      tipo: "preventivo",
+      testo,
+      daNome: chiSei?.nome,
+      perIds: perIds.filter((x) => x && x !== chiSei?.id),
+      href: `/preventivi?apri=${id}`,
+    });
+  // 🙋 LA PROPRIETÀ DECIDE sulla modifica in attesa (24/10/2026, passo 2)
+  const confermaModifica = (rev: Revisione) => {
+    if (!inArchivio || !rev.proposta) return;
+    const prop = rev.proposta as Partial<PreventivoInviato>;
+    const differenze = differenzeDellaProposta(rev, inArchivio);
+    updateInviato(inArchivio.id, {
+      ...prop,
+      ...fineSeDurataCambia(inArchivio, prop.durataMesi),
+    });
+    decidiRevisione(rev.id, "valida", chiSei, differenze);
+    const e = completaProgettiDiPreventivo(inArchivio.id);
+    // l'editor riprende il preventivo com'è adesso
+    const ora = getInviato(inArchivio.id);
+    if (ora) caricaPreventivo({ ...ora, data: ora.destinazione ? ora.data : undefined });
+    if (rev.creatoDaId)
+      avvisa([rev.creatoDaId], `La tua modifica al preventivo di ${inArchivio.cliente} è stata confermata`, inArchivio.id);
+    setEsitoVoci(testoSveglia(e, "✓ Modifica confermata"));
+  };
+  const rifiutaModifica = (rev: Revisione) => {
+    if (!inArchivio) return;
+    decidiRevisione(rev.id, "rifiutata", chiSei);
+    if (rev.creatoDaId)
+      avvisa([rev.creatoDaId], `La tua modifica al preventivo di ${inArchivio.cliente} non è stata confermata: il preventivo resta com'era`, inArchivio.id);
+    setEsitoVoci("Modifica rifiutata: il preventivo resta com'era.");
   };
   const salvaDavvero = (motivo?: { tipo: MotivoRevisione; testo: string }) => {
     setDomandaMotivo(null);
@@ -466,25 +547,34 @@ export function PreventivoBuilder() {
     const primaDiSalvare = inArchivio;
     let id = prev.idArchivio;
     setEsitoVoci("");
+    // LAVORO GIÀ INIZIATO E NON È LA PROPRIETÀ: il preventivo non cambia,
+    // la modifica va in attesa e la Proprietà riceve l'avviso
+    if (motivo && daConfermare && primaDiSalvare) {
+      setDaConfermare(false);
+      const rev = proponiRevisione({
+        prima: primaDiSalvare,
+        proposta: daArchiviare(),
+        motivoTipo: motivo.tipo,
+        motivo: motivo.testo,
+        chi: chiSei,
+      });
+      if (rev) {
+        avvisa(
+          elencoTeam().filter((x) => x.ruolo === "admin").map((x) => x.id),
+          `${chiSei?.nome ?? "Qualcuno"} chiede di modificare il preventivo accettato di ${primaDiSalvare.cliente}: va confermato`,
+          primaDiSalvare.id,
+        );
+        setEsitoVoci("📨 Modifica mandata alla Proprietà: finché non la conferma valgono il preventivo e i progetti di adesso.");
+      }
+      return;
+    }
     if (id) {
       // DURATA CAMBIATA SU UN CONTRATTO GIÀ ACCETTATO (08/10/2026): la fine
       // scritta segue (inizio + mesi nuovi), e con lei i giri
-      const durataCambiata =
-        !!inArchivio &&
-        statoPreventivo(inArchivio) === "accettato" &&
-        !!prev.durataMesi &&
-        prev.durataMesi !== inArchivio.durataMesi;
       updateInviato(id, {
         ...daArchiviare(),
-        ...(durataCambiata
-          ? {
-              contrattoFine: scadenzaDi(
-                inArchivio.contrattoInizio ??
-                  inArchivio.accettatoAt ??
-                  new Date().toISOString(),
-                prev.durataMesi!,
-              ).toISOString(),
-            }
+        ...(inArchivio && statoPreventivo(inArchivio) === "accettato"
+          ? fineSeDurataCambia(inArchivio, prev.durataMesi)
           : {}),
       });
       // la revisione della commessa, col motivo scelto
@@ -501,20 +591,7 @@ export function PreventivoBuilder() {
       // sveglia; quelle che avevano già il loro progetto non si toccano
       if (inArchivio && statoPreventivo(inArchivio) === "accettato") {
         const e = completaProgettiDiPreventivo(id);
-        const pezzi = [
-          e.nati > 0 ? `${e.nati} ${e.nati === 1 ? "progetto nuovo" : "progetti nuovi"}` : "",
-          (e.rinominati ?? 0) > 0 ? `${e.rinominati} ${e.rinominati === 1 ? "progetto rinominato" : "progetti rinominati"}` : "",
-          e.aggiunti > 0 ? `${e.aggiunti} ${e.aggiunti === 1 ? "mese aggiunto" : "mesi aggiunti"}` : "",
-          e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "progetto tolto" : "progetti tolti"} (nessuno li aveva toccati)` : "",
-          e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "progetto tenuto perché già lavorato" : "progetti tenuti perché già lavorati"}` : "",
-        ].filter(Boolean);
-        setEsitoVoci(
-          e.ostacolo
-            ? `Salvato, ma le voci nuove non sono andate nella sveglia. ${e.ostacolo}`
-            : pezzi.length
-              ? `Salvato. Sveglia aggiornata: ${pezzi.join(" · ")}.`
-              : "",
-        );
+        setEsitoVoci(testoSveglia(e, "Salvato"));
       }
     } else {
       // primo salvataggio: nasce "Da finire" (lo stato si cambia in elenco).
@@ -566,6 +643,21 @@ export function PreventivoBuilder() {
           </button>
         )}
       </div>
+
+      {/* 🙋 la modifica che aspetta la conferma della Proprietà (passo 2) */}
+      {(() => {
+        const rev = inArchivio ? inAttesaDi(revisioni, inArchivio.id) : undefined;
+        return rev && inArchivio ? (
+          <ModificaInAttesa
+            rev={rev}
+            differenze={differenzeDellaProposta(rev, inArchivio)}
+            prezzi={vedePrezzi}
+            puoDecidere={proprieta}
+            onConferma={() => confermaModifica(rev)}
+            onRifiuta={() => rifiutaModifica(rev)}
+          />
+        ) : null;
+      })()}
 
       {/* Cliente — collegato a un'anagrafica (così parte la catena
           contatto → cliente → contratto → rinnovo) */}
@@ -1049,6 +1141,7 @@ export function PreventivoBuilder() {
               <DomandaMotivo
                 differenze={domandaMotivo}
                 prezzi={vedePrezzi}
+                daConfermare={daConfermare}
                 onConferma={(tipo, testo) => salvaDavvero({ tipo, testo })}
                 onAnnulla={() => setDomandaMotivo(null)}
               />

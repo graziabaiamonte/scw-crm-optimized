@@ -13,6 +13,7 @@ import {
   useRevisioni,
   type Differenza,
   type MotivoRevisione,
+  type Revisione,
 } from "@/lib/revisioni-store";
 
 const quando = (iso: string) =>
@@ -39,15 +40,18 @@ function ElencoDifferenze({ d, prezzi }: { d: Differenza[]; prezzi: boolean }) {
   );
 }
 
-/** La domanda prima di salvare una modifica del preventivo accettato. */
+/** La domanda prima di salvare una modifica del preventivo accettato.
+ *  Con `daConfermare` la modifica andrà alla Proprietà (lavoro già iniziato). */
 export function DomandaMotivo({
   differenze,
   prezzi,
+  daConfermare,
   onConferma,
   onAnnulla,
 }: {
   differenze: Differenza[];
   prezzi: boolean;
+  daConfermare?: boolean;
   onConferma: (tipo: MotivoRevisione, testo: string) => void;
   onAnnulla: () => void;
 }) {
@@ -60,6 +64,13 @@ export function DomandaMotivo({
         Il preventivo è già accettato: perché lo modifichi?
       </p>
       <ElencoDifferenze d={differenze} prezzi={prezzi} />
+      {daConfermare && (
+        <p className="font-medium text-amber-900">
+          Il lavoro su questo preventivo è già iniziato: la modifica va alla
+          Proprietà, che la conferma o la rifiuta. Fino ad allora valgono il
+          preventivo e i progetti di adesso.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <select
           value={tipo}
@@ -88,7 +99,7 @@ export function DomandaMotivo({
           onClick={() => tipo && onConferma(tipo, testo)}
           className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-40"
         >
-          Salva la modifica
+          {daConfermare ? "Manda alla Proprietà" : "Salva la modifica"}
         </button>
         <button
           type="button"
@@ -98,6 +109,70 @@ export function DomandaMotivo({
           Annulla
         </button>
       </div>
+    </div>
+  );
+}
+
+/** LA MODIFICA IN ATTESA (passo 2): chi l'ha chiesta, perché, cosa cambia
+ *  rispetto a com'è il preventivo adesso. La Proprietà conferma o rifiuta;
+ *  gli altri vedono solo che è in attesa. */
+export function ModificaInAttesa({
+  rev,
+  differenze,
+  prezzi,
+  puoDecidere,
+  onConferma,
+  onRifiuta,
+}: {
+  rev: Revisione;
+  differenze: Differenza[];
+  prezzi: boolean;
+  puoDecidere: boolean;
+  onConferma: () => void;
+  onRifiuta: () => void;
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-violet-300 bg-violet-50 p-3 text-xs text-slate-700">
+      <p className="text-sm font-semibold text-violet-900">
+        🙋 Modifica in attesa di conferma
+        <span className="font-normal text-slate-500">
+          {" "}
+          · chiesta da {rev.creatoDaNome ?? "?"} il {quando(rev.createdAt)}
+        </span>
+      </p>
+      <p>
+        <span className="font-medium">
+          {rev.motivoTipo ? MOTIVI_REVISIONE[rev.motivoTipo] : "Motivo non indicato"}
+        </span>
+        {rev.motivo ? `: ${rev.motivo}` : ""}
+      </p>
+      {differenze.length ? (
+        <ElencoDifferenze d={differenze} prezzi={prezzi} />
+      ) : (
+        <p className="text-slate-500">Rispetto a com'è adesso non cambierebbe più niente.</p>
+      )}
+      {puoDecidere ? (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onConferma}
+            className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800"
+          >
+            Conferma la modifica
+          </button>
+          <button
+            type="button"
+            onClick={onRifiuta}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+          >
+            Rifiuta
+          </button>
+        </div>
+      ) : (
+        <p className="text-slate-500">
+          La conferma la dà la Proprietà. Intanto valgono il preventivo e i progetti di adesso.
+        </p>
+      )}
     </div>
   );
 }
@@ -114,7 +189,7 @@ export function StoricoCommessa({
   const [aperto, setAperto] = useState(false);
   const mie = revisioniDi(tutte, preventivoId);
   if (mie.length === 0) return null;
-  const modifiche = mie.filter((r) => r.tipo === "revisione").length;
+  const modifiche = mie.filter((r) => r.tipo === "revisione" && r.stato === "valida").length;
   return (
     <div className="rounded-lg border border-slate-200 bg-white text-xs">
       <button
@@ -135,10 +210,19 @@ export function StoricoCommessa({
             <li key={r.id} className="space-y-0.5">
               <p className="text-slate-500">
                 <span className="font-semibold text-slate-700">
-                  {r.tipo === "revisione" ? `Revisione ${r.numero}` : "Fotografia della commessa"}
+                  {r.tipo !== "revisione"
+                    ? "Fotografia della commessa"
+                    : r.stato === "in_attesa"
+                      ? "Modifica in attesa di conferma"
+                      : r.stato === "rifiutata"
+                        ? "Modifica rifiutata"
+                        : `Revisione ${r.numero}`}
                 </span>{" "}
                 · {quando(r.createdAt)}
                 {r.creatoDaNome ? ` · ${r.creatoDaNome}` : ""}
+                {r.decisoAt
+                  ? ` · ${r.stato === "rifiutata" ? "rifiutata" : "confermata"} da ${r.decisoDaNome ?? "?"} il ${quando(r.decisoAt)}`
+                  : ""}
               </p>
               {r.tipo === "revisione" ? (
                 <>
