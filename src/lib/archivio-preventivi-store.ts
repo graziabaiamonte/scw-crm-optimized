@@ -116,6 +116,11 @@ export type PreventivoInviato = {
    *  nel CRM (quelli di prima, per i contratti caricati dopo, si erano fatti
    *  fuori dal CRM). */
   accettatoAt?: string;
+  /** QUANDO È STATA PREPARATA LA CARTELLA SU SHAREPOINT (24/10/2026,
+   *  blocco 106): scheda d'ordine e contratto si depositano una volta
+   *  sola, alla prima accettazione. Prima si riscrivevano a ogni ritorno
+   *  ad «Accettato», anche su file già sistemati a mano. */
+  archiviatoAt?: string;
   /** IL CONTRATTO SCRITTO (08/10/2026, blocco 75): inizio e fine del primo
    *  periodo come stanno sul contratto. Per i contratti nuovi la fine la
    *  propone il CRM all'accettazione (accettazione + durata); per quelli
@@ -663,6 +668,23 @@ export function updateInviato(
         : p,
     ),
   );
+}
+
+/** La cartella su SharePoint è pronta: lo si ricorda senza toccare la data
+ *  dell'ultima modifica (non è una modifica del preventivo). */
+export function segnaArchiviato(id: string) {
+  write(
+    read().map((p) =>
+      p.id === id && !p.archiviatoAt
+        ? { ...p, archiviatoAt: new Date().toISOString() }
+        : p,
+    ),
+  );
+}
+
+/** Il preventivo com'è adesso nel browser. */
+export function getInviato(id: string): PreventivoInviato | undefined {
+  return read().find((p) => p.id === id);
 }
 
 export function removeInviato(id: string) {

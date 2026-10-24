@@ -17,6 +17,7 @@ import { useOpportunita, STATO_OPPORTUNITA_LABELS, faseLeggibile, type Opportuni
 import {
   useArchivioPreventivi,
   statoPreventivo,
+  fineContratto,
   STATO_PREV_LABELS,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
@@ -180,6 +181,39 @@ function diarioDi(modifiche: Modifica[], riferimentoId: string) {
   };
 }
 const mese = (iso?: string) => (iso ? iso.slice(0, 7) : "");
+
+/**
+ * I CONTRATTI VERI (24/10/2026, fase 0 del checkup). Da settembre il
+ * contratto vive DENTRO il preventivo accettato (inizio, fine, rinnovi,
+ * disdetta): il vecchio archivio dei contratti è vuoto, e il Rendiconto
+ * che leggeva solo quello dava ricavi sempre a zero. Qui i preventivi
+ * accettati diventano contratti nella forma che i report già conoscono;
+ * un contratto del vecchio archivio legato a un preventivo vince su di lui.
+ */
+function contrattiVeri(d: DatiFonti): Contratto[] {
+  const legati = new Set(d.contratti.map((k) => k.preventivoId).filter(Boolean));
+  const dai = d.preventivi
+    .filter((p) => statoPreventivo(p) === "accettato" && !legati.has(p.id))
+    .map((p): Contratto => {
+      const fine = fineContratto(p);
+      return {
+        id: p.id,
+        contattoId: p.contattoId ?? "",
+        clienteNome: p.cliente,
+        preventivoId: p.id,
+        oggetto: `Preventivo del ${new Date(p.data).toLocaleDateString("it-IT")}`,
+        righe: p.righe,
+        scontoPct: p.scontoPct || 0,
+        dataInizio: p.contrattoInizio ?? p.accettatoAt ?? p.data,
+        durataMesi: p.durataMesi ?? 0,
+        dataScadenza: fine ? fine.toISOString() : "",
+        rinnovoAutomatico: !!p.rinnovoAutoMesi,
+        stato: p.disdettaAt ? "disdetto" : "attivo",
+        createdAt: p.data,
+      };
+    });
+  return [...d.contratti, ...dai];
+}
 const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
 
 /** IL NOME DI OGGI (13/10/2026, «rinomina sicura»): dal codice si legge
@@ -535,7 +569,10 @@ export const FONTI: FonteReport[] = [
         .flatMap((p) =>
           p.righe.map((r, i) => ({
             id: `${p.id}-${i}`,
-            mese: mese(p.modificatoAt ?? p.inviatoAt ?? p.data),
+            // il mese dell'ACCETTAZIONE (24/10/2026): prima era quello
+            // dell'ultima modifica, e un rinnovo o un giro in più spostava
+            // tutto il venduto nel mese del ritocco
+            mese: mese(p.accettatoAt ?? p.contrattoInizio ?? p.inviatoAt ?? p.data),
             cliente: p.cliente,
             codice: r.codice,
             servizio: r.nome,
@@ -926,7 +963,7 @@ export const FONTI: FonteReport[] = [
       { id: "unaTantum", nome: "Una tantum", tipo: "euro", gated: true },
     ],
     righe: (d) =>
-      d.contratti.map((k) => ({
+      contrattiVeri(d).map((k) => ({
         id: k.id,
         cliente: k.clienteNome,
         oggetto: k.oggetto,
@@ -1026,9 +1063,10 @@ export const FONTI: FonteReport[] = [
       });
       // 3) i RICAVI dai contratti: canoni spalmati su ogni mese coperto,
       //    una tantum nel mese d'inizio
-      d.contratti.forEach((k) => {
-        const stato = statoEffettivo(k);
-        if (stato === "disdetto") return;
+      contrattiVeri(d).forEach((k) => {
+        // un contratto disdetto del vecchio archivio non aveva fine: fuori;
+        // quelli dei preventivi hanno la loro fine e contano fino a lì
+        if (!k.preventivoId && statoEffettivo(k) === "disdetto") return;
         const sconto = 1 - (k.scontoPct || 0) / 100;
         const inizio = k.dataInizio?.slice(0, 7);
         const fine = k.dataScadenza?.slice(0, 7);

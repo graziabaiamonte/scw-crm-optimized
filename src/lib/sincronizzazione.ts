@@ -38,6 +38,11 @@ import {
 import { getProfiloVero } from "@/lib/accesso-store";
 import { CANCELLATE_PER_SEMPRE } from "@/lib/riparazioni";
 import {
+  chiaveDaDb,
+  chiaveDaLocale,
+  nessunoLoHaToccato,
+} from "@/lib/progetti-doppi";
+import {
   CHIAVE_LAPIDI,
   lapidiDi,
   segnaCancellate,
@@ -747,6 +752,8 @@ const TABELLE: Tabella[] = [
       ["modificatoAt", "modificato_at"],
       // 08/10/2026: la scadenza del contratto (blocco 74)
       ["accettatoAt", "accettato_at"],
+      // 24/10/2026: la cartella su SharePoint è già pronta (blocco 106)
+      ["archiviatoAt", "archiviato_at"],
       ["rinnovi", "rinnovi"],
       // il contratto scritto, il rinnovo automatico, la disdetta (blocco 75)
       ["contrattoInizio", "contratto_inizio"],
@@ -2109,6 +2116,87 @@ async function riparaPianoDoppio(
   return true;
 }
 
+/**
+ * 👯 PROGETTI NATI DUE VOLTE (24/10/2026, fase 0 del checkup).
+ *
+ * Prima di mandare al database dei progetti NUOVI si chiede se lì ci sono
+ * già progetti uguali (stesso preventivo, servizio, pezzo e giro — vedi
+ * progetti-doppi.ts) creati da un collega e non ancora arrivati qui:
+ * succede se il preventivo si accetta o si risalva in un browser rimasto
+ * indietro. I doppioni appena nati e mai toccati cadono da questo browser
+ * (al prossimo caricamento arrivano quelli del collega); uno già lavorato
+ * si manda lo stesso, e lo mostra la Salute dei collegamenti. Si guardano
+ * solo i progetti mai visti qui: quelli tolti qui e non ancora cancellati
+ * dal database non contano. Torna true se ha tolto qualcosa.
+ */
+async function fermaProgettiDoppi(
+  t: Tabella,
+  nuovi: Record_[],
+  elenco: Record_[],
+): Promise<boolean> {
+  if (t.tabella !== "progetti") return false;
+  const fatte = riparazioni.get(t.chiave) ?? 0;
+  if (fatte >= MAX_RIPARAZIONI) return false;
+  const preventivi = [
+    ...new Set(nuovi.map((r) => String(r.preventivo_id ?? "")).filter(Boolean)),
+  ];
+  if (preventivi.length === 0) return false;
+  const qui = new Set(elenco.map((l) => String(l.id ?? "")));
+  const visti = vistiPadri.get(t.tabella);
+  const altrove = new Set<string>(); // le chiavi dei progetti di un collega
+  const supabase = createClient();
+  for (let i = 0; i < preventivi.length; i += 50) {
+    const { data, error } = await supabase
+      .from("progetti")
+      .select("id, preventivo_id, servizio_codice, numero_pezzo, numero_giro, mese")
+      .in("preventivo_id", preventivi.slice(i, i + 50));
+    // il database non risponde: si spinge come sempre
+    if (error) return false;
+    for (const r of (data ?? []) as Record_[]) {
+      const id = String(r.id);
+      if (qui.has(id) || visti?.has(id)) continue;
+      const k = chiaveDaDb(r);
+      if (k) altrove.add(k);
+    }
+  }
+  if (altrove.size === 0) return false;
+  const idNuovi = new Set(nuovi.map((r) => String(r.id)));
+  let conPiano = new Set<string>();
+  try {
+    const piani = JSON.parse(window.localStorage.getItem("crm-piani") ?? "[]") as Record_[];
+    conPiano = new Set(
+      piani
+        .filter((p) => ((p.righe as unknown[] | undefined)?.length ?? 0) > 0)
+        .map((p) => String(p.lavoroId ?? "")),
+    );
+  } catch {
+    /* piani illeggibili: nessun doppione si toglie col piano */
+  }
+  const via = new Set<string>();
+  let lavorati = 0;
+  for (const l of elenco) {
+    const id = String(l.id ?? "");
+    if (!idNuovi.has(id)) continue;
+    const k = chiaveDaLocale(l);
+    if (!k || !altrove.has(k)) continue;
+    if (nessunoLoHaToccato(l) && !conPiano.has(id)) via.add(id);
+    else lavorati++;
+  }
+  if (lavorati > 0)
+    console.warn(
+      `[sincronizzazione] progetti: ${lavorati} progetti nuovi uguali a quelli di un collega, ma già lavorati qui — si mandano lo stesso (Salute dei collegamenti)`,
+    );
+  if (via.size === 0) return false;
+  riparazioni.set(t.chiave, fatte + 1);
+  console.info(
+    `[sincronizzazione] progetti: ${via.size} progetti nati due volte (un collega li aveva già creati) — tolti da questo browser, riprovo`,
+  );
+  const testo = JSON.stringify(elenco.filter((l) => !via.has(String(l.id ?? ""))));
+  salvaLocale(t.chiave, testo); // fa ripartire la spinta da sé
+  avvisaScrittaQui(t.chiave, testo); // e lo store butta la sua copia
+  return true;
+}
+
 /** Quanti padri per pacchetto quando si spingono i loro figli (sezioni e
  *  step dei progetti, righe dei piani…) o si cancellano a cascata. */
 const PACCHETTO_FIGLI = 20;
@@ -2319,6 +2407,8 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     ]);
     let error: { message: string; details?: string | null; code?: string } | null =
       null;
+    // progetti nati due volte: i doppioni intatti cadono prima di partire
+    if (nuovi.length > 0 && (await fermaProgettiDoppi(t, nuovi, elenco))) return;
     if (nuovi.length > 0) {
       const esito = await conPazienza(() =>
         supabase.from(t.tabella).upsert(nuovi, { onConflict: pkPadre }),

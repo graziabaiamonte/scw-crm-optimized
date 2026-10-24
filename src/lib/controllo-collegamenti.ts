@@ -27,6 +27,7 @@ import { riscriviLinkCartellaNeiPiani } from "@/lib/piani-store";
 import { riscriviLinkCartellaNeiDocumenti } from "@/lib/documenti-store";
 import { leggiLocale } from "@/lib/storage-sicuro";
 import { nomeDi } from "@/lib/unisci-aziende";
+import { gruppiDoppi } from "@/lib/progetti-doppi";
 
 type Cartella = { id: string; nome: string; url?: string };
 
@@ -47,6 +48,9 @@ export type RisultatoControllo = {
   cartelleRinominate: { azienda: string; da: string; a: string; link: number }[];
   cartelleNonCollegate: Cartella[];
   nomiIndietro: { azienda: Contatto; n: number }[];
+  /** PROGETTI NATI DUE VOLTE (24/10/2026): stesso preventivo, servizio,
+   *  pezzo e giro. Solo da sapere: quale tenere lo decide chi ci lavora. */
+  progettiDoppi: { chiave: string; titolo: string; cliente: string; preventivoId: string; n: number }[];
   /** null = SharePoint letto; altrimenti il motivo per cui non si è potuto */
   sharepoint: string | null;
 };
@@ -202,7 +206,27 @@ export async function controllaCollegamenti(): Promise<RisultatoControllo> {
     })
     .filter((x) => x.n > 0);
 
+  // 6. progetti nati due volte (24/10/2026)
+  let lavori: Record<string, unknown>[] = [];
+  try {
+    lavori = JSON.parse(leggiLocale("crm-lavori") ?? "[]");
+  } catch {
+    /* illeggibili: niente da dire */
+  }
+  const progettiDoppi = gruppiDoppi(lavori).map((g) => {
+    const l = g[0];
+    const giro = l.numeroGiro ? ` (giro ${l.numeroGiro})` : l.mese ? ` (${l.mese})` : "";
+    return {
+      chiave: g.map((x) => String(x.id)).join(","),
+      titolo: `${String(l.titolo ?? "progetto")}${giro}`,
+      cliente: String(l.cliente ?? ""),
+      preventivoId: String(l.preventivoId ?? ""),
+      n: g.length,
+    };
+  });
+
   return {
+    progettiDoppi,
     doppioni,
     orfani,
     clientiSenzaCartella,
@@ -224,6 +248,7 @@ export function riassunto(r: RisultatoControllo): string[] {
   if (r.clientiSenzaCartella.length) out.push(n(r.clientiSenzaCartella.length, "cliente senza cartella SharePoint", "clienti senza cartella SharePoint"));
   if (r.cartelleSparite.length) out.push(n(r.cartelleSparite.length, "cartella collegata che su SharePoint non c'è più", "cartelle collegate che su SharePoint non ci sono più"));
   if (r.cartelleNonCollegate.length) out.push(n(r.cartelleNonCollegate.length, "cartella SharePoint senza azienda", "cartelle SharePoint senza azienda"));
+  if (r.progettiDoppi.length) out.push(n(r.progettiDoppi.length, "progetto nato due volte", "progetti nati due volte"));
   if (r.nomiIndietro.length) out.push(n(r.nomiIndietro.length, "azienda con nomi rimasti indietro", "aziende con nomi rimasti indietro"));
   return out;
 }

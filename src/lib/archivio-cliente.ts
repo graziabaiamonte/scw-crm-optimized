@@ -13,7 +13,11 @@
 // ricorda, qualunque nome abbia; se non c'è e su SharePoint ce ne sono di
 // SIMILI non si crea niente e si sceglie (il caso Canobbio).
 import { RICORRENZE, RIC_LABELS } from "@/lib/preventivo-store";
-import type { PreventivoInviato } from "@/lib/archivio-preventivi-store";
+import {
+  getInviato,
+  segnaArchiviato,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
 import { getContatto, collegaCartellaSp } from "@/lib/contatti-store";
 import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
 
@@ -37,6 +41,15 @@ export async function archiviaClienteAccettato(
   scelta: { cartellaId?: string; nuova?: boolean } = {},
 ): Promise<EsitoArchivio> {
   const testo = (t: string): EsitoArchivio => ({ testo: t });
+  // UNA VOLTA SOLA (24/10/2026, fase 0 del checkup): se la cartella era
+  // già stata preparata, scheda d'ordine e contratto restano come sono —
+  // magari li si è già sistemati o firmati. La scelta fatta a mano fra le
+  // cartelle simili (`scelta`) invece si fa sempre.
+  const gia = getInviato(p.id)?.archiviatoAt ?? p.archiviatoAt;
+  if (gia && !scelta.cartellaId && !scelta.nuova)
+    return testo(
+      `📂 La cartella del cliente su SharePoint era già pronta dal ${new Date(gia).toLocaleDateString("it-IT")}: scheda d'ordine e contratto non li riscrivo.`,
+    );
   const azienda = getContatto(p.contattoId);
   try {
     const numeroTxt = numero
@@ -121,6 +134,8 @@ export async function archiviaClienteAccettato(
     // la cartella usata resta collegata all'azienda per sempre
     const cartella = j.cartella as CartellaArchivio | undefined;
     if (cartella) collegaCartellaSp(p.contattoId, cartella);
+    // da qui in poi non si riscrive più
+    segnaArchiviato(p.id);
 
     const pezzi = ["scheda d'ordine", j.contrattoOk ? "contratto" : null]
       .filter(Boolean)

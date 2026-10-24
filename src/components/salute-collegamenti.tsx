@@ -268,6 +268,23 @@ export function PannelloCollegamenti() {
       </Sezione>
 
       <Sezione
+        titolo="Progetti nati due volte"
+        n={r.progettiDoppi.length}
+        nota="Stesso preventivo, servizio, pezzo e giro. Si apre il preventivo e si tiene quello su cui si è lavorato."
+      >
+        <ul className="list-disc pl-4">
+          {r.progettiDoppi.map((d) => (
+            <li key={d.chiave}>
+              <Link href={`/preventivi?apri=${d.preventivoId}`} className="font-medium text-blue-700 hover:underline">
+                {d.cliente || "Senza cliente"}
+              </Link>
+              : {d.titolo} — {d.n} copie
+            </li>
+          ))}
+        </ul>
+      </Sezione>
+
+      <Sezione
         titolo="Cose legate ad aziende che non esistono più"
         n={inesistenti.length}
         nota="Restano com'erano (l'azienda è stata cancellata): solo da sapere."
