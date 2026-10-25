@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock, CalendarRange } from "lucide-react";
+import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock, CalendarRange, Gauge } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
@@ -115,6 +115,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const conScadenze = [
     ...navGruppo,
     { href: "/scadenze", label: "Scadenze", icon: CalendarRange },
+    // LA CONTROL ROOM (25/10/2026, fase 6): una pagina sola, solo la Proprietà
+    ...(role === "admin" ? [{ href: "/control-room", label: "Control Room", icon: Gauge }] : []),
   ];
   const nav =
     chiSeiOra?.id === STEFANO_ID

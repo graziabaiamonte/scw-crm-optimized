@@ -52,6 +52,7 @@ import {
   margine,
   marginePct,
   tempoUsato,
+  kpiDi,
   oreDiLavoro,
   conPagamento,
   PAGAMENTO_ORA_LABELS,
@@ -238,17 +239,7 @@ function SchedaReport() {
   const totZero = zero.reduce((n, z) => n + z.quanti, 0);
 
   // i numeri in cima: sempre sul totale filtrato, qualunque sia la vista
-  const kpi = useMemo(() => {
-    const venduto = vociF.reduce((s, v) => s + v.dovuto, 0);
-    const incassato = vociF.reduce((s, v) => s + Math.min(v.pagato, v.dovuto), 0);
-    const costo = oreF.reduce((s, o) => s + o.costo, 0);
-    const minuti = oreF.reduce((s, o) => s + o.minuti, 0);
-    const nonPagate = oreF.filter((o) => o.pagamento === "non_pagato");
-    const minutiNonPagati = nonPagate.reduce((s, o) => s + o.minuti, 0);
-    const costoNonPagato = nonPagate.reduce((s, o) => s + o.costo, 0);
-    const minutiPrima = oreF.filter((o) => o.pagamento === "prima").reduce((s, o) => s + o.minuti, 0);
-    return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
-  }, [vociF, oreF]);
+  const kpi = useMemo(() => kpiDi(vociF, oreF), [vociF, oreF]);
   const marg = margine(kpi);
   const pct = marginePct(kpi);
 

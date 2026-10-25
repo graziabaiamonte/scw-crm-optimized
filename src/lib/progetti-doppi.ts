@@ -63,9 +63,9 @@ export const chiaveDaDb = (r: Record<string, unknown>) =>
  *  perde niente. Il piano si controlla a parte. */
 export function nessunoLoHaToccato(l: Record<string, unknown>): boolean {
   if (l.stato === "completato" || l.fatto || l.completatoAt) return false;
-  // la consegna dei report la mette il CRM alla nascita; per gli altri
-  // progetti una data vuol dire che qualcuno l'ha decisa
-  if (l.servizioCodice !== CODICE_REPORT_DOPPI && l.scadenza) return false;
+  // la consegna dei report e dei lavori di rinnovo la mette il CRM alla
+  // nascita; per gli altri progetti una data vuol dire che qualcuno l'ha decisa
+  if (l.servizioCodice !== CODICE_REPORT_DOPPI && !l.rinnovoDel && l.scadenza) return false;
   const sezioni = (l.sezioni as Record<string, unknown>[] | undefined) ?? [];
   return sezioni.every((s) =>
     ((s.step as Record<string, unknown>[] | undefined) ?? []).every(

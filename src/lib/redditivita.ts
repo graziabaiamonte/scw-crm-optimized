@@ -428,6 +428,20 @@ export function tempoUsato(r: { costo: number; venduto: number }): number | null
   return massimo > 0 ? Math.round((r.costo / massimo) * 100) : null;
 }
 
+/** I NUMERI IN CIMA (24/10/2026): gli stessi nel report Redditività e
+ *  nella Control Room, sulle ore e le voci già filtrate per periodo. */
+export function kpiDi(voci: VoceRicavo[], ore: OraLavoro[]) {
+  const venduto = voci.reduce((s, v) => s + v.dovuto, 0);
+  const incassato = voci.reduce((s, v) => s + Math.min(v.pagato, v.dovuto), 0);
+  const costo = ore.reduce((s, o) => s + o.costo, 0);
+  const minuti = ore.reduce((s, o) => s + o.minuti, 0);
+  const nonPagate = ore.filter((o) => o.pagamento === "non_pagato");
+  const minutiNonPagati = nonPagate.reduce((s, o) => s + o.minuti, 0);
+  const costoNonPagato = nonPagate.reduce((s, o) => s + o.costo, 0);
+  const minutiPrima = ore.filter((o) => o.pagamento === "prima").reduce((s, o) => s + o.minuti, 0);
+  return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
+}
+
 export type RigaRiepilogo = {
   chiave: string;
   etichetta: string;
