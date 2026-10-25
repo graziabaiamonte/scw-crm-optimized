@@ -25,6 +25,7 @@ import {
   mesiDeiRinnovi,
   mesiDelContratto,
   type PreventivoInviato,
+  fineContratto,
 } from "@/lib/archivio-preventivi-store";
 import { imponibileRiga } from "@/lib/preventivo-store";
 import {
@@ -725,11 +726,19 @@ export function costiEsterni(d: {
   for (const c of d.costi) {
     const p = c.preventivoId ? perId.get(c.preventivoId) : undefined;
     const riga = p?.righe.find((r) => r.id === c.rigaId);
+    // l'abbonamento si ripete ogni mese fino alla fine del contratto, o
+    // fino al mese di oggi se il contratto non ha una fine
+    const primo = c.data.slice(0, 7);
+    const fine = p ? fineContratto(p) : null;
+    const ultimo = c.ogniMese ? (fine ? meseDi(fine.toISOString()) : meseDi(new Date().toISOString())) : primo;
+    const mesiCosto: string[] = [];
+    for (let m = primo; m <= ultimo && mesiCosto.length < 120; m = piuMesiIso(m, 1)) mesiCosto.push(m);
+    for (const m of mesiCosto)
     out.push(
       base({
-        id: `extra-${c.id}`,
+        id: c.ogniMese ? `extra-${c.id}-${m}` : `extra-${c.id}`,
         tipo: "Costo extra",
-        giorno: c.data.slice(0, 10),
+        giorno: c.ogniMese ? `${m}-01` : c.data.slice(0, 10),
         aziendaId: c.aziendaId,
         cliente: nomeAzienda(aziende.get(c.aziendaId)) || c.aziendaNome || "—",
         preventivoId: c.preventivoId,
@@ -750,3 +759,114 @@ export const PAGAMENTO_ORA_LABELS: Record<PagamentoOra, string> = {
   non_pagato: "Non ancora pagato",
   nessuno: "—",
 };
+
+/**
+ * 📊 I COSTI MEDI DEI SERVIZI A TEMPO (25/10/2026, richiesta dell'utente:
+ * «una zona che nel tempo mi consiglia i costi in base ad una media fatta
+ * per i servizi a tempo»). Per ogni servizio SENZA prezzo d'acquisto, sui
+ * lavori CHIUSI con del tempo segnato (un pezzo una tantum o un giro di un
+ * canone): ore medie, costo medio (ore × costo orario + costi extra della
+ * voce divisi fra i suoi lavori), prezzo medio a cui è stato venduto,
+ * margine medio e il PREZZO CONSIGLIATO per tenere il margine di casa
+ * (costo ÷ 0,6). I lavori chiusi a zero minuti non si contano: falserebbero
+ * la media verso il basso.
+ */
+export type CostoMedio = {
+  codice: string;
+  servizio: string;
+  /** lavori chiusi con del tempo, usati per la media */
+  lavori: number;
+  /** lavori chiusi senza tempo segnato, lasciati fuori */
+  esclusi: number;
+  minutiMedi: number;
+  costoMedio: number;
+  prezzoMedio: number | null;
+  marginePct: number | null;
+  prezzoConsigliato: number;
+  listino: number | null;
+};
+
+export function costiMediServizi(d: {
+  preventivi: PreventivoInviato[];
+  lavori: Lavoro[];
+  ore: OraLavoro[];
+  servizi: Servizio[];
+}): CostoMedio[] {
+  const servizi = new Map(d.servizi.map((s) => [s.codice, s]));
+  const accettati = new Map(
+    d.preventivi.filter((p) => statoPreventivo(p) === "accettato").map((p) => [p.id, p]),
+  );
+  const orePerLavoro = new Map<string, { minuti: number; costo: number }>();
+  const extraPerRiga = new Map<string, number>();
+  // i costi extra di TUTTA la commessa (senza voce): divisi fra tutti i suoi lavori
+  const extraPerCommessa = new Map<string, number>();
+  for (const o of d.ore) {
+    if (o.esterno) {
+      if (o.tipo === "Costo extra" && o.rigaId)
+        extraPerRiga.set(o.rigaId, (extraPerRiga.get(o.rigaId) ?? 0) + o.costo);
+      else if (o.tipo === "Costo extra" && o.preventivoId)
+        extraPerCommessa.set(o.preventivoId, (extraPerCommessa.get(o.preventivoId) ?? 0) + o.costo);
+      continue;
+    }
+    if (!o.lavoroId) continue;
+    const x = orePerLavoro.get(o.lavoroId) ?? { minuti: 0, costo: 0 };
+    x.minuti += o.minuti;
+    x.costo += o.costo;
+    orePerLavoro.set(o.lavoroId, x);
+  }
+  const lavoriPerRiga = new Map<string, number>();
+  const lavoriPerCommessa = new Map<string, number>();
+  for (const l of d.lavori) {
+    if (l.rigaId) lavoriPerRiga.set(l.rigaId, (lavoriPerRiga.get(l.rigaId) ?? 0) + 1);
+    if (l.preventivoId && !eProgettoReport(l))
+      lavoriPerCommessa.set(l.preventivoId, (lavoriPerCommessa.get(l.preventivoId) ?? 0) + 1);
+  }
+
+  const acc = new Map<string, { n: number; esclusi: number; minuti: number; costo: number; prezzi: number[] }>();
+  for (const l of d.lavori) {
+    if (!l.preventivoId || !l.servizioCodice || eProgettoReport(l) || !progettoChiuso(l)) continue;
+    const p = accettati.get(l.preventivoId);
+    if (!p) continue;
+    const s = servizi.get(l.servizioCodice);
+    if (s?.prezzoAcquisto) continue; // non è un servizio a tempo
+    const a = acc.get(l.servizioCodice) ?? { n: 0, esclusi: 0, minuti: 0, costo: 0, prezzi: [] };
+    const ore = orePerLavoro.get(l.id);
+    if (!ore || ore.minuti <= 0) {
+      a.esclusi += 1;
+      acc.set(l.servizioCodice, a);
+      continue;
+    }
+    const extra =
+      (l.rigaId ? (extraPerRiga.get(l.rigaId) ?? 0) / Math.max(1, lavoriPerRiga.get(l.rigaId) ?? 1) : 0) +
+      (extraPerCommessa.get(l.preventivoId) ?? 0) / Math.max(1, lavoriPerCommessa.get(l.preventivoId) ?? 1);
+    a.n += 1;
+    a.minuti += ore.minuti;
+    a.costo += ore.costo + extra;
+    // il prezzo di questo lavoro: un giro del canone, o un pezzo della voce
+    const r = p.righe.find((x) => x.id === l.rigaId);
+    if (r && r.codice === l.servizioCodice && r.prezzoNetto != null) {
+      const sconto = 1 - (p.scontoPct || 0) / 100;
+      const voce = imponibileRiga(r) * sconto;
+      a.prezzi.push(l.numeroGiro != null ? voce : voce / Math.max(1, r.quantita || 1));
+    }
+    acc.set(l.servizioCodice, a);
+  }
+  return [...acc.entries()]
+    .map(([codice, a]): CostoMedio => {
+      const costoMedio = a.n ? arrot(a.costo / a.n) : 0;
+      const prezzoMedio = a.prezzi.length ? arrot(a.prezzi.reduce((x, y) => x + y, 0) / a.prezzi.length) : null;
+      return {
+        codice,
+        servizio: servizi.get(codice)?.nome ?? codice,
+        lavori: a.n,
+        esclusi: a.esclusi,
+        minutiMedi: a.n ? Math.round(a.minuti / a.n) : 0,
+        costoMedio,
+        prezzoMedio,
+        marginePct: prezzoMedio ? Math.round(((prezzoMedio - costoMedio) / prezzoMedio) * 100) : null,
+        prezzoConsigliato: Math.ceil(costoMedio / (1 - MARGINE) / 5) * 5,
+        listino: servizi.get(codice)?.prezzoNetto ?? null,
+      };
+    })
+    .sort((x, y) => y.lavori - x.lavori || x.servizio.localeCompare(y.servizio, "it"));
+}

@@ -55,6 +55,7 @@ import {
   marginePct,
   tempoUsato,
   kpiDi,
+  costiMediServizi,
   oreDiLavoro,
   costiEsterni,
   conPagamento,
@@ -97,7 +98,7 @@ const STILE_STATO: Record<StatoPagamento, string> = {
   zero: "bg-slate-100 text-slate-500",
 };
 
-type Scheda = "report" | "incassi" | "costi";
+type Scheda = "report" | "incassi" | "medi" | "costi";
 
 export default function PaginaRedditivita() {
   const { role } = useRole();
@@ -124,6 +125,7 @@ export default function PaginaRedditivita() {
             [
               ["report", "Report"],
               ["incassi", "Incassi"],
+              ["medi", "Costi medi"],
               ["costi", "Costo orario"],
             ] as [Scheda, string][]
           ).map(([id, nome]) => (
@@ -147,6 +149,7 @@ export default function PaginaRedditivita() {
 
       {scheda === "report" && <SchedaReport />}
       {scheda === "incassi" && <SchedaIncassi />}
+      {scheda === "medi" && <SchedaCostiMedi />}
       {scheda === "costi" && <SchedaCosti />}
     </div>
   );
@@ -190,7 +193,7 @@ function useEconomia() {
     const voce = tutteVoci.find((v) => v.preventivoId === id);
     return `${voce?.cliente ?? p.cliente} · dal ${giornoIt(p.accettatoAt ?? p.data)}`;
   };
-  return { team, lavori, tempi, tutteOre, tutteVoci, accettati, etichettaContratto };
+  return { team, lavori, tempi, tutteOre, tutteVoci, accettati, etichettaContratto, servizi };
 }
 
 // ── IL REPORT ────────────────────────────────────────────────────────────
@@ -591,7 +594,7 @@ function SchedaReport() {
       <details className="text-xs text-slate-400 print:hidden">
         <summary className="cursor-pointer">Come si calcola</summary>
         <p className="mt-1">
-          Ore: step dei progetti (timer o tempo alla spunta), appuntamenti e compiti fatti con il cliente. Costo: ore × costo orario della persona (scheda «Costo orario», {COSTO_ORARIO_BASE} €/h se non scritto). Venduto: le voci dei preventivi accettati che cadono nel periodo, al netto degli sconti e IVA esclusa — canoni mese per mese, una tantum in acconto (mese dell&apos;accettazione) e saldo (mese in cui il lavoro è finito). Licenze e costi esterni non sono ancora compresi.
+          Ore: step dei progetti (timer o tempo alla spunta), appuntamenti e compiti fatti con il cliente. Costo: ore × costo orario della persona (scheda «Costo orario», {COSTO_ORARIO_BASE} €/h se non scritto). Venduto: le voci dei preventivi accettati che cadono nel periodo, al netto degli sconti e IVA esclusa — canoni mese per mese, una tantum in acconto (mese dell&apos;accettazione) e saldo (mese in cui il lavoro è finito). Nel costo ci sono anche gli acquisti dal catalogo (prezzo d&apos;acquisto) e i costi extra scritti nelle commesse.
         </p>
       </details>
     </div>
@@ -958,6 +961,84 @@ function RigaIncasso({ v }: { v: VoceRicavo }) {
 }
 
 // ── IL COSTO ORARIO ──────────────────────────────────────────────────────
+// ── I COSTI MEDI DEI SERVIZI A TEMPO (25/10/2026) ───────────────────────
+function SchedaCostiMedi() {
+  const { tutteOre, lavori, servizi } = useEconomia();
+  const preventivi = useArchivioPreventivi();
+  const righe = useMemo(
+    () => costiMediServizi({ preventivi, lavori, ore: tutteOre, servizi }),
+    [preventivi, lavori, tutteOre, servizi],
+  );
+  const conDati = righe.filter((r) => r.lavori > 0);
+  const esclusi = righe.reduce((n, r) => n + r.esclusi, 0);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-600">
+        Quanto ci costa davvero, in media, un lavoro di ogni servizio a tempo (quelli senza prezzo
+        d&apos;acquisto): ore × costo orario + costi extra della voce, sui lavori chiusi con del tempo
+        segnato. Il <b>prezzo consigliato</b> è quello che tiene il margine di casa: costo medio ÷ 0,6.
+        Più lavori si chiudono con le ore segnate, più la media diventa affidabile.
+      </p>
+      {esclusi > 0 && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          {esclusi === 1 ? "1 lavoro chiuso senza tempo segnato è rimasto fuori" : `${esclusi} lavori chiusi senza tempo segnato sono rimasti fuori`} dalla media: col tempo a zero il costo verrebbe più basso del vero.
+        </p>
+      )}
+      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
+            <tr>
+              <th className="px-3 py-2">Servizio</th>
+              <th className="px-3 py-2 text-right">Lavori</th>
+              <th className="px-3 py-2 text-right">Ore medie</th>
+              <th className="px-3 py-2 text-right">Costo medio</th>
+              <th className="px-3 py-2 text-right">Venduto in media</th>
+              <th className="px-3 py-2 text-right">Margine medio</th>
+              <th className="px-3 py-2 text-right">Prezzo consigliato</th>
+              <th className="px-3 py-2 text-right">Listino</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {conDati.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-3 py-6 text-center text-slate-400">
+                  Ancora nessun lavoro chiuso con le ore segnate.
+                </td>
+              </tr>
+            )}
+            {conDati.map((r) => (
+              <tr key={r.codice}>
+                <td className="px-3 py-1.5">
+                  <span className="font-medium text-slate-800">{r.servizio}</span>
+                  <span className="block text-[11px] text-slate-400">
+                    {r.codice}
+                    {r.lavori < 3 ? " · pochi dati: media ancora da prendere con le pinze" : ""}
+                  </span>
+                </td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{r.lavori}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{ore(r.minutiMedi)}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{euroPreciso(r.costoMedio)}</td>
+                <td className="px-3 py-1.5 text-right tabular-nums">{r.prezzoMedio != null ? euroPreciso(r.prezzoMedio) : "—"}</td>
+                <td className={cn("px-3 py-1.5 text-right tabular-nums", (r.marginePct ?? 100) < 40 ? "font-medium text-red-700" : "text-slate-700")}>
+                  {r.marginePct != null ? `${r.marginePct}%` : "—"}
+                </td>
+                <td className="px-3 py-1.5 text-right font-medium tabular-nums">{euro(r.prezzoConsigliato)}</td>
+                <td className={cn("px-3 py-1.5 text-right tabular-nums", r.listino != null && r.listino < r.prezzoConsigliato ? "text-red-700" : "text-slate-500")}>
+                  {r.listino != null ? euro(r.listino) : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[11px] text-slate-400">
+        In rosso: margine medio sotto il 40% e listino sotto il prezzo consigliato. Un «lavoro» è un pezzo
+        delle voci una tantum o un giro dei canoni.
+      </p>
+    </div>
+  );
+}
+
 function SchedaCosti() {
   const team = useTeam();
   const costi = useCostiOrari();

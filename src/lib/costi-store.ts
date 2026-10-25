@@ -12,11 +12,15 @@ import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
 
-export type TipoCosto = "fornitore" | "varie" | "campagna";
+// 25/10/2026 (fase 4, richiesta dell'utente): anche i software e gli
+// abbonamenti, e gli interventi dei collaboratori a partita IVA (blocco 116)
+export type TipoCosto = "fornitore" | "collaboratore" | "software" | "varie" | "campagna";
 
-export const TIPI_COSTO: TipoCosto[] = ["fornitore", "varie", "campagna"];
+export const TIPI_COSTO: TipoCosto[] = ["fornitore", "collaboratore", "software", "campagna", "varie"];
 export const TIPO_COSTO_LABELS: Record<TipoCosto, string> = {
   fornitore: "Fornitore esterno",
+  collaboratore: "Collaboratore (partita IVA)",
+  software: "Software / abbonamento",
   varie: "Varie",
   campagna: "Budget campagna",
 };
@@ -34,6 +38,9 @@ export type Costo = {
    *  e, se serve, la sua voce */
   preventivoId?: string;
   rigaId?: string;
+  /** SI RIPETE OGNI MESE (25/10/2026, blocco 116): un abbonamento, dal
+   *  mese della data fino alla fine del contratto (o fino a oggi) */
+  ogniMese?: boolean;
   creatoDaId?: string;
   creatoDaNome?: string;
   createdAt: string;

@@ -1105,6 +1105,7 @@ const TABELLE: Tabella[] = [
       // 25/10/2026: la commessa e la sua voce (blocco 115)
       ["preventivoId", "preventivo_id"],
       ["rigaId", "riga_id"],
+      ["ogniMese", "ogni_mese", false], // blocco 116
       ...FIRMA,
     ],
   },

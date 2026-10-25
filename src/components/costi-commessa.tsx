@@ -19,7 +19,8 @@ import {
 } from "@/lib/costi-store";
 import { useServizi } from "@/lib/servizi-store";
 import { useContatti } from "@/lib/contatti-store";
-import { costiEsterni } from "@/lib/redditivita";
+import { costiEsterni, filtraOre, filtraVoci, kpiDi, margine } from "@/lib/redditivita";
+import { useEconomiaCompleta } from "@/lib/use-economia";
 
 const euro = (n: number) =>
   n.toLocaleString("it-IT", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
@@ -36,6 +37,16 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
   const [rigaId, setRigaId] = useState("");
   const [descrizione, setDescrizione] = useState("");
   const [errore, setErrore] = useState("");
+  const [ogniMese, setOgniMese] = useState(false);
+  // IL MARGINE IN TEMPO REALE (25/10/2026, richiesta dell'utente): fino al
+  // mese di oggi, il venduto maturato meno ore lavorate, acquisti ed extra
+  const { tutteVoci, tutteOre } = useEconomiaCompleta();
+  const meseOggi = new Date().toISOString().slice(0, 7);
+  const finoAOggi = { preventivoId: p.id, al: meseOggi };
+  const kpi = kpiDi(filtraVoci(tutteVoci, finoAOggi), filtraOre(tutteOre, finoAOggi));
+  const marg = margine(kpi);
+  const pct = kpi.venduto > 0 ? Math.round((marg / kpi.venduto) * 100) : null;
+  const costoOre = kpi.costo - (kpi.costoEsterno ?? 0);
 
   const extra = tutti.filter((c) => c.preventivoId === p.id).sort((a, b) => b.data.localeCompare(a.data));
   // gli acquisti della sola commessa, mese per mese
@@ -63,7 +74,9 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
       descrizione: descrizione.trim() || undefined,
       preventivoId: p.id,
       rigaId: rigaId || undefined,
+      ...(ogniMese ? { ogniMese: true } : {}),
     });
+    setOgniMese(false);
     setImporto("");
     setDescrizione("");
     setErrore("");
@@ -77,14 +90,30 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
         className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
       >
         <Receipt className="h-4 w-4 text-slate-400" />
-        Costi della commessa
-        <span className="text-slate-500">
-          · acquisti {euro(totAcquisti)} · extra {euro(totExtra)}
+        Costi e margine della commessa
+        <span className={marg < 0 ? "font-semibold text-red-700" : "text-slate-500"}>
+          · margine a oggi {euro(marg)}
+          {pct != null ? ` (${pct}%)` : ""}
         </span>
         <span className="ml-auto text-slate-400">{aperto ? "chiudi" : "apri"}</span>
       </button>
       {aperto && (
         <div className="space-y-3 border-t border-slate-100 px-3 py-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {[
+              ["Venduto a oggi", euro(kpi.venduto), ""],
+              ["Ore lavorate", euro(costoOre), `${Math.floor(kpi.minuti / 60)} h ${String(Math.round(kpi.minuti % 60)).padStart(2, "0")}`],
+              ["Acquisti ed extra", euro(kpi.costoEsterno ?? 0), ""],
+              ["Margine a oggi", euro(marg), pct != null ? `${pct}%` : ""],
+              ["Incassato", euro(kpi.incassato), kpi.daIncassare > 0 ? `da incassare ${euro(kpi.daIncassare)}` : ""],
+            ].map(([t, v, s]) => (
+              <div key={t} className="rounded-lg bg-slate-50 px-2 py-1.5">
+                <p className="text-[10px] uppercase tracking-wide text-slate-500">{t}</p>
+                <p className={`text-sm font-semibold tabular-nums ${t === "Margine a oggi" && marg < 0 ? "text-red-700" : "text-slate-800"}`}>{v}</p>
+                {s && <p className="text-[10px] text-slate-400">{s}</p>}
+              </div>
+            ))}
+          </div>
           <div>
             <p className="font-medium text-slate-700">Acquisti (dal prezzo d&apos;acquisto del catalogo)</p>
             {perVoce.size === 0 ? (
@@ -113,6 +142,7 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
                     <span className="font-medium">{euro(Number(c.importo) || 0)}</span>
                     <span className="text-slate-500">
                       {TIPO_COSTO_LABELS[c.tipo]}
+                      {c.ogniMese ? " · ogni mese" : ""}
                       {c.rigaId ? ` · ${p.righe.find((r) => r.id === c.rigaId)?.nome ?? ""}` : ""}
                       {c.descrizione ? ` · ${c.descrizione}` : ""}
                     </span>
@@ -144,6 +174,10 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
                 ))}
               </select>
               <input value={descrizione} onChange={(e) => setDescrizione(e.target.value)} placeholder="Es. stampa brochure, fattura n. 12" className="min-w-40 flex-1 rounded border border-slate-200 bg-white px-1.5 py-1" aria-label="Descrizione" />
+              <label className="inline-flex items-center gap-1 text-slate-600" title="Un abbonamento: si ripete ogni mese fino alla fine del contratto">
+                <input type="checkbox" checked={ogniMese} onChange={(e) => setOgniMese(e.target.checked)} />
+                ogni mese
+              </label>
               <button type="button" onClick={aggiungi} className="rounded bg-slate-900 px-2.5 py-1 font-medium text-white hover:bg-slate-800">
                 Aggiungi
               </button>
@@ -151,8 +185,9 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
             {errore && <p className="mt-1 font-medium text-red-600">{errore}</p>}
           </div>
           <p className="text-[11px] text-slate-400">
-            Acquisti e costi extra entrano nel margine del report Redditività (vista «Per contratto»),
-            non nel «tempo usato», che conta solo le ore.
+            Il margine si aggiorna da solo a ogni ora segnata e a ogni costo: venduto maturato fino a
+            questo mese, meno ore × costo orario, acquisti e costi extra. Gli stessi numeri sono nel
+            report Redditività (vista «Per contratto»); il «tempo usato» conta solo le ore.
           </p>
         </div>
       )}
