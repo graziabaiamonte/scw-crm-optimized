@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
 import { useRole } from "@/components/role-context";
 import { useTeam } from "@/lib/team-store";
 import { useContatti } from "@/lib/contatti-store";
@@ -161,9 +162,10 @@ function useEconomia() {
   const servizi = useServizi();
   const costiOrari = useCostiOrari();
   const incassi = useIncassi();
+  const modalita = useModalitaPagamento();
   const tutteVoci = useMemo(
-    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi }),
-    [preventivi, lavori, incassi, aziende, servizi],
+    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita }),
+    [preventivi, lavori, incassi, aziende, servizi, modalita],
   );
   // ogni ora sa se il lavoro era già pagato (regola amministrativa non
   // bloccante «si lavora solo se è pagato», 18/10/2026)

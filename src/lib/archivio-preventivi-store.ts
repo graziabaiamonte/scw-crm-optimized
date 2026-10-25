@@ -99,6 +99,9 @@ export type PreventivoInviato = {
    * condizioni del cliente non riscrive i preventivi già fatti.
    */
   condizioniPagamento?: string;
+  /** LA MODALITÀ DI PAGAMENTO scelta dalla tendina (25/10/2026, fase 3,
+   *  blocco 114): da lei il testo qui sopra e le rate degli incassi */
+  modalitaId?: string;
   /** GLI OBIETTIVI DEL CLIENTE (18/10/2026, blocco 97): scelti nel
    *  preventivo, all'accettazione sono quelli pattuiti. */
   obiettivi?: ObiettiviPreventivo;

@@ -39,6 +39,12 @@ import type { Compito } from "@/lib/compiti-store";
 import type { TempoStep } from "@/lib/tempi-step-store";
 import type { Contatto } from "@/lib/contatti-store";
 import { MARGINE, type Servizio } from "@/lib/servizi-store";
+import {
+  MOMENTI,
+  idRate,
+  rateDi,
+  type ModalitaPagamento,
+} from "@/lib/modalita-pagamento-store";
 import type { CostoOrario, Incasso } from "@/lib/economia-store";
 
 export const COSTO_ORARIO_BASE = 35;
@@ -300,6 +306,8 @@ export function vociDiRicavo(d: {
   incassi: Incasso[];
   aziende: Contatto[];
   servizi: Servizio[];
+  /** le modalità di pagamento (25/10/2026, fase 3): dividono le una tantum */
+  modalita?: ModalitaPagamento[];
 }): VoceRicavo[] {
   const incassi = new Map(d.incassi.map((i) => [i.id, i]));
   const aziende = new Map(d.aziende.map((a) => [a.id, a]));
@@ -370,7 +378,12 @@ export function vociDiRicavo(d: {
           ogni(12);
           break;
         default: {
-          const acconto = arrot(importo / 2);
+          // LE RATE DELLA MODALITÀ DI PAGAMENTO (25/10/2026, fase 3): senza
+          // modalità, il 50 e 50 di sempre. La prima all'ordine resta
+          // «acconto» e la prima a fine lavori «saldo»: gli incassi già
+          // segnati restano agganciati.
+          const rate = rateDi(p.modalitaId, d.modalita ?? []);
+          const ids = idRate(rate);
           const progetti = perRiga.get(rigaId) ?? [];
           const finiti = progetti.length > 0 && progetti.every((l) => progettoChiuso(l));
           const meseSaldo = progetti.length === 0
@@ -378,8 +391,27 @@ export function vociDiRicavo(d: {
             : finiti
               ? progetti.map((l) => meseDi(l.completatoAt)).filter(Boolean).sort().at(-1) ?? meseAcc
               : "";
-          voce("acconto", "Acconto", meseAcc, acconto);
-          voce("saldo", finiti || progetti.length === 0 ? "Saldo" : "Saldo (lavoro non ancora finito)", meseSaldo, arrot(importo - acconto));
+          const dataOrdine = new Date(p.accettatoAt ?? p.data);
+          let resto = importo;
+          rate.forEach((rata, i) => {
+            // l'ultima prende il resto: niente centesimi persi negli arrotondamenti
+            const quota = i === rate.length - 1 ? arrot(resto) : arrot((importo * rata.pct) / 100);
+            resto -= quota;
+            const giorni = { giorni_30: 30, giorni_60: 60, giorni_90: 90 }[rata.momento as string];
+            const mese =
+              rata.momento === "fine_lavori"
+                ? meseSaldo
+                : giorni
+                  ? meseDi(new Date(dataOrdine.getTime() + giorni * 86_400_000).toISOString())
+                  : meseAcc;
+            const nome =
+              ids[i] === "acconto" ? "Acconto" : ids[i] === "saldo" ? "Saldo" : `Rata ${MOMENTI[rata.momento]}`;
+            const etichetta =
+              rata.momento === "fine_lavori" && !(finiti || progetti.length === 0)
+                ? `${nome} ${rata.pct}% (lavoro non ancora finito)`
+                : `${nome} ${rata.pct}%`;
+            voce(ids[i], etichetta, mese, quota);
+          });
         }
       }
     });

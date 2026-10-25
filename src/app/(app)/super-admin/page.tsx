@@ -47,6 +47,7 @@ import { difettoPassword, MINIMO_PASSWORD } from "@/lib/regole-password";
 import { PannelloScadenzeContratti } from "@/components/avvisi-scadenza-contratti";
 import { PannelloCollegamenti } from "@/components/salute-collegamenti";
 import { PannelloPeriodi } from "@/components/periodo-voce";
+import { PannelloModalitaPagamento } from "@/components/modalita-pagamento";
 import { PannelloObiettivi } from "@/components/libreria-obiettivi";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
@@ -127,6 +128,8 @@ const TABS: Tab[] = [
   { key: "contratti", label: "Contratti" },
   // I PERIODI DELLE VOCI (24/10/2026, fase 1): quelle da guardare una volta
   { key: "periodi", label: "Periodi delle voci" },
+  // LE MODALITÀ DI PAGAMENTO (25/10/2026, fase 3): modelli a rate e metodi
+  { key: "pagamenti", label: "Modalità di pagamento" },
   // LA SALUTE DEI COLLEGAMENTI (13/10/2026): doppioni, cartelle SharePoint
   // e nomi da sistemare (l'avviso arriva da solo ogni giorno)
   { key: "collegamenti", label: "Salute dei collegamenti" },
@@ -200,6 +203,7 @@ export default function SuperAdminPage() {
       {tab === "parametri" && <PannelloParametri />}
       {tab === "contratti" && <PannelloScadenzeContratti />}
       {tab === "periodi" && <PannelloPeriodi />}
+      {tab === "pagamenti" && <PannelloModalitaPagamento />}
       {tab === "collegamenti" && <PannelloCollegamenti />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}

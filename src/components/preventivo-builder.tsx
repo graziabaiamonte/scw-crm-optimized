@@ -39,6 +39,11 @@ import {
   type Revisione,
 } from "@/lib/revisioni-store";
 import { addNotifica } from "@/lib/notifiche-store";
+import {
+  modalitaPer,
+  testoModalita,
+  useModalitaPagamento,
+} from "@/lib/modalita-pagamento-store";
 import { elencoTeam } from "@/lib/team-store";
 import type { EsitoCompleta, PreventivoInviato } from "@/lib/archivio-preventivi-store";
 import { useGruppi } from "@/lib/gruppi-store";
@@ -84,6 +89,7 @@ import {
   totaliPerRicorrenza,
   validitaOfferta,
   caricaPreventivo,
+  setModalitaPagamento,
   type Ricorrenza,
   type RigaPreventivo,
 } from "@/lib/preventivo-store";
@@ -283,15 +289,24 @@ export function PreventivoBuilder() {
   const daCliente = getContatto(prev.clienteId)?.condizioniPagamento?.trim() || "";
   const daStandard = impostazioni.condizioniPagamentoStandard?.trim() || "";
   const pagamentoTxt = prev.condizioniPagamento ?? "";
-  // Il precompilato scatta solo su un preventivo che NON ha ancora un suo
-  // testo (nulla, non stringa vuota): se l'hai svuotato apposta resta
-  // vuoto, e l'avviso rosso te lo ricorda. Cambiando preventivo il campo
-  // torna nullo e il precompilato riparte col cliente giusto.
+  // LE MODALITÀ DI PAGAMENTO (25/10/2026, fase 3, decisione D6): si sceglie
+  // dalla tendina — quella su misura del cliente, poi lo standard — e il
+  // testo del documento lo scrive il modello. Il testo libero resta solo
+  // finché in Super Admin non c'è nessun modello.
+  const modalita = useModalitaPagamento();
+  const proposte = modalitaPer(modalita, prev.clienteId);
+  // Il precompilato scatta solo su un preventivo che NON ha ancora né una
+  // modalità né un suo testo. Cambiando preventivo riparte col cliente giusto.
   useEffect(() => {
-    if (prev.condizioniPagamento != null) return;
+    if (prev.modalitaId || prev.condizioniPagamento != null) return;
+    const m = proposte[0];
+    if (m) {
+      setModalitaPagamento(m.id, testoModalita(m));
+      return;
+    }
     const testo = daCliente || daStandard;
     if (testo) setCondizioniPagamento(testo);
-  }, [prev.condizioniPagamento, daCliente, daStandard]);
+  }, [prev.modalitaId, prev.condizioniPagamento, proposte, daCliente, daStandard]);
 
   const scaricaPdfUnico = async () => {
     if (!inArchivio) return;
@@ -452,6 +467,8 @@ export function PreventivoBuilder() {
     // le condizioni di pagamento sono fotografate qui: cambiare domani lo
     // standard di casa non riscrive i preventivi già fatti
     condizioniPagamento: pagamentoTxt.trim() || undefined,
+    // la modalità di pagamento della tendina (25/10/2026, fase 3)
+    modalitaId: prev.modalitaId,
     // gli obiettivi del cliente (18/10/2026)
     obiettivi: prev.obiettivi?.voci.length || prev.obiettivi?.privacy ? prev.obiettivi : undefined,
   });
@@ -1180,49 +1197,91 @@ export function PreventivoBuilder() {
                 standard di Super Admin se il cliente non ne ha uno; qui si
                 corregge, e salvando diventa di QUESTO preventivo. Se non
                 c'è da nessuna parte, l'esportazione è bloccata. */}
-            <div className="w-full rounded-lg border border-slate-200 px-2.5 py-2">
-              <div className="mb-1 flex flex-wrap items-baseline gap-2">
-                <span className="text-[11px] font-medium text-slate-500">
-                  Condizioni di pagamento
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  {daCliente
-                    ? "precompilate dall'anagrafica del cliente"
-                    : daStandard
-                      ? "precompilate dallo standard di Super Admin"
-                      : "scrivile qui: finiscono in fondo al documento"}
-                </span>
-                {daCliente && (
-                  <button
-                    type="button"
-                    onClick={() => setCondizioniPagamento(daCliente)}
-                    className="text-[11px] font-medium text-blue-600 hover:underline"
+            {proposte.length > 0 ? (
+              <div className="w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Modalità di pagamento
+                  </span>
+                  <select
+                    value={prev.modalitaId ?? ""}
+                    onChange={(e) => {
+                      const m = modalita.find((x) => x.id === e.target.value);
+                      if (m) setModalitaPagamento(m.id, testoModalita(m));
+                    }}
+                    aria-label="Modalità di pagamento"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"
                   >
-                    riprendi dal cliente
-                  </button>
+                    {!prev.modalitaId && <option value="">Scegli la modalità…</option>}
+                    {proposte.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.nome}
+                        {m.clienteId ? " (su misura)" : m.standard ? " (standard)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-slate-400">
+                    i modelli si creano in Super Admin › Modalità di pagamento
+                  </span>
+                </div>
+                <p className="whitespace-pre-line text-xs text-slate-700">{pagamentoTxt || "—"}</p>
+                {!prev.modalitaId && pagamentoTxt.trim() && (
+                  <p className="mt-1 text-[11px] font-medium text-amber-700">
+                    Testo scritto a mano prima delle modalità: scegli la modalità dalla
+                    tendina (il testo si riscrive da solo).
+                  </p>
+                )}
+                {!pagamentoTxt.trim() && (
+                  <p className="mt-1 text-[11px] font-medium text-red-600">
+                    Scegli la modalità di pagamento: finché manca, il documento non si esporta.
+                  </p>
                 )}
               </div>
-              <textarea
-                value={pagamentoTxt}
-                onChange={(e) => setCondizioniPagamento(e.target.value)}
-                rows={3}
-                placeholder="Es. 50% all'ordine, saldo alla consegna. Bonifico a 30 giorni data fattura."
-                className="input w-full text-xs"
-              />
-              {/* MANCANO DA TUTTE LE PARTI (21/09/2026, richiesta
-                  dell'utente): l'avviso non dice «scrivile qui» ma manda a
-                  metterle dove restano — in Super Admin, o sull'azienda se
-                  quel cliente ha condizioni sue. Qui si può comunque
-                  correggerle per questo preventivo soltanto. */}
-              {!pagamentoTxt.trim() && (
-                <p className="mt-1 text-[11px] font-medium text-red-600">
-                  Mancano le diciture di pagamento: vanno messe in Super
-                  Admin come standard di casa, e sull&apos;anagrafica
-                  dell&apos;azienda se questo cliente ne ha di sue. Finché
-                  mancano, il documento non si esporta.
-                </p>
-              )}
-            </div>
+            ) : (
+              <div className="w-full rounded-lg border border-slate-200 px-2.5 py-2">
+                <div className="mb-1 flex flex-wrap items-baseline gap-2">
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Condizioni di pagamento
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    {daCliente
+                      ? "precompilate dall'anagrafica del cliente"
+                      : daStandard
+                        ? "precompilate dallo standard di Super Admin"
+                        : "scrivile qui: finiscono in fondo al documento"}
+                  </span>
+                  {daCliente && (
+                    <button
+                      type="button"
+                      onClick={() => setCondizioniPagamento(daCliente)}
+                      className="text-[11px] font-medium text-blue-600 hover:underline"
+                    >
+                      riprendi dal cliente
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  value={pagamentoTxt}
+                  onChange={(e) => setCondizioniPagamento(e.target.value)}
+                  rows={3}
+                  placeholder="Es. 50% all'ordine, saldo alla consegna. Bonifico a 30 giorni data fattura."
+                  className="input w-full text-xs"
+                />
+                {/* MANCANO DA TUTTE LE PARTI (21/09/2026, richiesta
+                    dell'utente): l'avviso non dice «scrivile qui» ma manda a
+                    metterle dove restano — in Super Admin, o sull'azienda se
+                    quel cliente ha condizioni sue. Qui si può comunque
+                    correggerle per questo preventivo soltanto. */}
+                {!pagamentoTxt.trim() && (
+                  <p className="mt-1 text-[11px] font-medium text-red-600">
+                    Mancano le diciture di pagamento: vanno messe in Super
+                    Admin come standard di casa, e sull&apos;anagrafica
+                    dell&apos;azienda se questo cliente ne ha di sue. Finché
+                    mancano, il documento non si esporta.
+                  </p>
+                )}
+              </div>
+            )}
             <fieldset className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-1.5">
               <legend className="px-1 text-[11px] font-medium text-slate-500">
                 Nel documento

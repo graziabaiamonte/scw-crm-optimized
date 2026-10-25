@@ -40,6 +40,9 @@ export type Impostazioni = {
    * un caso vero invece che a tavolino. Testo libero, anche su più righe.
    */
   condizioniPagamentoStandard?: string;
+  /** I METODI DI PAGAMENTO (25/10/2026, fase 3): uno per riga, la zona
+   *  libera dove la Proprietà ne aggiunge di nuovi */
+  metodiPagamento?: string;
   // ── Soglie campagne (semafori della diagnosi KPI) ──
   /** CTR minimo accettabile (frazione: 0,01 = 1%). */
   ctrMinimo?: number;

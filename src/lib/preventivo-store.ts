@@ -173,6 +173,9 @@ export type Preventivo = {
    * lo standard non tocca i preventivi già fatti.
    */
   condizioniPagamento?: string;
+  /** la MODALITÀ DI PAGAMENTO scelta dalla tendina (25/10/2026, fase 3):
+   *  il testo qui sopra lo scrive lei */
+  modalitaId?: string;
   /** gli obiettivi del cliente (18/10/2026): da qui il CRM propone i prodotti */
   obiettivi?: ObiettiviPreventivo;
   /** se presente si sta MODIFICANDO un preventivo già in archivio */
@@ -347,6 +350,10 @@ export function setObiettivi(obiettivi: ObiettiviPreventivo | undefined) {
 export function setCondizioniPagamento(testo: string) {
   write({ ...read(), condizioniPagamento: testo });
 }
+/** La modalità di pagamento dalla tendina: il testo del documento lo scrive lei. */
+export function setModalitaPagamento(modalitaId: string, testo: string) {
+  write({ ...read(), modalitaId, condizioniPagamento: testo });
+}
 /** Con o senza i raggruppamenti per pagamento nel documento finale. */
 export function setSenzaRaggruppamenti(senza: boolean) {
   write({ ...read(), senzaRaggruppamenti: senza || undefined });
@@ -386,6 +393,7 @@ export function caricaPreventivo(p: {
   inviatoAt?: string;
   senzaRaggruppamenti?: boolean;
   condizioniPagamento?: string;
+  modalitaId?: string;
   obiettivi?: ObiettiviPreventivo;
 }) {
   write({
@@ -397,6 +405,7 @@ export function caricaPreventivo(p: {
     // la scelta su come impaginarlo viaggia col preventivo
     senzaRaggruppamenti: p.senzaRaggruppamenti || undefined,
     condizioniPagamento: p.condizioniPagamento || undefined,
+    modalitaId: p.modalitaId,
     obiettivi: p.obiettivi,
     // un preventivo archiviato senza voce dell'anagrafica ma con una
     // percentuale era stato scontato a mano: si riapre così

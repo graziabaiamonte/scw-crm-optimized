@@ -749,6 +749,8 @@ const TABELLE: Tabella[] = [
       ["durataMesi", "durata_mesi"],
       ["senzaRaggruppamenti", "senza_raggruppamenti", false], // blocco 43
       ["condizioniPagamento", "condizioni_pagamento"], // blocco 44
+      // 25/10/2026: la modalità di pagamento scelta dalla tendina (blocco 114)
+      ["modalitaId", "modalita_id"],
       // 18/10/2026: gli obiettivi del cliente scelti nel preventivo (blocco 97)
       ["obiettivi", "obiettivi"],
       ["data", "data"],
@@ -1431,6 +1433,24 @@ const TABELLE: Tabella[] = [
       ["decisoAt", "deciso_at"],
       // 24/10/2026: la modifica in attesa di conferma (blocco 108)
       ["proposta", "proposta"],
+      ...FIRMA,
+    ],
+  },
+  // ── LE MODALITÀ DI PAGAMENTO (25/10/2026, blocco 114): le leggono tutti
+  // (la tendina del preventivo), le scrive solo la Proprietà ──
+  {
+    chiave: "crm-modalita-pagamento",
+    tabella: "modalita_pagamento",
+    soloAdmin: true,
+    colonne: [
+      ...BASE,
+      ["nome", "nome"],
+      ["rate", "rate", []],
+      ["metodoCanoni", "metodo_canoni"],
+      ["nota", "nota"],
+      ["standard", "standard", false],
+      ["clienteId", "cliente_id"],
+      ["attiva", "attiva", true],
       ...FIRMA,
     ],
   },
