@@ -30,6 +30,10 @@ export type Costo = {
   descrizione?: string; // "50% ft n. 0001/2026 Gabriele Mortara"
   tipo: TipoCosto;
   progettoId?: string; // aggancio facoltativo al progetto
+  /** LA COMMESSA (25/10/2026, fase 4, blocco 115): il preventivo accettato
+   *  e, se serve, la sua voce */
+  preventivoId?: string;
+  rigaId?: string;
   creatoDaId?: string;
   creatoDaNome?: string;
   createdAt: string;

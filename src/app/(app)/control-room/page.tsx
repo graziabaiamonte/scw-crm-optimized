@@ -16,6 +16,7 @@ import Link from "next/link";
 import { Gauge } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
+import { useCosti } from "@/lib/costi-store";
 import { useRole } from "@/components/role-context";
 import { useTeam } from "@/lib/team-store";
 import { useContatti } from "@/lib/contatti-store";
@@ -34,6 +35,7 @@ import {
   kpiDi,
   margine,
   oreDiLavoro,
+  costiEsterni,
   tempoUsato,
   vociDiRicavo,
 } from "@/lib/redditivita";
@@ -129,9 +131,14 @@ export default function ControlRoom() {
     () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita }),
     [preventivi, lavori, incassi, aziende, servizi, modalita],
   );
+  // con le ore viaggiano acquisti e costi extra delle commesse (fase 4)
+  const costiExtra = useCosti();
   const tutteOre = useMemo(
-    () => conPagamento(oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }), tutteVoci),
-    [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci],
+    () => [
+      ...conPagamento(oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }), tutteVoci),
+      ...costiEsterni({ preventivi, servizi, costi: costiExtra, aziende }),
+    ],
+    [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci, preventivi, servizi, costiExtra],
   );
 
   // 1. i numeri del mese, e del mese prima
@@ -229,7 +236,11 @@ export default function ControlRoom() {
           valore={euro(ora.daIncassare)}
           colore={ora.daIncassare > 0 ? "text-red-700" : undefined}
         />
-        <Numero titolo="Costo ore" valore={euro(ora.costo)} sotto={ore(ora.minuti)} />
+        <Numero
+          titolo="Costi"
+          valore={euro(ora.costo)}
+          sotto={`ore ${ore(ora.minuti)}${ora.costoEsterno ? ` · acquisti ed extra ${euro(ora.costoEsterno)}` : ""}`}
+        />
         <Numero
           titolo="Margine"
           valore={euro(margine(ora))}

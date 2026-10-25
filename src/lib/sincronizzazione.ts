@@ -1102,6 +1102,9 @@ const TABELLE: Tabella[] = [
       ["descrizione", "descrizione"],
       ["tipo", "tipo", "varie"],
       ["progettoId", "progetto_id"],
+      // 25/10/2026: la commessa e la sua voce (blocco 115)
+      ["preventivoId", "preventivo_id"],
+      ["rigaId", "riga_id"],
       ...FIRMA,
     ],
   },

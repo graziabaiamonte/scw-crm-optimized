@@ -26,6 +26,7 @@ import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/storico-commessa";
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
+import { CostiCommessa } from "@/components/costi-commessa";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
@@ -1444,6 +1445,10 @@ export function PreventivoBuilder() {
       {/* 📈 l'avanzamento della commessa (24/10/2026, fase 2) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <AvanzamentoCommessa p={inArchivio} prezzi={role === "admin"} />
+      )}
+      {/* 💸 i costi della commessa: acquisti e costi extra (25/10/2026, fase 4) */}
+      {inArchivio && statoPreventivo(inArchivio) === "accettato" && role === "admin" && (
+        <CostiCommessa p={inArchivio} />
       )}
       {/* 📸 la fotografia della commessa e le sue revisioni (24/10/2026) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (

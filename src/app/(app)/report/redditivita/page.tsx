@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
+import { useCosti } from "@/lib/costi-store";
 import { useRole } from "@/components/role-context";
 import { useTeam } from "@/lib/team-store";
 import { useContatti } from "@/lib/contatti-store";
@@ -55,6 +56,7 @@ import {
   tempoUsato,
   kpiDi,
   oreDiLavoro,
+  costiEsterni,
   conPagamento,
   PAGAMENTO_ORA_LABELS,
   riepiloga,
@@ -169,9 +171,14 @@ function useEconomia() {
   );
   // ogni ora sa se il lavoro era già pagato (regola amministrativa non
   // bloccante «si lavora solo se è pagato», 18/10/2026)
+  // con le ore viaggiano acquisti e costi extra delle commesse (fase 4)
+  const costiExtra = useCosti();
   const tutteOre = useMemo(
-    () => conPagamento(oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }), tutteVoci),
-    [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci],
+    () => [
+      ...conPagamento(oreDiLavoro({ lavori, tempi, eventi, compiti, aziende, costiOrari, team }), tutteVoci),
+      ...costiEsterni({ preventivi, servizi, costi: costiExtra, aziende }),
+    ],
+    [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci, preventivi, servizi, costiExtra],
   );
   const accettati = useMemo(
     () => preventivi.filter((p) => statoPreventivo(p) === "accettato"),
@@ -474,7 +481,7 @@ function SchedaReport() {
         <Numero titolo="Venduto" valore={euro(kpi.venduto)} sotto="voci maturate nel periodo" />
         <Numero titolo="Incassato" valore={euro(kpi.incassato)} colore="text-emerald-700" sotto={kpi.venduto > 0 ? `${Math.round((kpi.incassato / kpi.venduto) * 100)}% del venduto` : undefined} />
         <Numero titolo="Da incassare" valore={euro(kpi.daIncassare)} colore={kpi.daIncassare > 0 ? "text-red-700" : undefined} />
-        <Numero titolo="Margine" valore={euro(marg)} colore={marg < 0 ? "text-red-700" : undefined} sotto={`costo ore ${euro(kpi.costo)} · ${ore(kpi.minuti)}${pct != null ? ` · ${pct}%` : ""}${tempoUsato(kpi) != null ? ` · tempo massimo usato ${tempoUsato(kpi)}%` : ""}`} />
+        <Numero titolo="Margine" valore={euro(marg)} colore={marg < 0 ? "text-red-700" : undefined} sotto={`costi ${euro(kpi.costo)}${kpi.costoEsterno ? ` (di cui acquisti ed extra ${euro(kpi.costoEsterno)})` : ""} · ${ore(kpi.minuti)}${pct != null ? ` · ${pct}%` : ""}${tempoUsato(kpi) != null ? ` · tempo massimo usato ${tempoUsato(kpi)}%` : ""}`} />
       </div>
 
       {(kpi.minutiNonPagati > 0 || kpi.minutiPrima > 0) && (
@@ -630,7 +637,14 @@ function RigaTabella({
       <td className={cn("px-3 py-1.5 text-right tabular-nums", (r.minutiNonPagati ?? 0) > 0 ? "font-medium text-red-700" : "text-slate-300")}>
         {(r.minutiNonPagati ?? 0) > 0 ? ore(r.minutiNonPagati ?? 0) : "—"}
       </td>
-      <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">{euro(r.costo)}</td>
+      <td className="px-3 py-1.5 text-right tabular-nums text-slate-600">
+        {euro(r.costo)}
+        {(r.costoEsterno ?? 0) > 0 && (
+          <span className="block text-[11px] text-slate-400" title="Acquisti dal catalogo e costi extra della commessa">
+            di cui esterni {euro(r.costoEsterno ?? 0)}
+          </span>
+        )}
+      </td>
       {conRicavi && (
         <>
           <td className="px-3 py-1.5 text-right tabular-nums">{euro(r.venduto)}</td>

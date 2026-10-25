@@ -39,6 +39,7 @@ import type { Compito } from "@/lib/compiti-store";
 import type { TempoStep } from "@/lib/tempi-step-store";
 import type { Contatto } from "@/lib/contatti-store";
 import { MARGINE, type Servizio } from "@/lib/servizi-store";
+import { TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
 import {
   MOMENTI,
   idRate,
@@ -63,7 +64,10 @@ const piuMesiIso = (mese: string, n: number) => {
 const nomeAzienda = (a?: Contatto) => (a ? a.azienda || a.nome : "");
 
 // ── LE ORE ───────────────────────────────────────────────────────────────
-export type TipoOra = "Step" | "Appuntamento" | "Compito";
+// «Acquisto» e «Costo extra» (25/10/2026, fase 4): non sono ore ma costi
+// esterni della commessa; viaggiano con le ore (minuti 0) così entrano in
+// tutte le viste e nel margine, ma NON nel «tempo usato».
+export type TipoOra = "Step" | "Appuntamento" | "Compito" | "Acquisto" | "Costo extra";
 
 export type OraLavoro = {
   id: string;
@@ -91,6 +95,8 @@ export type OraLavoro = {
    *  lavoro era già stato fatto) · non_pagato (anche in parte) · nessuno
    *  (appuntamenti, compiti, report: non c'è una voce da incassare). */
   pagamento?: PagamentoOra;
+  /** un costo esterno (acquisto o costo extra), non un'ora di lavoro */
+  esterno?: boolean;
 };
 
 export type PagamentoOra = "pagato" | "prima" | "non_pagato" | "nessuno";
@@ -455,9 +461,11 @@ export type Filtri = {
  * costo delle ore può arrivare al 60% del venduto. Questo è quanto se n'è
  * usato, in %: oltre 100 si è lavorato più del previsto.
  */
-export function tempoUsato(r: { costo: number; venduto: number }): number | null {
+export function tempoUsato(r: { costo: number; venduto: number; costoEsterno?: number }): number | null {
   const massimo = r.venduto * (1 - MARGINE);
-  return massimo > 0 ? Math.round((r.costo / massimo) * 100) : null;
+  // solo le ore: acquisti e costi extra non sono tempo
+  const ore = r.costo - (r.costoEsterno ?? 0);
+  return massimo > 0 ? Math.round((ore / massimo) * 100) : null;
 }
 
 /** I NUMERI IN CIMA (24/10/2026): gli stessi nel report Redditività e
@@ -471,7 +479,8 @@ export function kpiDi(voci: VoceRicavo[], ore: OraLavoro[]) {
   const minutiNonPagati = nonPagate.reduce((s, o) => s + o.minuti, 0);
   const costoNonPagato = nonPagate.reduce((s, o) => s + o.costo, 0);
   const minutiPrima = ore.filter((o) => o.pagamento === "prima").reduce((s, o) => s + o.minuti, 0);
-  return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
+  const costoEsterno = ore.filter((o) => o.esterno).reduce((s, o) => s + o.costo, 0);
+  return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, costoEsterno, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
 }
 
 export type RigaRiepilogo = {
@@ -479,7 +488,10 @@ export type RigaRiepilogo = {
   etichetta: string;
   sotto?: string;
   minuti: number;
+  /** tutti i costi: ore + acquisti + costi extra */
   costo: number;
+  /** di cui acquisti e costi extra (25/10/2026, fase 4) */
+  costoEsterno?: number;
   venduto: number;
   incassato: number;
   daIncassare: number;
@@ -561,6 +573,7 @@ export function riepiloga(
     const r = riga(...k);
     r.minuti += o.minuti;
     r.costo += o.costo;
+    if (o.esterno) r.costoEsterno = (r.costoEsterno ?? 0) + o.costo;
     if (o.pagamento === "non_pagato") {
       r.minutiNonPagati = (r.minutiNonPagati ?? 0) + o.minuti;
       r.costoNonPagato = (r.costoNonPagato ?? 0) + o.costo;
@@ -647,6 +660,88 @@ export function conPagamento(ore: OraLavoro[], voci: VoceRicavo[]): OraLavoro[] 
     const giorno = o.giorno.slice(0, 10);
     return { ...o, pagamento: v.pagatoIl && v.pagatoIl > giorno ? ("prima" as const) : ("pagato" as const) };
   });
+}
+
+/**
+ * 💸 I COSTI ESTERNI DELLE COMMESSE (25/10/2026, fase 4 del checkup):
+ *  · ACQUISTI: il «prezzo d'acquisto» del prodotto in catalogo × quantità,
+ *    negli stessi periodi in cui matura il ricavo della voce (una tantum
+ *    all'accettazione; canoni e licenze a ogni mese, trimestre, anno)
+ *  · COSTI EXTRA: scritti a mano nella commessa (fornitori, stampe, budget
+ *    pubblicitario…), archivio `costi` (lo vede solo la Proprietà)
+ * Viaggiano come «ore» a 0 minuti, con `esterno`: entrano nelle viste e
+ * nel margine, non nel tempo usato.
+ */
+export function costiEsterni(d: {
+  preventivi: PreventivoInviato[];
+  servizi: Servizio[];
+  costi: Costo[];
+  aziende: Contatto[];
+}): OraLavoro[] {
+  const aziende = new Map(d.aziende.map((a) => [a.id, a]));
+  const servizi = new Map(d.servizi.map((s) => [s.codice, s]));
+  const out: OraLavoro[] = [];
+  const base = (o: Omit<OraLavoro, "mese" | "minuti" | "costoOrario" | "persona" | "esterno" | "pagamento">): OraLavoro => ({
+    ...o,
+    mese: meseDi(o.giorno),
+    minuti: 0,
+    costoOrario: 0,
+    persona: "Acquisti e costi esterni",
+    esterno: true,
+    pagamento: "nessuno",
+  });
+  const accettati = d.preventivi.filter((p) => statoPreventivo(p) === "accettato");
+  for (const p of accettati) {
+    const cliente = (p.contattoId ? nomeAzienda(aziende.get(p.contattoId)) : "") || p.cliente;
+    const { inizio, mesi } = periodoCanoni(p);
+    p.righe.forEach((r, i) => {
+      const prezzo = servizi.get(r.codice)?.prezzoAcquisto;
+      if (!prezzo) return;
+      const rigaId = r.id ?? `${p.id}:${i}`;
+      const costo = arrot(prezzo * Math.max(1, r.quantita || 1));
+      const passo = { mensile: 1, trimestrale: 3, semestrale: 6, annuale: 12 }[r.ricorrenza as string];
+      const mesiCosto = passo
+        ? Array.from({ length: Math.max(1, Math.ceil(mesi / passo)) }, (_, k) => piuMesiIso(inizio, k * passo))
+        : [meseDi(p.accettatoAt ?? p.data)];
+      for (const m of mesiCosto)
+        out.push(
+          base({
+            id: `acq-${rigaId}-${m}`,
+            tipo: "Acquisto",
+            giorno: `${m}-01`,
+            aziendaId: p.contattoId,
+            cliente,
+            preventivoId: p.id,
+            rigaId,
+            servizioCodice: r.codice,
+            servizio: r.nome,
+            lavoro: `Acquisto: ${r.nome}`,
+            costo,
+          }),
+        );
+    });
+  }
+  const perId = new Map(accettati.map((p) => [p.id, p]));
+  for (const c of d.costi) {
+    const p = c.preventivoId ? perId.get(c.preventivoId) : undefined;
+    const riga = p?.righe.find((r) => r.id === c.rigaId);
+    out.push(
+      base({
+        id: `extra-${c.id}`,
+        tipo: "Costo extra",
+        giorno: c.data.slice(0, 10),
+        aziendaId: c.aziendaId,
+        cliente: nomeAzienda(aziende.get(c.aziendaId)) || c.aziendaNome || "—",
+        preventivoId: c.preventivoId,
+        rigaId: c.rigaId,
+        servizioCodice: riga?.codice,
+        servizio: riga?.nome ?? TIPO_COSTO_LABELS[c.tipo] ?? "Costo extra",
+        lavoro: c.descrizione || TIPO_COSTO_LABELS[c.tipo] || "Costo extra",
+        costo: Number(c.importo) || 0,
+      }),
+    );
+  }
+  return out;
 }
 
 export const PAGAMENTO_ORA_LABELS: Record<PagamentoOra, string> = {
