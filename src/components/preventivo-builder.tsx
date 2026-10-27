@@ -1562,11 +1562,14 @@ function RigaVoce({
               {r.codice}
             </span>
           </span>
+          {/* IL NOME NON SI CAMBIA (27/10/2026, richiesta dell'utente): resta
+              quello del catalogo. Si cambia in Prodotti/Servizi; quello che
+              il cliente legge in più va nella descrizione qui sotto. */}
           <input
             value={r.nome}
-            onChange={(e) => aggiornaRiga(r.id ?? r.codice, { nome: e.target.value })}
-            placeholder="Nome della voce"
-            className="input"
+            readOnly
+            title="Il nome viene dal catalogo e non si cambia qui: per spiegare meglio usa la descrizione"
+            className="input cursor-default bg-slate-50 text-slate-700"
           />
         </label>
         <label className="sm:col-span-2">
