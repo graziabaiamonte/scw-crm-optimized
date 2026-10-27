@@ -19,6 +19,7 @@ import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { ComboAzienda } from "@/components/combo-azienda";
 import {
   AssegnatoA,
   AssegnatiTesto,
@@ -544,14 +545,15 @@ function FormPersona({
           Azienda
         </span>
         {/* Si può scrivere per cercare, oltre a scorrere l'elenco */}
-        <ComboRicerca
+        {/* se l'azienda non c'è, si crea qui (27/10/2026) */}
+        <ComboAzienda
           ariaLabel="Azienda"
           className="[&_button]:py-2 [&_input]:py-2"
           valore={aziendaId}
           opzioni={aziende.map((a) => ({ id: a.id, label: a.nome }))}
-          onChange={setAziendaId}
+          onChange={(id) => setAziendaId(id)}
           etichettaVuoto="— Nessuna —"
-          placeholder="Scrivi per cercare…"
+          dove="nel contatto"
         />
       </div>
       <label className="block">

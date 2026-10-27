@@ -5,6 +5,7 @@
 // Restituisce anche l'azienda a cui la cosa fa capo, così il record resta
 // agganciato alla scheda del cliente qualunque argomento si scelga.
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { ComboAzienda } from "@/components/combo-azienda";
 import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { useServizi } from "@/lib/servizi-store";
@@ -21,12 +22,15 @@ export function ScegliArgomento({
   id,
   onChange,
   etichetta = "Argomento",
+  dove,
 }: {
   tipo: ArgomentoTipo;
   id: string;
   /** riceve tutto quello che va salvato sul record */
   onChange: (scelta: Argomento & { tipo: ArgomentoTipo; id: string }) => void;
   etichetta?: string;
+  /** dove si torna creando un'azienda al volo («nell'appuntamento»…) */
+  dove?: string;
 }) {
   const aziende = useContatti();
   const persone = usePersone();
@@ -63,9 +67,11 @@ export function ScegliArgomento({
   })();
 
   // L'azienda di riferimento, ricavata da ciò che si è scelto.
-  const aziendaDi = (t: ArgomentoTipo, scelto: string) => {
+  const aziendaDi = (t: ArgomentoTipo, scelto: string, nomeNuova?: string) => {
     const da = (aziendaId?: string) => {
       const a = aziende.find((x) => x.id === aziendaId);
+      // appena creata al volo: non è ancora nell'elenco di questo giro
+      if (!a && aziendaId && nomeNuova) return { aziendaId, aziendaNome: nomeNuova };
       return a
         ? { aziendaId: a.id, aziendaNome: a.azienda || a.nome }
         : { aziendaId: undefined, aziendaNome: undefined };
@@ -87,14 +93,14 @@ export function ScegliArgomento({
     }
   };
 
-  const scegli = (t: ArgomentoTipo, scelto: string) =>
+  const scegli = (t: ArgomentoTipo, scelto: string, nomeNuova?: string) =>
     onChange({
       tipo: t,
       id: scelto,
       collegatoTipo: scelto ? t : undefined,
       collegatoId: scelto || undefined,
-      collegatoNome: opzioni.find((o) => o.id === scelto)?.label,
-      ...aziendaDi(t, scelto),
+      collegatoNome: opzioni.find((o) => o.id === scelto)?.label ?? (scelto ? nomeNuova : undefined),
+      ...aziendaDi(t, scelto, nomeNuova),
     });
 
   return (
@@ -119,15 +125,27 @@ export function ScegliArgomento({
         <span className="mb-1 block text-xs font-medium text-slate-500">
           {ARGOMENTO_LABELS[tipo]}
         </span>
-        <ComboRicerca
-          ariaLabel={ARGOMENTO_LABELS[tipo]}
-          className="[&_button]:py-2 [&_input]:py-2"
-          valore={id}
-          opzioni={opzioni}
-          onChange={(v) => scegli(tipo, v)}
-          etichettaVuoto="— Nessuno —"
-          placeholder="Scrivi per cercare…"
-        />
+        {/* un'azienda che non c'è si crea qui (27/10/2026) */}
+        {tipo === "azienda" ? (
+          <ComboAzienda
+            ariaLabel={ARGOMENTO_LABELS[tipo]}
+            className="[&_button]:py-2 [&_input]:py-2"
+            valore={id}
+            onChange={(v, nome) => scegli(tipo, v, nome)}
+            etichettaVuoto="— Nessuno —"
+            dove={dove}
+          />
+        ) : (
+          <ComboRicerca
+            ariaLabel={ARGOMENTO_LABELS[tipo]}
+            className="[&_button]:py-2 [&_input]:py-2"
+            valore={id}
+            opzioni={opzioni}
+            onChange={(v) => scegli(tipo, v)}
+            etichettaVuoto="— Nessuno —"
+            placeholder="Scrivi per cercare…"
+          />
+        )}
       </div>
     </div>
   );

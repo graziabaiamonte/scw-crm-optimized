@@ -102,6 +102,7 @@ import {
   type EsitoArchivio as EsitoArchivioTipo,
 } from "@/lib/archivio-cliente";
 import { EsitoArchivio } from "@/components/esito-archivio";
+import { NuovaAziendaLampo } from "@/components/nuova-azienda-lampo";
 import { ScadenzaDelContratto } from "@/components/avvisi-scadenza-contratti";
 import {
   AvvisoAziendeSimili,
@@ -229,6 +230,7 @@ export function PreventivoBuilder() {
   // la privacy (20/10/2026): cosa manca per salvare
   const [errPrivacy, setErrPrivacy] = useState("");
   const [nuovaAzienda, setNuovaAzienda] = useState(false);
+  const [nomeNuovaAzienda, setNomeNuovaAzienda] = useState("");
   // 🔒 LA PRIVACY (20/10/2026): la licenza che il cliente ha già, se nel
   // preventivo c'è un nostro sito (vuole Elmo) e cosa manca per salvare
   const licenzaCliente = licenzaDelCliente(
@@ -720,11 +722,20 @@ export function PreventivoBuilder() {
               }}
               etichettaVuoto="— Scegli l'azienda —"
               placeholder="Scrivi per cercare…"
+              // se l'azienda non c'è, si crea qui col nome già scritto (27/10/2026)
+              onCrea={(t) => {
+                setNomeNuovaAzienda(t);
+                setNuovaAzienda(true);
+              }}
+              etichettaCrea={(t) => `➕ Aggiungi «${t}» come nuova azienda`}
             />
           </div>
           <button
             type="button"
-            onClick={() => setNuovaAzienda((v) => !v)}
+            onClick={() => {
+              setNomeNuovaAzienda("");
+              setNuovaAzienda((v) => !v);
+            }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             {nuovaAzienda ? (
@@ -745,6 +756,8 @@ export function PreventivoBuilder() {
         )}
         {nuovaAzienda && (
           <NuovaAziendaLampo
+            key={nomeNuovaAzienda}
+            nomeIniziale={nomeNuovaAzienda}
             onCreata={(id, nome) => {
               collegaContatto(id, nome);
               setErrCliente("");
@@ -1734,128 +1747,3 @@ function RigaVoce({
 // L'azienda finisce nell'anagrafica Aziende (stesso archivio della pagina
 // Aziende) e viene subito collegata al preventivo che stai preparando. I
 // campi che mancano si completano poi nella scheda dell'azienda.
-function NuovaAziendaLampo({
-  onCreata,
-  onAnnulla,
-}: {
-  onCreata: (id: string, nome: string) => void;
-  onAnnulla: () => void;
-}) {
-  const gruppi = useGruppi();
-  const chiSei = useChiSei();
-  const [ragione, setRagione] = useState("");
-  const [telefono, setTelefono] = useState("");
-  const [email, setEmail] = useState("");
-  const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
-  const [errore, setErrore] = useState("");
-  // ESISTE GIÀ? (13/10/2026, il caso Canobbio: due aziende, due cartelle)
-  const doppioni = useControlloDoppioni({ nome: ragione, telefono, email });
-  const [insistito, setInsistito] = useState(false);
-
-  const salva = () => {
-    if (!ragione.trim()) {
-      setErrore("Scrivi la ragione sociale per salvare.");
-      return;
-    }
-    setErrore("");
-    if (doppioni.daControllare) {
-      setInsistito(true);
-      return;
-    }
-    const creata = addContatto({
-      tipo: "lead",
-      relazione: "contatto",
-      nome: "",
-      azienda: ragione.trim(),
-      telefono: telefono.trim() || undefined,
-      email: email.trim() || undefined,
-      assegnatiA: assegnati,
-      stage: "nuovo",
-    });
-    // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
-    doppioni.avvisaSeCreata(ragione);
-    avvisaAssegnati({
-      ids: assegnati,
-      gruppi,
-      tipo: "azienda",
-      cosa: ragione.trim(),
-      azione: "creato",
-      href: creata ? `/vendita/${creata.id}` : "/aziende",
-      daId: chiSei?.id,
-      daNome: chiSei?.nome,
-    });
-    if (creata) onCreata(creata.id, ragione.trim());
-  };
-
-  return (
-    <div className="grid gap-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/40 p-3 sm:grid-cols-3">
-      <p className="text-xs text-emerald-800 sm:col-span-3">
-        Nuova azienda in anagrafica: appena salvata torni qui col preventivo
-        già collegato.
-      </p>
-      <label className="relative block">
-        <span className="mb-1 block text-xs font-medium text-slate-500">
-          Ragione sociale *
-        </span>
-        <input
-          value={ragione}
-          onChange={(e) => {
-            setRagione(e.target.value);
-            if (errore) setErrore("");
-          }}
-          autoFocus
-          placeholder="Es. Rossi SRL"
-          className={cn("input", errore && "border-red-400")}
-        />
-        <AvvisoCampo testo={errore} />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-slate-500">
-          Telefono
-        </span>
-        <input
-          value={telefono}
-          onChange={(e) => setTelefono(e.target.value)}
-          className="input"
-        />
-      </label>
-      <label className="block">
-        <span className="mb-1 block text-xs font-medium text-slate-500">
-          Email
-        </span>
-        <input
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          className="input"
-        />
-      </label>
-      {doppioni.simili.length > 0 && (
-        <div className="sm:col-span-3">
-          <AvvisoAziendeSimili
-            simili={doppioni.simili}
-            daControllare={doppioni.daControllare}
-            onConferma={doppioni.conferma}
-            // dal preventivo si collega quella che c'è già, senza crearne
-            // un'altra (e un'altra cartella su SharePoint)
-            onScegli={(a) => onCreata(a.id, a.azienda || a.nome)}
-            etichettaScegli="Usa quella nel preventivo"
-            insistito={insistito}
-          />
-        </div>
-      )}
-      <div className="sm:col-span-3">
-        <AssegnatoA value={assegnati} onChange={setAssegnati} />
-      </div>
-      <div className="flex items-end justify-end gap-2 sm:col-span-3">
-        <button
-          type="button"
-          onClick={onAnnulla}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-        >
-          Annulla
-        </button>
-        <BottoneSalva onSalva={salva}>Salva e usa nel preventivo</BottoneSalva>
-      </div>
-    </div>
-  );
-}

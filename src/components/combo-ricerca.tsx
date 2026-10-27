@@ -18,6 +18,8 @@ export function ComboRicerca({
   etichettaVuoto = "— nessuna —",
   className,
   ariaLabel,
+  onCrea,
+  etichettaCrea = (t: string) => `➕ Aggiungi «${t}»`,
 }: {
   /** id selezionato ("" = nessuno) */
   valore: string;
@@ -27,6 +29,10 @@ export function ComboRicerca({
   etichettaVuoto?: string;
   className?: string;
   ariaLabel?: string;
+  /** CREARE AL VOLO (27/10/2026): se quello che si scrive non c'è, in fondo
+   *  all'elenco compare «➕ Aggiungi …» e si riceve il testo scritto */
+  onCrea?: (testo: string) => void;
+  etichettaCrea?: (testo: string) => string;
 }) {
   const [aperto, setAperto] = useState(false);
   const [cerca, setCerca] = useState("");
@@ -80,6 +86,18 @@ export function ComboRicerca({
     setAperto(true);
     aggiornaPos();
     setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  // si può creare se c'è del testo e nessuna voce si chiama esattamente così
+  const testoNuovo = cerca.trim();
+  const puoCreare =
+    !!onCrea &&
+    testoNuovo.length >= 2 &&
+    !opzioni.some((o) => o.label.trim().toLowerCase() === testoNuovo.toLowerCase());
+  const crea = () => {
+    setAperto(false);
+    setCerca("");
+    onCrea?.(testoNuovo);
   };
 
   const scegli = (id: string) => {
@@ -145,6 +163,7 @@ export function ComboRicerca({
               e.preventDefault();
               const scelta = filtrate[evidenziata];
               if (scelta) scegli(scelta.id);
+              else if (puoCreare) crea();
             }
           }}
           placeholder={placeholder}
@@ -169,7 +188,7 @@ export function ComboRicerca({
           >
             {etichettaVuoto}
           </button>
-          {filtrate.length === 0 ? (
+          {filtrate.length === 0 && !puoCreare ? (
             <p className="px-3 py-2 text-xs text-slate-400">
               Nessun risultato per «{cerca}»
             </p>
@@ -192,6 +211,16 @@ export function ComboRicerca({
                 {o.label}
               </button>
             ))
+          )}
+          {puoCreare && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={crea}
+              className="block w-full border-t border-slate-100 px-3 py-1.5 text-left text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+            >
+              {etichettaCrea(testoNuovo)}
+            </button>
           )}
         </div>
       )}

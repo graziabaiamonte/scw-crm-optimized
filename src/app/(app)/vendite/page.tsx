@@ -54,6 +54,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { ComboAzienda } from "@/components/combo-azienda";
 import { useChiSei } from "@/lib/team-store";
 import { usePersone } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
@@ -1473,7 +1474,8 @@ function NuovoStep({
             <span className="mb-1 block text-xs font-medium text-slate-500">
               Azienda
             </span>
-            <ComboRicerca
+            {/* se l'azienda non c'è, si crea qui (27/10/2026) */}
+            <ComboAzienda
               ariaLabel="Azienda"
               valore={aziendaId}
               opzioni={aziende}
@@ -1482,7 +1484,7 @@ function NuovoStep({
                 setOppId("");
               }}
               etichettaVuoto="— Nessuna —"
-              placeholder="Scrivi per cercare…"
+              dove="nell'attività"
             />
           </div>
         </div>

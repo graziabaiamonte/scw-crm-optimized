@@ -21,6 +21,7 @@ import { useChiSei, useTeam } from "@/lib/team-store";
 import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { ComboAzienda } from "@/components/combo-azienda";
 import {
   STEFANO_ID,
   AREE_SCADENZE,
@@ -753,9 +754,21 @@ function SceltaCollegamento({
           placeholder="es. Studio commercialista"
           className={campo}
         />
+      ) : value.tipo === "azienda" ? (
+        // se l'azienda non c'è, si crea qui (27/10/2026)
+        <div className="min-w-0">
+          <ComboAzienda
+            ariaLabel="Azienda"
+            className="text-sm font-normal text-slate-800 [&_button]:py-1 [&_input]:py-1"
+            valore={value.id}
+            onChange={(id) => onChange({ ...value, id })}
+            etichettaVuoto="— Nessuno —"
+            dove="nella scadenza"
+          />
+        </div>
       ) : (
         <ComboRicerca
-          ariaLabel={value.tipo === "azienda" ? "Azienda" : "Contatto"}
+          ariaLabel="Contatto"
           className="text-sm font-normal text-slate-800 [&_button]:py-1 [&_input]:py-1"
           valore={value.id}
           opzioni={opzioni}

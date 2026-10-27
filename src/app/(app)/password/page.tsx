@@ -28,6 +28,7 @@ import { useContatti } from "@/lib/contatti-store";
 import { usePersone } from "@/lib/persone-store";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { ComboRicerca } from "@/components/combo-ricerca";
+import { ComboAzienda } from "@/components/combo-azienda";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import {
   AssegnatoA,
@@ -724,14 +725,15 @@ function FormCredenziale({
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Azienda collegata
         </span>
-        <ComboRicerca
+        {/* se l'azienda non c'è, si crea qui (27/10/2026) */}
+        <ComboAzienda
           ariaLabel="Azienda collegata"
           className="[&_button]:py-2 [&_input]:py-2"
           valore={aziendaId}
           opzioni={opzAziende}
-          onChange={setAziendaId}
+          onChange={(id) => setAziendaId(id)}
           etichettaVuoto="— nessuna —"
-          placeholder="Scrivi per cercare…"
+          dove="nella password"
         />
       </div>
 
