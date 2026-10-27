@@ -42,6 +42,7 @@ import {
 import { addNotifica } from "@/lib/notifiche-store";
 import {
   modalitaPer,
+  ricorrenzeDi,
   testoModalita,
   useModalitaPagamento,
 } from "@/lib/modalita-pagamento-store";
@@ -302,12 +303,24 @@ export function PreventivoBuilder() {
     if (prev.modalitaId || prev.condizioniPagamento != null) return;
     const m = proposte[0];
     if (m) {
-      setModalitaPagamento(m.id, testoModalita(m));
+      setModalitaPagamento(m.id, testoModalita(m, ricorrenzeDi(prev.righe)));
       return;
     }
     const testo = daCliente || daStandard;
     if (testo) setCondizioniPagamento(testo);
   }, [prev.modalitaId, prev.condizioniPagamento, proposte, daCliente, daStandard]);
+  // IL TESTO SEGUE LE VOCI (27/10/2026): aggiungendo o togliendo un canone,
+  // il testo della modalità scelta si riscrive con le parti giuste
+  const tipiVoci = [...ricorrenzeDi(prev.righe)].sort().join(",");
+  const giaAccettato = !!inArchivio && statoPreventivo(inArchivio) === "accettato";
+  useEffect(() => {
+    // un preventivo già accettato tiene il testo mandato al cliente
+    if (giaAccettato) return;
+    const m = modalita.find((x) => x.id === prev.modalitaId);
+    if (!m) return;
+    const testo = testoModalita(m, new Set(tipiVoci.split(",").filter(Boolean)));
+    if (testo !== prev.condizioniPagamento) setModalitaPagamento(m.id, testo);
+  }, [tipiVoci, prev.modalitaId, prev.condizioniPagamento, modalita, giaAccettato]);
 
   const scaricaPdfUnico = async () => {
     if (!inArchivio) return;
@@ -1208,7 +1221,7 @@ export function PreventivoBuilder() {
                     value={prev.modalitaId ?? ""}
                     onChange={(e) => {
                       const m = modalita.find((x) => x.id === e.target.value);
-                      if (m) setModalitaPagamento(m.id, testoModalita(m));
+                      if (m) setModalitaPagamento(m.id, testoModalita(m, ricorrenzeDi(prev.righe)));
                     }}
                     aria-label="Modalità di pagamento"
                     className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs"

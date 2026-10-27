@@ -1451,6 +1451,8 @@ const TABELLE: Tabella[] = [
       ["nome", "nome"],
       ["rate", "rate", []],
       ["metodoCanoni", "metodo_canoni"],
+      // 27/10/2026: come si paga ogni tipo di canone (blocco 117)
+      ["canoni", "canoni"],
       ["nota", "nota"],
       ["standard", "standard", false],
       ["clienteId", "cliente_id"],

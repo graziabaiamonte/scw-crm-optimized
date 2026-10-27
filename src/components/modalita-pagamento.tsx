@@ -20,6 +20,9 @@ import {
 import {
   METODI_PREDEFINITI,
   MOMENTI,
+  MOMENTI_CANONE,
+  NOMI_CANONE,
+  TIPI_CANONE,
   modalitaPer,
   problemaRate,
   salvaModalita,
@@ -27,7 +30,9 @@ import {
   useModalitaPagamento,
   type ModalitaPagamento,
   type MomentoRata,
+  type MomentoCanone,
   type Rata,
+  type RegolaCanone,
 } from "@/lib/modalita-pagamento-store";
 
 function useMetodi(): string[] {
@@ -72,7 +77,7 @@ function Editor({
         </label>
       </div>
       <div className="space-y-1">
-        <span className="block text-[11px] text-slate-500">Le rate (devono fare 100%)</span>
+        <span className="block text-[11px] text-slate-500">Le voci una tantum: le rate (devono fare 100%)</span>
         {b.rate.map((r, i) => (
           <div key={i} className="flex flex-wrap items-center gap-1.5">
             <input
@@ -122,20 +127,64 @@ function Editor({
           <Plus className="h-3.5 w-3.5" /> aggiungi una rata
         </button>
       </div>
+      {/* I CANONI, UNO PER TIPO (27/10/2026): quando e con cosa */}
+      <div className="space-y-1">
+        <span className="block text-[11px] text-slate-500">
+          I canoni (nel testo finiscono solo quelli che il preventivo ha davvero)
+        </span>
+        {TIPI_CANONE.map((t) => {
+          const r = b.canoni?.[t];
+          const imposta = (nuova: RegolaCanone | undefined) => {
+            const canoni = { ...(b.canoni ?? {}) };
+            if (nuova) canoni[t] = nuova;
+            else delete canoni[t];
+            setB({ ...b, canoni, metodoCanoni: undefined });
+          };
+          return (
+            <div key={t} className="flex flex-wrap items-center gap-1.5">
+              <span className="w-32 text-slate-600">{NOMI_CANONE[t]}</span>
+              <select
+                value={r?.momento ?? ""}
+                onChange={(e) =>
+                  imposta(
+                    e.target.value
+                      ? { momento: e.target.value as MomentoCanone, metodo: r?.metodo || metodi[0] || "" }
+                      : undefined,
+                  )
+                }
+                className="rounded border border-slate-200 bg-white px-1.5 py-1"
+                aria-label={`Quando, ${NOMI_CANONE[t]}`}
+              >
+                <option value="">— non previsti —</option>
+                {Object.entries(MOMENTI_CANONE).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+              {r && (
+                <>
+                  con
+                  <select
+                    value={r.metodo}
+                    onChange={(e) => imposta({ ...r, metodo: e.target.value })}
+                    className="rounded border border-slate-200 bg-white px-1.5 py-1"
+                    aria-label={`Metodo, ${NOMI_CANONE[t]}`}
+                  >
+                    {opzioniMetodo(r.metodo).map((x) => (
+                      <option key={x} value={x}>{x}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+            </div>
+          );
+        })}
+        {!b.canoni && b.metodoCanoni && (
+          <p className="text-[11px] text-amber-700">
+            Prima: «Canoni con {b.metodoCanoni}» per tutti. Scegli qui sopra tipo per tipo.
+          </p>
+        )}
+      </div>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="space-y-0.5">
-          <span className="block text-[11px] text-slate-500">Canoni (mese per mese) con</span>
-          <select
-            value={b.metodoCanoni ?? ""}
-            onChange={(e) => setB({ ...b, metodoCanoni: e.target.value || undefined })}
-            className="rounded border border-slate-200 bg-white px-1.5 py-1"
-          >
-            <option value="">— non dirlo nel testo —</option>
-            {opzioniMetodo(b.metodoCanoni ?? "").map((x) => (
-              <option key={x} value={x}>{x}</option>
-            ))}
-          </select>
-        </label>
         <label className="min-w-48 flex-1 space-y-0.5">
           <span className="block text-[11px] text-slate-500">Riga in fondo (facoltativa)</span>
           <input

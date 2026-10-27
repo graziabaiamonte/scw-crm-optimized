@@ -15,10 +15,18 @@
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 
-export type MomentoRata = "ordine" | "fine_lavori" | "giorni_30" | "giorni_60" | "giorni_90";
+export type MomentoRata =
+  | "ordine"
+  | "inizio_lavori"
+  | "fine_lavori"
+  | "giorni_30"
+  | "giorni_60"
+  | "giorni_90";
 
 export const MOMENTI: Record<MomentoRata, string> = {
   ordine: "all'ordine",
+  // 27/10/2026 (richiesta dell'utente): per gli incassi conta come l'ordine
+  inizio_lavori: "a inizio lavori",
   fine_lavori: "a fine lavori",
   giorni_30: "a 30 giorni dall'ordine",
   giorni_60: "a 60 giorni dall'ordine",
@@ -27,12 +35,39 @@ export const MOMENTI: Record<MomentoRata, string> = {
 
 export type Rata = { pct: number; momento: MomentoRata; metodo: string };
 
+/**
+ * I CANONI, UNO PER TIPO (27/10/2026, richiesta dell'utente: «dividere i
+ * pagamenti in una tantum, mensili, trimestrali, annuali»): per ogni tipo
+ * di canone quando si paga e con cosa. Le rate qui sopra restano quelle
+ * delle voci una tantum. Gli incassi dei canoni maturano sempre mese per
+ * mese (o trimestre, anno): qui si decide cosa dice il documento.
+ */
+export type TipoCanone = "mensile" | "trimestrale" | "semestrale" | "annuale";
+export type MomentoCanone = "anticipato" | "vista_fattura" | "fine_periodo" | "giorni_30";
+export type RegolaCanone = { momento: MomentoCanone; metodo: string };
+
+export const TIPI_CANONE: TipoCanone[] = ["mensile", "trimestrale", "semestrale", "annuale"];
+export const NOMI_CANONE: Record<TipoCanone, string> = {
+  mensile: "Canoni mensili",
+  trimestrale: "Canoni trimestrali",
+  semestrale: "Canoni semestrali",
+  annuale: "Canoni annuali",
+};
+export const MOMENTI_CANONE: Record<MomentoCanone, string> = {
+  anticipato: "anticipati a inizio periodo",
+  vista_fattura: "a vista fattura",
+  fine_periodo: "a fine periodo",
+  giorni_30: "a 30 giorni data fattura",
+};
+
 export type ModalitaPagamento = {
   id: string;
   nome: string;
   rate: Rata[];
-  /** come si pagano i canoni (maturano mese per mese) */
+  /** (di prima) un metodo solo per tutti i canoni: vale se `canoni` è vuoto */
   metodoCanoni?: string;
+  /** come si paga ogni tipo di canone (blocco 117) */
+  canoni?: Partial<Record<TipoCanone, RegolaCanone>>;
   /** una riga in più in fondo al testo, es. «Prezzi Iva Esclusa.» */
   nota?: string;
   /** quella proposta di base nei preventivi nuovi */
@@ -108,27 +143,56 @@ export function problemaRate(rate: Rata[]): string {
 }
 
 /** Il testo che finisce in fondo al preventivo. */
-export function testoModalita(m: Pick<ModalitaPagamento, "rate" | "metodoCanoni" | "nota">): string {
+/**
+ * Il testo che finisce in fondo al preventivo. Con `ricorrenze` (i tipi di
+ * voce che il preventivo ha davvero) si scrivono solo le parti che servono:
+ * le rate se ci sono voci una tantum, la riga di ogni tipo di canone
+ * presente. Senza (l'anteprima in Super Admin) si scrive tutto il modello.
+ */
+export function testoModalita(
+  m: Pick<ModalitaPagamento, "rate" | "metodoCanoni" | "nota" | "canoni">,
+  ricorrenze?: Set<string>,
+): string {
   // una frase per rata, col punto una volta sola (i metodi come «Ri.Ba.»
   // finiscono già col punto)
   const punto = (t: string) => (t.endsWith(".") ? t : `${t}.`);
+  const c = m.canoni ?? {};
+  const canoniPresenti = TIPI_CANONE.filter((t) => c[t] && (!ricorrenze || ricorrenze.has(t)));
+  const conUnaTantum = !ricorrenze || ricorrenze.has("una_tantum") || ricorrenze.size === 0;
   const pezzi: string[] = [];
-  if (m.rate.length === 1 && m.rate[0].pct === 100)
-    pezzi.push(punto(`Pagamento ${MOMENTI[m.rate[0].momento]} con ${m.rate[0].metodo}`));
-  else
-    m.rate.forEach((r, i) =>
-      pezzi.push(
-        punto(
-          i === m.rate.length - 1 && r.momento === "fine_lavori"
-            ? `Saldo a fine lavori con ${r.metodo}`
-            : `${r.pct}% ${MOMENTI[r.momento]} con ${r.metodo}`,
+  if (conUnaTantum) {
+    const rate: string[] = [];
+    if (m.rate.length === 1 && m.rate[0].pct === 100)
+      rate.push(punto(`Pagamento ${MOMENTI[m.rate[0].momento]} con ${m.rate[0].metodo}`));
+    else
+      m.rate.forEach((r, i) =>
+        rate.push(
+          punto(
+            i === m.rate.length - 1 && r.momento === "fine_lavori"
+              ? `Saldo a fine lavori con ${r.metodo}`
+              : `${r.pct}% ${MOMENTI[r.momento]} con ${r.metodo}`,
+          ),
         ),
-      ),
-    );
-  if (m.metodoCanoni?.trim()) pezzi.push(punto(`Canoni con ${m.metodoCanoni.trim()}`));
+      );
+    // con dei canoni accanto si dice di cosa si parla
+    if (canoniPresenti.length && rate.length) rate[0] = `Una tantum: ${rate[0]}`;
+    pezzi.push(...rate);
+  }
+  for (const t of canoniPresenti) {
+    const r = c[t]!;
+    pezzi.push(punto(`${NOMI_CANONE[t]} ${MOMENTI_CANONE[r.momento]} con ${r.metodo}`));
+  }
+  // il modello di prima: un metodo solo per tutti i canoni
+  const haCanoni = !ricorrenze || TIPI_CANONE.some((t) => ricorrenze.has(t));
+  if (!canoniPresenti.length && haCanoni && m.metodoCanoni?.trim())
+    pezzi.push(punto(`Canoni con ${m.metodoCanoni.trim()}`));
   if (m.nota?.trim()) pezzi.push(punto(m.nota.trim()));
   return pezzi.join(" ");
 }
+
+/** I tipi di voce di un preventivo («una_tantum», «mensile»…), per il testo. */
+export const ricorrenzeDi = (righe: { ricorrenza?: string }[]) =>
+  new Set(righe.map((r) => r.ricorrenza ?? "una_tantum"));
 
 /** Le modalità da proporre a un cliente: le sue su misura, poi le altre. */
 export function modalitaPer(tutte: ModalitaPagamento[], clienteId?: string): ModalitaPagamento[] {
@@ -156,7 +220,7 @@ export function idRate(rate: Rata[]): string[] {
   let ordine = false;
   let fine = false;
   return rate.map((r, i) => {
-    if (r.momento === "ordine" && !ordine) {
+    if ((r.momento === "ordine" || r.momento === "inizio_lavori") && !ordine) {
       ordine = true;
       return "acconto";
     }
