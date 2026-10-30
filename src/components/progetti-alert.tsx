@@ -928,7 +928,11 @@ function RigaProgetto({
               {approvato ? <Check className="h-3.5 w-3.5" /> : <CalendarRange className="h-3.5 w-3.5" />}
               {approvato ? "Piano del blog approvato" : "Apri il piano del blog"}
             </Link>
-          ) : (l.giriTotali != null || l.mese || progettoECampagna(l)) &&
+          ) : // IL PIANO SOLO DOVE SERVE (30/10/2026): giri dei canoni e campagne.
+            // Prima bastava che il progetto avesse un MESE, ma il mese lo scrive
+            // la data messa dalle operative (serve ai report): così il piano
+            // compariva anche su PrivacyLab di Mil. Soc. o su un video.
+            (l.giriTotali != null || l.numeroGiro != null || progettoECampagna(l)) &&
             !progettoSenzaPiano(l) && (
             <Link
               href={`/piani?lavoro=${l.id}`}
