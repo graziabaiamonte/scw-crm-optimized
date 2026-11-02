@@ -982,6 +982,10 @@ function baseReport(
  */
 function segnaNelReport(l: Lavoro) {
   if (!l.preventivoId || l.numeroGiro != null || eProgettoReport(l)) return;
+  // i pacchetti privacy (codici SWPCY…) non vanno nel report del mese
+  // (02/11/2026, richiesta dell'utente: «dove il cliente ha solo pacchetti
+  // privacy niente report a fine mese», es. Mil. Soc.)
+  if (l.servizioCodice?.startsWith("SWPCY")) return;
   const mese = meseDi(new Date());
   // c'è già il report di questo mese per questo cliente (da un contratto
   // mensile o da un altro lavoro chiuso): basta quello
