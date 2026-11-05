@@ -312,7 +312,17 @@ export function TabellaReport({
     // gruppo) non fanno colonna: vanno su tutta la riga, sotto il titolo,
     // così la tabella resta bassa (05/11/2026, richiesta dell'utente)
     const larghi = conRighe ? risultato.campi.filter((c) => c.largo) : [];
-    const campi = risultato.campi.filter((c) => !larghi.includes(c));
+    // UGUALE PER TUTTO IL REPORT (05/11/2026, richiesta dell'utente: filtrando
+    // su un cliente il suo nome si ripeteva su ogni progetto): un testo uguale
+    // su tutte le righe si scrive una volta sola, sopra la tabella
+    const tutteLeRighe = conRighe ? gruppi.flatMap((g) => g.righe ?? []) : [];
+    const globali = risultato.campi.filter((c) => {
+      if (larghi.includes(c) || c.nota || tutteLeRighe.length < 2) return false;
+      if (aDestra(c.tipo) || c.tipo === "data" || c.tipo === "mese") return false;
+      const v = String(tutteLeRighe[0][c.id] ?? "");
+      return !!v && tutteLeRighe.every((r) => String(r[c.id] ?? "") === v);
+    });
+    const campi = risultato.campi.filter((c) => !larghi.includes(c) && !globali.includes(c));
     const valoreLargo = (g: (typeof gruppi)[number], c: (typeof campi)[number]) => {
       const rr = g.righe ?? [];
       const v = String(rr[0]?.[c.id] ?? "");
@@ -343,6 +353,16 @@ export function TabellaReport({
           compatta && "[&_td]:!py-0.5 [&_th]:!py-0.5",
         )}
       >
+        {globali.length > 0 && (
+          <p className="mb-1 px-1.5 text-xs text-slate-500">
+            {globali.map((c, i) => (
+              <span key={c.id}>
+                {i > 0 && " · "}
+                {c.nome}: <strong className="text-slate-800">{String(tutteLeRighe[0][c.id])}</strong>
+              </span>
+            ))}
+          </p>
+        )}
         <table
           className={cn(
             "w-full text-left",
