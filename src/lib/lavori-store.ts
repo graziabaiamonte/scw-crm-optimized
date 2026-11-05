@@ -1808,6 +1808,129 @@ export function allineaDurata(
   return esito;
 }
 
+/** Cosa cambia in un progetto aggiornando i suoi step dal prodotto. */
+export type CambioStep = {
+  lavoroId: string;
+  titolo: string;
+  /** «giro 3 · novembre 2026», se è un giro */
+  giro?: string;
+  aggiunti: string[];
+  tolti: string[];
+  /** step che il prodotto non ha più, ma che restano perché già lavorati */
+  tenuti: string[];
+};
+
+/**
+ * GLI STEP NUOVI DEI PRODOTTI NEI PROGETTI GIÀ NATI (05/11/2026, richiesta
+ * dell'utente: si correggono gli step di un prodotto e, solo per alcuni
+ * clienti, la sveglia li deve vedere). Per ogni progetto aperto del
+ * preventivo gli step si rifanno come quelli del prodotto adesso:
+ *  · uno step che c'è già (stesso testo, nella stessa sezione) resta lui,
+ *    con spunta, tempi, data e note;
+ *  · gli step nuovi del prodotto si aggiungono al loro posto, da fare (nei
+ *    mesi dove l'avvio è già stato saltato, saltati anche loro);
+ *  · uno step che il prodotto non ha più se ne va SOLO se nessuno l'ha
+ *    toccato; uno lavorato resta (e si conta fra i «tenuti»);
+ *  · gli step nati da un piano o da un «Duplica» non si toccano mai.
+ * I progetti chiusi, i report e i lavori di rinnovo restano come sono.
+ * Con `prova` non scrive niente: dice solo cosa farebbe.
+ */
+export function aggiornaStepDaiProdotti(
+  preventivoId: string,
+  prova = false,
+): CambioStep[] {
+  const norm = (t: string) => t.trim().replace(/s+/g, " ").toLowerCase();
+  const toccato = (s: StepProgetto) =>
+    (s.fatto && !s.saltato) ||
+    !!s.quando ||
+    (s.minuti ?? 0) > 0 ||
+    (s.note?.length ?? 0) > 0;
+  // gli step che non vengono dal prodotto: nati da un piano o da un Duplica
+  const estraneo = (s: StepProgetto) => !!s.rigaPianoId || !!s.duplicatoDa;
+  const cambi: CambioStep[] = [];
+  const nuovi = new Map<string, Lavoro>();
+
+  for (const l of read()) {
+    if (l.preventivoId !== preventivoId || !l.servizioCodice) continue;
+    if (eProgettoReport(l) || l.rinnovoDel || progettoChiuso(l)) continue;
+    const servizio = getServizioByCodice(l.servizioCodice);
+    if (!servizio) continue;
+    const modello = sezioniDi(servizio);
+    if (modello.reduce((n, s) => n + s.step.length, 0) === 0) continue;
+    const avvioSaltato = l.numeroGiro != null && l.numeroGiro > 1 && haAvvioSaltato(l);
+    const adesso = new Date().toISOString();
+    const cambio: CambioStep = {
+      lavoroId: l.id,
+      titolo: l.titolo,
+      giro:
+        l.numeroGiro != null
+          ? `giro ${l.numeroGiro}${l.mese ? ` · ${etichettaMese(l.mese)}` : ""}`
+          : undefined,
+      aggiunti: [],
+      tolti: [],
+      tenuti: [],
+    };
+    const vecchie = [...(l.sezioni ?? [])];
+    const usate = new Set<string>();
+    const sezioni: SezioneProgetto[] = modello.map((m) => {
+      const v = vecchie.find((x) => !usate.has(x.id) && norm(x.nome) === norm(m.nome));
+      if (v) usate.add(v.id);
+      const prima = v?.step ?? [];
+      const presi = new Set<string>();
+      // gli step del prodotto, nell'ordine del prodotto
+      const daModello: StepProgetto[] = m.step.map((testo) => {
+        const c = prima.find(
+          (s) => !presi.has(s.id) && !estraneo(s) && norm(s.testo) === norm(testo),
+        );
+        if (c) {
+          presi.add(c.id);
+          return c;
+        }
+        cambio.aggiunti.push(testo);
+        return m.bloccante && avvioSaltato
+          ? { id: crypto.randomUUID(), testo, fatto: true, saltato: true, fattoAt: adesso, minuti: 0 }
+          : { id: crypto.randomUUID(), testo, fatto: false };
+      });
+      // quelli di prima che il prodotto non ha: restano gli estranei e i
+      // lavorati, al posto dove stavano (dopo lo step che li precedeva)
+      const step = [...daModello];
+      let dopo = -1;
+      for (const s of prima) {
+        const qui = step.indexOf(s);
+        if (qui >= 0) {
+          dopo = qui;
+          continue;
+        }
+        if (presi.has(s.id)) continue;
+        if (!estraneo(s) && !toccato(s)) {
+          cambio.tolti.push(s.testo);
+          continue;
+        }
+        if (!estraneo(s)) cambio.tenuti.push(s.testo);
+        step.splice(dopo + 1, 0, s);
+        dopo += 1;
+      }
+      return { id: v?.id ?? crypto.randomUUID(), nome: m.nome, bloccante: m.bloccante, step };
+    });
+    // le sezioni che il prodotto non ha più: via se non c'è niente da tenere
+    for (const v of vecchie) {
+      if (usate.has(v.id)) continue;
+      const resta = v.step.filter((s) => estraneo(s) || toccato(s));
+      for (const s of v.step) {
+        if (resta.includes(s)) {
+          if (!estraneo(s)) cambio.tenuti.push(s.testo);
+        } else cambio.tolti.push(s.testo);
+      }
+      if (resta.length) sezioni.push({ ...v, step: resta });
+    }
+    if (!cambio.aggiunti.length && !cambio.tolti.length) continue;
+    cambi.push(cambio);
+    nuovi.set(l.id, { ...l, sezioni });
+  }
+  if (!prova && nuovi.size) write(read().map((l) => nuovi.get(l.id) ?? l));
+  return cambi;
+}
+
 /**
  * LA DISDETTA CON I LAVORI CHE FINISCONO PRIMA (05/11/2026, richiesta
  * dell'utente: «se danno disdetta e non vogliono più che facciamo altro

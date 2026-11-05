@@ -772,6 +772,10 @@ const TABELLE: Tabella[] = [
       ["disdettaAt", "disdetta_at"],
       // 05/11/2026: fino a quando si lavora dopo la disdetta (blocco 120)
       ["fineLavori", "fine_lavori"],
+      // 05/11/2026: gli step si controllano prima della sveglia (blocco 121)
+      ["stepDaVerificare", "step_da_verificare"],
+      ["produzioneAt", "produzione_at"],
+      ["produzioneDaNome", "produzione_da_nome"],
       ...FIRMA,
     ],
     figli: [

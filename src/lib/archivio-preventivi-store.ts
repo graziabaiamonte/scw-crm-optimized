@@ -142,6 +142,18 @@ export type PreventivoInviato = {
    *  Colonna `fine_lavori`. */
   fineLavori?: FineLavori;
   /**
+   * GLI STEP DA VERIFICARE PRIMA DELLA SVEGLIA (05/11/2026, richiesta
+   * dell'utente). Un preventivo accettato da oggi in poi NON manda subito i
+   * progetti nella sveglia: prima si controllano gli step dei suoi prodotti
+   * (e si correggono nella scheda del prodotto), poi un amministratore
+   * preme «Ok, passa in produzione». I preventivi accettati prima non
+   * hanno il segno: sono già in produzione. Colonne `step_da_verificare`,
+   * `produzione_at`, `produzione_da_nome` (blocco 121).
+   */
+  stepDaVerificare?: boolean;
+  produzioneAt?: string;
+  produzioneDaNome?: string;
+  /**
    * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
    * parte, giri oltre la fine del contratto per alcuni servizi, senza
    * spostare la scadenza. `servizi` = codice → quanti in più; `fine` = la
@@ -545,7 +557,40 @@ export function cambiaStatoPreventivo(
   }
 
   // il preventivo com'è ADESSO (con la data di accettazione e la fine)
-  return generaPerPreventivo(read().find((x) => x.id === id) ?? p, false);
+  const adesso = read().find((x) => x.id === id) ?? p;
+  // gli step si controllano prima: i progetti nascono con «Passa in
+  // produzione» (05/11/2026)
+  if (inAttesaProduzione(adesso)) return 0;
+  return generaPerPreventivo(adesso, false);
+}
+
+/** Accettato, ma gli step dei suoi prodotti aspettano il controllo: nella
+ *  sveglia non c'è ancora niente. */
+export function inAttesaProduzione(p: PreventivoInviato): boolean {
+  return statoPreventivo(p) === "accettato" && !!p.stepDaVerificare && !p.produzioneAt;
+}
+
+/**
+ * «OK, PASSA IN PRODUZIONE» (05/11/2026): gli step sono stati controllati,
+ * i progetti nascono adesso — con gli step dei prodotti come sono ORA — e
+ * vanno nella sveglia. Torna quanti, o l'ostacolo che lo impedisce.
+ */
+export function passaInProduzione(id: string): { creati: number; ostacolo?: string } {
+  const p = read().find((x) => x.id === id);
+  if (!p || !inAttesaProduzione(p)) return { creati: 0 };
+  const ostacolo = ostacoloAdAccettare(p);
+  if (ostacolo) return { creati: 0, ostacolo };
+  const chi = chiSeiAdesso();
+  updateInviato(id, {
+    produzioneAt: new Date().toISOString(),
+    produzioneDaNome: chi?.nome,
+  });
+  const ora = read().find((x) => x.id === id) ?? p;
+  if (esistonoProgettiDiPreventivo(id)) {
+    const e = completaProgettiDiPreventivo(id);
+    return { creati: e.nati + e.aggiunti, ostacolo: e.ostacolo };
+  }
+  return { creati: generaPerPreventivo(ora, false) };
 }
 
 /** Rinnovo automatico proposto per ogni contratto nuovo (mesi). */
@@ -554,9 +599,11 @@ export const RINNOVO_AUTO_PREDEFINITO = 12;
 /** I campi che nascono con l'accettazione. */
 function accettazione(p: PreventivoInviato): Partial<PreventivoInviato> {
   const ora = new Date().toISOString();
-  if (!p.durataMesi) return { accettatoAt: ora };
+  // gli step si controllano prima di andare nella sveglia (05/11/2026)
+  if (!p.durataMesi) return { accettatoAt: ora, stepDaVerificare: true };
   return {
     accettatoAt: ora,
+    stepDaVerificare: true,
     contrattoInizio: p.contrattoInizio ?? ora,
     contrattoFine: p.contrattoFine ?? scadenzaDi(ora, p.durataMesi).toISOString(),
     rinnovoAutoMesi: p.rinnovoAutoMesi ?? RINNOVO_AUTO_PREDEFINITO,
@@ -590,6 +637,8 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const vuoto = { nati: 0, aggiunti: 0, tolti: 0, tenuti: 0 };
   const p = read().find((x) => x.id === id);
   if (!p || statoPreventivo(p) !== "accettato") return vuoto;
+  // gli step aspettano il controllo: niente sveglia (05/11/2026)
+  if (inAttesaProduzione(p)) return vuoto;
   // la disdetta con i lavori che finiscono prima (05/11/2026): «da subito»
   // non fa nascere più niente, «ancora N mesi» niente oltre l'ultimo mese
   const taglio = taglioLavori(p);

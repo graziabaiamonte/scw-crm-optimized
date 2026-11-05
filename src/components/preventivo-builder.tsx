@@ -27,6 +27,7 @@ import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/s
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
 import { CostiCommessa } from "@/components/costi-commessa";
+import { AggiornaStepCommessa, ControlloStepProduzione } from "@/components/step-produzione";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
@@ -116,6 +117,7 @@ import {
   cambiaStatoPreventivo,
   ostacoloALasciareAccettato,
   ostacoloAdAccettare,
+  inAttesaProduzione,
   completaProgettiDiPreventivo,
   statoPreventivo,
   scadenzaDi,
@@ -1418,11 +1420,16 @@ export function PreventivoBuilder() {
                 return;
               }
               const creati = cambiaStatoPreventivo(inArchivio.id, nuovo);
+              const attende = inAttesaProduzione(
+                getInviato(inArchivio.id) ?? inArchivio,
+              );
               setEsitoProgetti(
                 nuovo === "accettato"
-                  ? creati > 0
-                    ? `✓ Generati ${creati} progetti: li trovi nella sveglia ⏰`
-                    : "✓ Accettato. I progetti erano già stati generati."
+                  ? attende
+                    ? "✓ Accettato. Prima della sveglia controllate gli step qui sotto, poi «Ok, passa in produzione»."
+                    : creati > 0
+                      ? `✓ Generati ${creati} progetti: li trovi nella sveglia ⏰`
+                      : "✓ Accettato. I progetti erano già stati generati."
                   : "",
               );
               // …e su SharePoint nasce (o si ritrova) la cartella del
@@ -1468,6 +1475,8 @@ export function PreventivoBuilder() {
       )}
       {/* ⏳ da quando a quando vale il contratto, e il rinnovo (08/10/2026) */}
       {inArchivio && <ScadenzaDelContratto p={inArchivio} />}
+      {/* 🧰 gli step si controllano prima della sveglia (05/11/2026) */}
+      {inArchivio && <ControlloStepProduzione p={inArchivio} />}
       {/* 📈 l'avanzamento della commessa (24/10/2026, fase 2) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <AvanzamentoCommessa p={inArchivio} prezzi={role === "admin"} />
@@ -1479,6 +1488,10 @@ export function PreventivoBuilder() {
       {/* 📸 la fotografia della commessa e le sue revisioni (24/10/2026) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <StoricoCommessa preventivoId={inArchivio.id} prezzi={vedePrezzi} />
+      )}
+      {/* 🧰 gli step corretti dei prodotti nei progetti aperti (05/11/2026) */}
+      {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
+        <AggiornaStepCommessa p={inArchivio} />
       )}
     </section>
   );

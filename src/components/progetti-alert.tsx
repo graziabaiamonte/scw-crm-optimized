@@ -40,7 +40,7 @@ import {
 import { NoteStep } from "@/components/note-step";
 import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
 import { useChiudiFuori } from "@/lib/chiudi-fuori";
-import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useArchivioPreventivi, inAttesaProduzione } from "@/lib/archivio-preventivi-store";
 import { useNumeri } from "@/lib/progressivi-store";
 import { useRole } from "@/components/role-context";
 import {
@@ -217,6 +217,9 @@ export function ProgettiAlert() {
   // quali preventivi sono chiusi: chiave "cliente|idPreventivo"
   const [preventiviChiusi, setPreventiviChiusi] = useState<string[]>([]);
   const archivio = useArchivioPreventivi();
+  // gli accettati che aspettano il controllo degli step (05/11/2026): li
+  // passano in produzione gli amministratori, e qui se li ricordano
+  const daProdurre = role === "admin" ? archivio.filter(inAttesaProduzione) : [];
   const perNumeri = useMemo(
     () => archivio.map((p) => ({ id: p.id, createdAt: p.data })),
     [archivio],
@@ -456,6 +459,12 @@ export function ProgettiAlert() {
         className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
       >
         <AlarmClock className="h-5 w-5" />
+        {daProdurre.length > 0 && (
+          <span
+            title="Preventivi accettati da passare in produzione"
+            className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white"
+          />
+        )}
         {progetti.length > 0 && (
           <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
             {progetti.length > 9 ? "9+" : progetti.length}
@@ -482,6 +491,30 @@ export function ProgettiAlert() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {daProdurre.length > 0 && (
+              <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                <div className="font-semibold">
+                  ⏳ Accettati da passare in produzione ({daProdurre.length})
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  Controllate gli step dei loro prodotti, poi «Ok, passa in
+                  produzione»: solo allora arrivano qui.
+                </p>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {daProdurre.map((p) => (
+                    <Link
+                      key={p.id}
+                      href={`/preventivi?apri=${p.id}`}
+                      onClick={() => setAperto(false)}
+                      className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
+                    >
+                      {p.cliente}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* LA RICERCA, appiccicata in alto come il titolo: scorrendo
                 l'elenco resta lì, così non si deve risalire per cambiarla. */}
