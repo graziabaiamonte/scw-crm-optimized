@@ -451,6 +451,8 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
     noteClientePed: piano?.noteCliente ?? "",
     mese: l.mese ?? "",
     noteProgetto,
+    // CLICCABILE (05/11/2026): il titolo del gruppo apre il progetto nella sveglia
+    _linkGruppo: `sveglia:${l.id}`,
   };
   return { base, piano, conPed };
 }
@@ -486,6 +488,7 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
       ...vuoto,
       _agenda: true,
       id: `ev|${e.id}`,
+      _link: `/calendario?apri=e-${e.id}`,
       // abbreviato per stare stretto (05/11/2026)
       tipo: "Appunt.",
       step: e.titolo,
@@ -509,6 +512,7 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
       ...vuoto,
       _agenda: true,
       id: `cp|${c.id}`,
+      _link: `/calendario?apri=cp-${c.id}`,
       tipo: "Compito",
       step: c.titolo,
       stato: c.fatto ? "Fatto" : "Non fatto",
@@ -877,6 +881,8 @@ export const FONTI: FonteReport[] = [
           sez.step.map((s) => ({
             ...base,
             id: `${l.id}|${s.id}`,
+            // in calendario se ha una data, se no il progetto nella sveglia
+            _link: s.quando ? `/calendario?apri=s-${l.id}-${s.id}` : `sveglia:${l.id}`,
             tipo: "Step",
             sezione: sez.nome,
             step: s.testo,
@@ -913,6 +919,8 @@ export const FONTI: FonteReport[] = [
             ...base,
             ...vuoto,
             id: `${l.id}|ped`,
+            // il PED (se manca, la pagina lo crea)
+            _link: piano ? `/piani?apri=${piano.id}` : `/piani?lavoro=${l.id}`,
             tipo: "PED",
             sezione: "PED",
             // una riga sola col PED: quante righe e il giro col cliente

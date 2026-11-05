@@ -9,6 +9,8 @@
 // scelti aggregati (somma per numeri/euro/tempo, media per le percentuali,
 // elenco per i testi) — richiesta dell'utente del 20/08/2026.
 import { useState, Fragment } from "react";
+import { useRouter } from "next/navigation";
+import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -300,6 +302,17 @@ export function TabellaReport({
   completa?: boolean;
 }) {
   const [tutte, setTutte] = useState(false);
+  // RIGHE CLICCABILI (05/11/2026, richiesta dell'utente): una riga porta
+  // dove sta quella cosa nel CRM — il progetto nella sveglia, il PED, il
+  // calendario. In stampa no.
+  const router = useRouter();
+  const vai = (link: unknown) => {
+    if (completa || typeof link !== "string" || !link) return;
+    if (link.startsWith("sveglia:")) apriProgettoNellaSveglia(link.slice(8));
+    else router.push(link);
+  };
+  const cliccabile = (link: unknown) =>
+    !completa && typeof link === "string" && !!link && "cursor-pointer hover:bg-blue-50";
   const { campi, righe, totali, gruppi } = risultato;
 
   // ── Raggruppato: UNA riga per gruppo, coi campi scelti aggregati ──
@@ -410,8 +423,11 @@ export function TabellaReport({
                   // appuntamenti e compiti (righe _agenda): un colore loro, per
                   // non confonderli coi progetti (05/11/2026)
                   <tr
+                    onClick={() => vai(g.righe?.[0]?._linkGruppo)}
+                    title={cliccabile(g.righe?.[0]?._linkGruppo) ? "Apri il progetto nella sveglia" : undefined}
                     className={cn(
                       eAgenda(g) ? "border-l-4 border-amber-400 bg-amber-100" : "bg-slate-100",
+                      cliccabile(g.righe?.[0]?._linkGruppo),
                     )}
                   >
                     <td
@@ -507,7 +523,11 @@ export function TabellaReport({
                 })}
                 {conRighe &&
                   (g.righe ?? []).map((r, i) => (
-                    <tr key={`${g.nome}-${i}`}>
+                    <tr
+                      key={`${g.nome}-${i}`}
+                      onClick={() => vai(r._link)}
+                      className={cn(cliccabile(r._link))}
+                    >
                       <td className="w-4 px-0.5 py-0 text-center leading-tight text-slate-300">↳</td>
                       {campi.map((c) => {
                         // già scritto sulla riga del gruppo: qui non si ripete
@@ -603,7 +623,11 @@ export function TabellaReport({
         </thead>
         <tbody className="divide-y divide-slate-100">
           {daMostrare.map((r, i) => (
-            <tr key={String(r.id ?? i)}>
+            <tr
+              key={String(r.id ?? i)}
+              onClick={() => vai(r._link)}
+              className={cn(cliccabile(r._link))}
+            >
               {campi.map((c) => (
                 <td
                   key={c.id}
