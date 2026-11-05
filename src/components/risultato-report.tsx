@@ -416,7 +416,7 @@ export function TabellaReport({
                       colSpan={campi.length + (metricaAParte ? 2 : 1)}
                       className="px-1.5 py-0.5 leading-tight text-slate-800"
                     >
-                      <span className="font-semibold">
+                      <span className="text-xs font-bold text-slate-900">
                         {eAgenda(g) && "📅 "}
                         {g.nome}
                       </span>
