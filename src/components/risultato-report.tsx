@@ -482,7 +482,7 @@ export function TabellaReport({
                             key={c.id}
                             className={cn(
                               "px-1.5 py-0.5 text-slate-600",
-                              c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[16rem] truncate",
+                              c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[28rem] truncate",
                               aDestra(c.tipo) && "text-right tabular-nums",
                             )}
                             title={giaSopra ? "" : valoreRiga(r, c)}
@@ -573,7 +573,7 @@ export function TabellaReport({
                   className={cn(
                     "px-1.5 py-1 text-slate-700",
                     // le note vanno a capo (05/11/2026)
-                    c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[16rem] truncate",
+                    c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[28rem] truncate",
                     aDestra(c.tipo) && "text-right tabular-nums",
                   )}
                   title={String(r[c.id] ?? "")}
