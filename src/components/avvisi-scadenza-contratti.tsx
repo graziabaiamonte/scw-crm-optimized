@@ -40,6 +40,7 @@ import {
   type EsitoMesiPassati,
 } from "@/lib/lavori-store";
 import { useNotifiche, segnaNotificaLetta } from "@/lib/notifiche-store";
+import { SceltaDisdetta } from "@/components/scelta-disdetta";
 import {
   contrattiInScadenza,
   generaAvvisiScadenza,
@@ -50,6 +51,7 @@ import {
   annullaUltimoRinnovo,
   segnaDisdetta,
   togliDisdetta,
+  type SceltaDisdetta as SceltaDisdettaTipo,
   salvaDateContratto,
   giorniAllaFine,
   sogliaDi,
@@ -155,10 +157,10 @@ export function AvvisiScadenzaContratti() {
           key={c.chiave}
           c={c}
           onVisto={() => segnaNotificaLetta(c.chiave, chiSei.id)}
-          onDisdetta={() => {
-            segnaDisdetta(c.preventivo, team, gruppi);
+          onDisdetta={(scelta) => {
+            const r = segnaDisdetta(c.preventivo, team, gruppi, scelta);
             setEsito(
-              `✋ ${c.preventivo.cliente}: disdetta segnata, il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova.`,
+              `✋ ${c.preventivo.cliente}: disdetta segnata, il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
             );
           }}
           onRinnova={(mesi) => {
@@ -194,7 +196,7 @@ function RigaScadenza({
 }: {
   c: ContrattoInScadenza;
   onVisto: () => void;
-  onDisdetta: () => void;
+  onDisdetta: (scelta: SceltaDisdettaTipo) => void;
   onRinnova: (mesi: number) => void;
 }) {
   // "disdetta" | numero di mesi del rinnovo | null
@@ -281,18 +283,26 @@ function RigaScadenza({
               Visto
             </button>
           </span>
+        ) : conferma === "disdetta" ? (
+          // la disdetta con la scelta dei lavori (05/11/2026)
+          <SceltaDisdetta
+            p={p}
+            fine={c.fine}
+            onAnnulla={() => setConferma(null)}
+            onConferma={(scelta) => {
+              onDisdetta(scelta);
+              setConferma(null);
+            }}
+          />
         ) : (
           <span className="flex flex-wrap items-center gap-1">
             <span className="font-medium">
-              {conferma === "disdetta"
-                ? `Il cliente ha dato disdetta: il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova. Confermi?`
-                : `Rinnovo di ${conferma} mesi: la scadenza si sposta e nascono i giri dei mesi nuovi. Confermi?`}
+              {`Rinnovo di ${conferma} mesi: la scadenza si sposta e nascono i giri dei mesi nuovi. Confermi?`}
             </span>
             <button
               type="button"
               onClick={() => {
-                if (conferma === "disdetta") onDisdetta();
-                else onRinnova(conferma);
+                onRinnova(conferma);
                 setConferma(null);
               }}
               className={cn(
@@ -967,8 +977,11 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
               <button
                 type="button"
                 onClick={() => {
-                  togliDisdetta(p);
-                  setEsito("✓ Disdetta tolta: il contratto torna a rinnovarsi da solo.");
+                  const r = togliDisdetta(p);
+                  const tornati = r.aggiunti + r.nati;
+                  setEsito(
+                    `✓ Disdetta tolta: il contratto torna a rinnovarsi da solo${tornati > 0 ? ` · ${tornati} giri o lavori tornati nella sveglia` : ""}.`,
+                  );
                 }}
                 className="ml-2 text-[11px] underline opacity-80"
               >
@@ -1000,13 +1013,26 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
             )}
           </>
         )}
-        {conferma != null && (
+        {/* la disdetta con la scelta dei lavori (05/11/2026) */}
+        {conferma === "disdetta" && (
+          <SceltaDisdetta
+            p={p}
+            fine={fine}
+            onAnnulla={() => setConferma(null)}
+            onConferma={(scelta) => {
+              const r = segnaDisdetta(p, team, gruppi, scelta);
+              setEsito(
+                `✓ Disdetta segnata: alla scadenza il contratto finisce${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
+              );
+              setConferma(null);
+            }}
+          />
+        )}
+        {conferma != null && conferma !== "disdetta" && (
           <>
             <span className="font-medium">
               {conferma === "rinnovo" &&
                 `Rinnovo di ${mesiScelti} mesi: la scadenza si sposta e nascono i giri dei mesi nuovi. Confermi?`}
-              {conferma === "disdetta" &&
-                `Il cliente ha dato disdetta: il contratto finisce${fine ? ` il ${fmtGiorno(fine)}` : ""} e non si rinnova. Confermi?`}
               {conferma === "annulla" &&
                 `Tolgo il rinnovo di ${rinnovi[rinnovi.length - 1]?.mesi} mesi: la scadenza torna indietro e i mesi in più vanno via solo se nessuno li ha toccati. Confermi?`}
             </span>
@@ -1020,9 +1046,6 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
                       ? `Rinnovato, ma i mesi nuovi non sono andati nella sveglia: ${r.ostacolo}`
                       : `✓ Rinnovato per ${mesiScelti} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
                   );
-                } else if (conferma === "disdetta") {
-                  segnaDisdetta(p, team, gruppi);
-                  setEsito("✓ Disdetta segnata: alla scadenza il contratto finisce.");
                 } else {
                   const r = annullaUltimoRinnovo(p);
                   setEsito(

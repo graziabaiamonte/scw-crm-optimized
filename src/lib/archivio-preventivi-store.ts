@@ -18,6 +18,7 @@ import {
   allineaTitoli,
   rimuoviProgettiDiPreventivo,
   lavoroGiaPartito,
+  tagliaLavoriDopo,
 } from "@/lib/lavori-store";
 import { elencoTempiStep, elencoTimerStep } from "@/lib/tempi-step-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -136,6 +137,10 @@ export type PreventivoInviato = {
   rinnovoAutoMesi?: number;
   /** quando il cliente ha dato disdetta: alla scadenza il contratto finisce */
   disdettaAt?: string;
+  /** FINO A QUANDO SI LAVORA DOPO LA DISDETTA (05/11/2026, blocco 120):
+   *  fino alla scadenza, per qualche mese ancora, o niente più da subito.
+   *  Colonna `fine_lavori`. */
+  fineLavori?: FineLavori;
   /**
    * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
    * parte, giri oltre la fine del contratto per alcuni servizi, senza
@@ -164,6 +169,31 @@ export type PreventivoInviato = {
   creatoDaId?: string;
   creatoDaNome?: string;
 };
+
+/** La scelta fatta con la disdetta. */
+export type FineLavori = {
+  scelta: "scadenza" | "mesi" | "subito";
+  /** l'ultimo mese di lavoro tenuto ("2026-12"); "" = nessuno (subito) */
+  fino?: string;
+  /** quanti mesi ancora (scelta «mesi»), per ricordarlo nella scheda */
+  mesi?: number;
+  at?: string;
+  daNome?: string;
+};
+
+/** Il taglio dei lavori in vigore: solo con la disdetta segnata e una
+ *  scelta che finisce prima della scadenza. */
+export function taglioLavori(
+  p: PreventivoInviato,
+): { fino: string; unaTantum: boolean } | null {
+  const f = p.fineLavori;
+  if (!p.disdettaAt || !f || f.scelta === "scadenza") return null;
+  return f.scelta === "subito"
+    ? { fino: "", unaTantum: true }
+    : f.fino
+      ? { fino: f.fino, unaTantum: false }
+      : null;
+}
 
 export type RinnovoContratto = {
   mesi: number;
@@ -560,9 +590,24 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const vuoto = { nati: 0, aggiunti: 0, tolti: 0, tenuti: 0 };
   const p = read().find((x) => x.id === id);
   if (!p || statoPreventivo(p) !== "accettato") return vuoto;
+  // la disdetta con i lavori che finiscono prima (05/11/2026): «da subito»
+  // non fa nascere più niente, «ancora N mesi» niente oltre l'ultimo mese
+  const taglio = taglioLavori(p);
+  const da = inizioGiri(p);
+  const taglia = () =>
+    taglio
+      ? tagliaLavoriDopo({
+          preventivoId: p.id,
+          fino: taglio.fino,
+          unaTantum: taglio.unaTantum,
+          inizioGiri: da ? chiaveMese(da) : undefined,
+        })
+      : { tolti: 0, tenuti: 0 };
   const ostacolo = ostacoloAdAccettare(p);
-  if (ostacolo) return { ...vuoto, ostacolo };
-  const nati = generaPerPreventivo(p, true);
+  // con un ostacolo non nasce niente, ma i lavori dopo la disdetta se ne
+  // vanno lo stesso
+  if (ostacolo) return { ...vuoto, ...taglia(), ostacolo };
+  const nati = taglio?.unaTantum ? 0 : generaPerPreventivo(p, true);
   // l'AZIENDA cambiata dopo l'accettazione: progetti e piani la seguono
   allineaClienteDelPreventivo(p.id, p.contattoId, p.cliente);
   // le voci RINOMINATE (07/10/2026): i progetti prendono il nome nuovo
@@ -577,18 +622,24 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   );
   // i servizi diventati mensili dopo l'accettazione: il progetto singolo
   // diventa il giro 1 e allineaDurata fa nascere gli altri mesi (09/10/2026)
-  if (mesiDelContratto(p)) rendiMensiliISingoli(p.id);
+  if (mesiDelContratto(p) && !taglio?.unaTantum) rendiMensiliISingoli(p.id);
   const mesi = mesiDelContratto(p);
-  const da = inizioGiri(p);
   const durata = mesi
-    ? allineaDurata(p.id, mesi, da ? chiaveMese(da) : undefined, giriExtraDi(p))
+    ? allineaDurata(
+        p.id,
+        mesi,
+        da ? chiaveMese(da) : undefined,
+        taglio ? {} : giriExtraDi(p),
+        taglio?.fino,
+      )
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
+  const tagliati = taglia();
   return {
     nati,
     rinominati,
     aggiunti: durata.aggiunti,
-    tolti: durata.tolti + tolte.tolti,
-    tenuti: durata.tenuti + tolte.tenuti,
+    tolti: durata.tolti + tolte.tolti + tagliati.tolti,
+    tenuti: durata.tenuti + tolte.tenuti + tagliati.tenuti,
   };
 }
 

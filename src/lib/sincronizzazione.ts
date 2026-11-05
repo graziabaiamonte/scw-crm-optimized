@@ -770,6 +770,8 @@ const TABELLE: Tabella[] = [
       // 16/10/2026: i giri in più decisi a parte (blocco 91)
       ["giriExtra", "giri_extra"],
       ["disdettaAt", "disdetta_at"],
+      // 05/11/2026: fino a quando si lavora dopo la disdetta (blocco 120)
+      ["fineLavori", "fine_lavori"],
       ...FIRMA,
     ],
     figli: [

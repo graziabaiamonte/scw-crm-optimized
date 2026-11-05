@@ -1635,6 +1635,9 @@ export function allineaDurata(
    *  giri oltre la fine del contratto. Contano come gli altri: nessun
    *  «Allinea» li toglie finché l'eccezione resta. */
   extra: Record<string, number> = {},
+  /** DOPO LA DISDETTA (05/11/2026): l'ultimo mese di lavoro ("2026-12"),
+   *  "" = nessuno. I giri dei mesi dopo non si rifanno. */
+  fino?: string,
 ): { aggiunti: number; tolti: number; tenuti: number } {
   const esito = { aggiunti: 0, tolti: 0, tenuti: 0 };
   mesi = Math.max(1, Math.round(mesi));
@@ -1744,6 +1747,11 @@ export function allineaDurata(
           : prima?.mese
             ? aggiungiMesi(prima.mese, g - (prima.numeroGiro ?? g))
             : undefined;
+      // disdetta: oltre l'ultimo mese di lavoro non nasce niente
+      if (fino !== undefined) {
+        const meseGiro = mese ?? (inizioGiri ? aggiungiMesi(inizioGiri, g - 1) : undefined);
+        if (meseGiro ? meseGiro > fino : fino === "") continue;
+      }
       nuovi.push({
         id: crypto.randomUUID(),
         titolo: primo.titolo,
@@ -1798,6 +1806,46 @@ export function allineaDurata(
   // i piani dei giri tolti: erano vuoti (altrimenti il giro restava)
   if (daTogliere.length) rimuoviPianiDeiProgetti(daTogliere);
   return esito;
+}
+
+/**
+ * LA DISDETTA CON I LAVORI CHE FINISCONO PRIMA (05/11/2026, richiesta
+ * dell'utente: «se danno disdetta e non vogliono più che facciamo altro
+ * almeno si riescono a togliere gli step»). Dalla sveglia vanno via i giri
+ * dei mesi dopo `fino` ("2026-12"; "" = tutti) e, con `unaTantum`, anche i
+ * lavori unici non ancora cominciati. Si tolgono SOLO quelli intatti: uno
+ * cominciato resta (si chiude a mano) e si conta fra i «tenuti».
+ * Il mese di un giro è il suo, o quello che gli tocca contando da
+ * `inizioGiri`. Con `prova` non scrive niente: dice solo cosa farebbe.
+ */
+export function tagliaLavoriDopo(params: {
+  preventivoId: string;
+  fino: string;
+  unaTantum: boolean;
+  inizioGiri?: string;
+  prova?: boolean;
+}): { tolti: number; tenuti: number } {
+  const { preventivoId, fino, unaTantum, inizioGiri, prova } = params;
+  const via: string[] = [];
+  let tenuti = 0;
+  for (const l of read()) {
+    if (l.preventivoId !== preventivoId || progettoChiuso(l)) continue;
+    let oltre: boolean;
+    if (l.numeroGiro != null) {
+      const mese =
+        l.mese ?? (inizioGiri ? aggiungiMesi(inizioGiri, l.numeroGiro - 1) : undefined);
+      oltre = mese ? mese > fino : fino === "";
+    } else oltre = unaTantum;
+    if (!oltre) continue;
+    if (progettoIntatto(l)) via.push(l.id);
+    else tenuti += 1;
+  }
+  if (!prova && via.length) {
+    const tolti = new Set(via);
+    write(read().filter((l) => !tolti.has(l.id)));
+    rimuoviPianiDeiProgetti(via);
+  }
+  return { tolti: via.length, tenuti };
 }
 
 /**

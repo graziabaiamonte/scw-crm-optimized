@@ -21,11 +21,14 @@
 // · Con la disdetta segnata gli avvisi tacciono e il contratto finisce.
 import {
   fineContratto,
+  inizioGiri,
   updateInviato,
   completaProgettiDiPreventivo,
+  type FineLavori,
   type PreventivoInviato,
   type RinnovoContratto,
 } from "@/lib/archivio-preventivi-store";
+import { chiaveMese, tagliaLavoriDopo } from "@/lib/lavori-store";
 import {
   addNotifica,
   addNotificaSeNuova,
@@ -156,7 +159,8 @@ export const fmtGiorno = (d: Date) =>
 
 /** Cosa succede alla scadenza, in una frase. */
 export function cosaSuccede(p: PreventivoInviato): string {
-  if (p.disdettaAt) return "il cliente ha dato disdetta: alla scadenza finisce";
+  if (p.disdettaAt)
+    return `il cliente ha dato disdetta: alla scadenza finisce · ${testoFineLavori(p)}`;
   return p.rinnovoAutoMesi
     ? `si rinnova da solo per ${p.rinnovoAutoMesi} mesi se il cliente non dà disdetta`
     : "non si rinnova da solo";
@@ -343,34 +347,114 @@ export function annullaUltimoRinnovo(p: PreventivoInviato): {
   return { tolti: esito.tolti, tenuti: esito.tenuti };
 }
 
+/**
+ * COSA SI FA DOPO LA DISDETTA (05/11/2026, richiesta dell'utente): si
+ * lavora fino alla scadenza, ancora qualche mese (compreso questo), o si
+ * smette da subito.
+ */
+export type SceltaDisdetta =
+  | { scelta: "scadenza" }
+  | { scelta: "mesi"; mesi: number }
+  | { scelta: "subito" };
+
+/** L'ultimo mese di lavoro tenuto con «ancora N mesi»: questo compreso. */
+export function ultimoMeseDi(mesi: number, oggi: Date = new Date()): string {
+  return chiaveMese(
+    new Date(oggi.getFullYear(), oggi.getMonth() + Math.max(1, Math.round(mesi)) - 1, 1),
+  );
+}
+
+function fineLavoriDi(s: SceltaDisdetta): FineLavori {
+  const chi = chiSeiAdesso();
+  const base = { at: new Date().toISOString(), daNome: chi?.nome };
+  if (s.scelta === "mesi")
+    return { ...base, scelta: "mesi", mesi: s.mesi, fino: ultimoMeseDi(s.mesi) };
+  if (s.scelta === "subito") return { ...base, scelta: "subito", fino: "" };
+  return { ...base, scelta: "scadenza" };
+}
+
+/** Cosa farebbe la scelta sulla sveglia, senza toccare niente: quanti
+ *  giri e lavori se ne vanno e quanti restano perché già cominciati. */
+export function anteprimaDisdetta(
+  p: PreventivoInviato,
+  s: SceltaDisdetta,
+): { tolti: number; tenuti: number } {
+  if (s.scelta === "scadenza") return { tolti: 0, tenuti: 0 };
+  const da = inizioGiri(p);
+  return tagliaLavoriDopo({
+    preventivoId: p.id,
+    fino: s.scelta === "subito" ? "" : ultimoMeseDi(s.mesi),
+    unaTantum: s.scelta === "subito",
+    inizioGiri: da ? chiaveMese(da) : undefined,
+    prova: true,
+  });
+}
+
 /** LA DISDETTA: il cliente non rinnova. Gli avvisi si chiudono per tutti e
- *  alla scadenza il CRM non rinnova da solo. */
+ *  alla scadenza il CRM non rinnova da solo. Con la scelta (05/11/2026) i
+ *  giri dopo l'ultimo mese di lavoro lasciano la sveglia, se intatti. */
 export function segnaDisdetta(
   p: PreventivoInviato,
   team: Persona[],
   gruppi: Gruppo[],
-) {
+  scelta: SceltaDisdetta = { scelta: "scadenza" },
+): { tolti: number; tenuti: number } {
   const chi = chiSeiAdesso();
-  updateInviato(p.id, { disdettaAt: new Date().toISOString() });
+  const fineLavori = fineLavoriDi(scelta);
+  // i conti sono quelli mostrati prima di confermare: l'allineamento che
+  // segue può far nascere e togliere giri suoi (es. una serie nuova)
+  const esito = anteprimaDisdetta(p, scelta);
+  updateInviato(p.id, { disdettaAt: new Date().toISOString(), fineLavori });
   segnaLettePerTutti(prefisso(p.id));
   const fine = fineContratto(p);
+  if (scelta.scelta !== "scadenza") completaProgettiDiPreventivo(p.id);
+  const lavori =
+    scelta.scelta === "subito"
+      ? " · i lavori si fermano da subito"
+      : scelta.scelta === "mesi"
+        ? ` · si lavora fino a ${etichettaMeseLungo(fineLavori.fino ?? "")}`
+        : "";
   addNotifica({
     tipo: "preventivo",
     testo: `✋ ${p.cliente} ha dato disdetta: il contratto finisce${
       fine ? ` il ${fmtGiorno(fine)}` : ""
-    } e non si rinnova`,
+    } e non si rinnova${lavori}`,
     daNome: chi?.nome,
     perIds: destinatariScadenza(p, team, gruppi).filter((x) => x !== chi?.id),
     href: `/preventivi?apri=${p.id}`,
   });
+  return { tolti: esito.tolti, tenuti: esito.tenuti };
 }
 
-/** Disdetta segnata per sbaglio: il contratto torna a rinnovarsi da solo. */
-export function togliDisdetta(p: PreventivoInviato) {
-  updateInviato(p.id, { disdettaAt: undefined });
+/** La scelta fatta con la disdetta, in breve. */
+export function testoFineLavori(p: PreventivoInviato): string {
+  const f = p.fineLavori;
+  if (!f || f.scelta === "scadenza") return "si lavora fino alla scadenza";
+  if (f.scelta === "subito") return "lavori fermati da subito";
+  return `si lavora fino a ${etichettaMeseLungo(f.fino ?? "")} compreso`;
+}
+
+/** "2026-12" → «dicembre 2026». */
+export function etichettaMeseLungo(mese: string): string {
+  const [a, m] = mese.split("-").map(Number);
+  if (!a || !m) return mese;
+  return new Date(a, m - 1, 1).toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** Disdetta segnata per sbaglio: il contratto torna a rinnovarsi da solo,
+ *  e i giri tolti dalla scelta tornano nella sveglia (vuoti). */
+export function togliDisdetta(p: PreventivoInviato): { aggiunti: number; nati: number } {
+  const tagliava = !!p.fineLavori && p.fineLavori.scelta !== "scadenza";
+  updateInviato(p.id, { disdettaAt: undefined, fineLavori: undefined });
   const fine = fineContratto(p);
   const soglia = fine ? sogliaDi(giorniAllaFine(fine)) : null;
   if (fine && soglia) segnaNonLettaPerTutti(chiaveAvviso(p.id, fine, soglia));
+  if (!tagliava) return { aggiunti: 0, nati: 0 };
+  const e = completaProgettiDiPreventivo(p.id);
+  return { aggiunti: e.aggiunti, nati: e.nati };
 }
 
 /**
