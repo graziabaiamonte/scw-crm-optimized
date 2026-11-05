@@ -308,6 +308,8 @@ export function TabellaReport({
   // casella). Nei widget compatti resta la sola riga del gruppo.
   if (gruppi) {
     const conRighe = !compatta && gruppi.some((g) => (g.righe?.length ?? 0) > 0);
+    const eAgenda = (g: (typeof gruppi)[number]) =>
+      (g.righe?.length ?? 0) > 0 && (g.righe ?? []).every((r) => r._agenda);
     // i campi LARGHI (PED, note del progetto: testi lunghi, uguali per il
     // gruppo) non fanno colonna: vanno su tutta la riga, sotto il titolo,
     // così la tabella resta bassa (05/11/2026, richiesta dell'utente)
@@ -366,7 +368,7 @@ export function TabellaReport({
         <table
           className={cn(
             "w-full text-left",
-            compatta ? "text-[11px]" : "text-xs",
+            compatta || conRighe ? "text-[11px]" : "text-xs",
           )}
         >
           <thead>
@@ -400,12 +402,21 @@ export function TabellaReport({
                   // IL TITOLO DEL GRUPPO SU UNA RIGA SOLA (05/11/2026,
                   // richiesta dell'utente): il nome e, in grigio, quello che
                   // vale per tutto il gruppo — non più in colonne strette
-                  <tr className="bg-slate-50">
+                  // appuntamenti e compiti (righe _agenda): un colore loro, per
+                  // non confonderli coi progetti (05/11/2026)
+                  <tr
+                    className={cn(
+                      eAgenda(g) ? "border-l-4 border-amber-400 bg-amber-100" : "bg-slate-100",
+                    )}
+                  >
                     <td
                       colSpan={campi.length + (metricaAParte ? 2 : 1)}
-                      className="px-1.5 py-1 text-slate-800"
+                      className="px-1.5 py-0.5 leading-tight text-slate-800"
                     >
-                      <span className="font-semibold">{g.nome}</span>
+                      <span className="font-semibold">
+                        {eAgenda(g) && "📅 "}
+                        {g.nome}
+                      </span>
                       {campi
                         .map((c) => {
                           const uguale = comune(g, c);
@@ -483,7 +494,7 @@ export function TabellaReport({
                     <tr key={`${g.nome}-${c.id}`} className="bg-slate-50">
                       <td
                         colSpan={campi.length + (metricaAParte ? 3 : 2)}
-                        className="whitespace-pre-line px-1.5 pb-1 pt-0 text-[11px] text-slate-600"
+                        className="whitespace-pre-line px-1.5 pb-0.5 pt-0 text-[11px] leading-tight text-slate-600"
                       >
                         <span className="font-medium text-slate-500">{c.nome}:</span> {v}
                       </td>
@@ -493,7 +504,7 @@ export function TabellaReport({
                 {conRighe &&
                   (g.righe ?? []).map((r, i) => (
                     <tr key={`${g.nome}-${i}`}>
-                      <td className="px-1.5 py-0.5 pl-4 text-slate-300">↳</td>
+                      <td className="px-1.5 py-0 pl-4 leading-tight text-slate-300">↳</td>
                       {campi.map((c) => {
                         // già scritto sulla riga del gruppo: qui non si ripete
                         const giaSopra = comune(g, c) != null;
@@ -501,7 +512,7 @@ export function TabellaReport({
                           <td
                             key={c.id}
                             className={cn(
-                              "px-1.5 py-0.5 text-slate-600",
+                              "px-1.5 py-0 leading-tight text-slate-600",
                               c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[28rem] truncate",
                               aDestra(c.tipo) && "text-right tabular-nums",
                             )}
