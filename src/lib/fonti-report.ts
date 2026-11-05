@@ -199,27 +199,20 @@ export function useDatiFonti(): DatiFonti {
   };
 }
 
-/** Lo stato del PED di un progetto, in una riga (05/11/2026). */
-/** Lo stato del PED in una parola (05/11/2026, le parole dell'utente): da
- *  programmare (manca o è vuoto), da fare (in preparazione o da rivedere),
- *  inviato (al cliente, o link copiato), fatto (approvato). */
+/** Lo stato del PED in una parola, come gli step (05/11/2026, le parole
+ *  dell'utente): da programmare (manca o è vuoto), non fatto (in
+ *  preparazione o da rivedere), inviato (al cliente, o link copiato),
+ *  fatto (approvato). */
 function statoGeneralePed(p: Piano | undefined): string {
   if (!p || p.righe.length === 0) return "Da programmare";
   if (pianoOk(p)) return "Fatto";
   if (p.stato === "inviato" || (p.stato === "bozza" && !!p.linkCopiatoAt)) return "Inviato";
-  return "Da fare";
+  return "Non fatto";
 }
 
-function statoPed(p: Piano | undefined): string {
-  if (!p) return "Da programmare (PED non ancora creato)";
-  // la stessa parola della riga del PED, poi i dettagli
-  const pezzi = [
-    p.righe.length === 0
-      ? "Da programmare (PED vuoto)"
-      : p.stato === "bozza" && !p.linkCopiatoAt
-        ? `Da fare (${p.righe.length} ${p.righe.length === 1 ? "riga" : "righe"}, non ancora mandato al cliente)`
-        : statoGeneralePed(p),
-  ];
+/** I dettagli del giro col cliente, per la riga del PED. */
+function dettagliPed(p: Piano): string[] {
+  const pezzi: string[] = [];
   if (p.inviatoAt) pezzi.push(`inviato il ${giornoIt(p.inviatoAt)} (mail da Outlook)`);
   if (p.linkCopiatoAt)
     pezzi.push(
@@ -230,7 +223,7 @@ function statoPed(p: Piano | undefined): string {
   else if (p.stato === "approvato_scaduto") pezzi.push("approvato per scadenza");
   else if (p.stato === "da_rivedere" && p.rispostaAt)
     pezzi.push(`modifiche chieste il ${giornoIt(p.rispostaAt)}`);
-  return pezzi.join(" · ");
+  return pezzi;
 }
 
 // ── ATTREZZI ────────────────────────────────────────────────────────────
@@ -760,13 +753,12 @@ export const FONTI: FonteReport[] = [
     nome: "Progetti e step (tutto, anche da fare)",
     unita: "righe",
     descrizione:
-      "Una riga per ogni step di ogni progetto, fatto o non fatto, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato, PED e note del progetto.",
+      "Una riga per ogni step di ogni progetto, fatto o non fatto, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato e note del progetto.",
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "statoProgetto", nome: "Stato del progetto", tipo: "testo" },
       { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
-      { id: "ped", nome: "PED", tipo: "testo", largo: true },
       { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo", largo: true },
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "sezione", nome: "Sezione", tipo: "testo" },
@@ -799,7 +791,6 @@ export const FONTI: FonteReport[] = [
               ? "Non fatto"
               : STATO_LAVORO_LABELS[statoDi(l)],
           consegna: l.scadenza ?? "",
-          ped: conPed ? statoPed(piano) : "",
           noteClientePed: piano?.noteCliente ?? "",
           mese: l.mese ?? "",
           noteProgetto,
@@ -846,11 +837,15 @@ export const FONTI: FonteReport[] = [
             id: `${l.id}|ped`,
             tipo: "PED",
             sezione: "PED",
+            // una riga sola col PED: quante righe e il giro col cliente
             step: !piano
               ? "PED non ancora creato"
               : vuotoPed
                 ? "PED vuoto: nessuna riga"
-                : `PED (${piano.righe.length} ${piano.righe.length === 1 ? "riga" : "righe"})`,
+                : [
+                    `PED (${piano.righe.length} ${piano.righe.length === 1 ? "riga" : "righe"})`,
+                    ...dettagliPed(piano),
+                  ].join(" · "),
             stato: statoGenerale,
             okCliente: piano?.stato === "approvato" ? "SI" : piano?.stato === "da_rivedere" ? "NO" : "",
             quando: statoGenerale === "Fatto" ? (piano?.approvatoAt ?? "") : "",
