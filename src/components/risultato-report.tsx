@@ -373,7 +373,10 @@ export function TabellaReport({
         >
           <thead>
             <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wide text-slate-400">
-              <th className="px-1.5 py-1 font-medium">Gruppo</th>
+              {/* con le righe sotto, la prima colonna tiene solo la freccia: stretta (05/11/2026) */}
+              <th className={cn("py-1 font-medium", conRighe ? "w-4 px-0.5" : "px-1.5")}>
+                {conRighe ? "" : "Gruppo"}
+              </th>
               {campi.map((c) => (
                 <th
                   key={c.id}
@@ -504,7 +507,7 @@ export function TabellaReport({
                 {conRighe &&
                   (g.righe ?? []).map((r, i) => (
                     <tr key={`${g.nome}-${i}`}>
-                      <td className="px-1.5 py-0 pl-4 leading-tight text-slate-300">↳</td>
+                      <td className="w-4 px-0.5 py-0 text-center leading-tight text-slate-300">↳</td>
                       {campi.map((c) => {
                         // già scritto sulla riga del gruppo: qui non si ripete
                         const giaSopra = comune(g, c) != null;
