@@ -288,6 +288,16 @@ function Torta({
 }
 
 // ── TABELLA ─────────────────────────────────────────────────────────────
+/** I colori degli stati (05/11/2026): fatto verde, non fatto rosso, da
+ *  programmare ambra, inviato blu. */
+function coloreStato(v: string): string {
+  if (v === "Fatto" || v === "Pubblicato") return "text-emerald-700";
+  if (v === "Non fatto") return "text-red-700";
+  if (v === "Da programmare") return "text-amber-700";
+  if (v === "Inviato") return "text-blue-700";
+  return "text-slate-700";
+}
+
 const aDestra = (tipo: string) =>
   tipo === "numero" || tipo === "euro" || tipo === "percento" || tipo === "durata";
 
@@ -338,6 +348,15 @@ export function TabellaReport({
       return !!v && tutteLeRighe.every((r) => String(r[c.id] ?? "") === v);
     });
     const campi = risultato.campi.filter((c) => !larghi.includes(c) && !globali.includes(c));
+    // LO STATO DEL GRUPPO sotto la colonna «Stato» (05/11/2026): il campo
+    // statoProgetto delle righe, se c'è e se la colonna Stato si vede
+    const colStato = campi.findIndex((c) => c.id === "stato");
+    const statoSotto = (g: (typeof gruppi)[number]) => {
+      const rr = g.righe ?? [];
+      if (colStato < 0 || rr.length === 0) return "";
+      const v = String(rr[0].statoProgetto ?? "");
+      return v && rr.every((r) => String(r.statoProgetto ?? "") === v) ? v : "";
+    };
     const valoreLargo = (g: (typeof gruppi)[number], c: (typeof campi)[number]) => {
       const rr = g.righe ?? [];
       const v = String(rr[0]?.[c.id] ?? "");
@@ -431,13 +450,14 @@ export function TabellaReport({
                     )}
                   >
                     <td
-                      colSpan={campi.length + (metricaAParte ? 2 : 1)}
+                      colSpan={statoSotto(g) ? colStato + 1 : campi.length + (metricaAParte ? 2 : 1)}
                       className="px-1.5 py-0.5 leading-tight text-slate-800"
                     >
                       <span className="text-xs font-bold text-slate-900">
                         {g.nome}
                       </span>
                       {campi
+                        .filter((c) => !(statoSotto(g) && c.id === "statoProgetto"))
                         .map((c) => {
                           const uguale = comune(g, c);
                           if (uguale != null) return uguale ? uguale : "";
@@ -462,6 +482,17 @@ export function TabellaReport({
                         </span>
                       )}
                     </td>
+                    {/* lo stato del progetto incolonnato con quello delle righe (05/11/2026) */}
+                    {statoSotto(g) && (
+                      <>
+                        <td className={cn("px-1.5 py-0.5 text-xs font-bold leading-tight", coloreStato(statoSotto(g)))}>
+                          {statoSotto(g)}
+                        </td>
+                        {campi.length - colStato - 1 + (metricaAParte ? 1 : 0) > 0 && (
+                          <td colSpan={campi.length - colStato - 1 + (metricaAParte ? 1 : 0)} />
+                        )}
+                      </>
+                    )}
                     <td className="px-1.5 py-1 text-right tabular-nums text-slate-500">
                       {g.conteggio.toLocaleString("it-IT")}
                     </td>
@@ -542,7 +573,9 @@ export function TabellaReport({
                             )}
                             title={giaSopra ? "" : valoreRiga(r, c)}
                           >
+                            <span className={cn(c.id === "stato" && "font-medium", c.id === "stato" && coloreStato(String(r[c.id] ?? "")))}>
                             {giaSopra ? "" : c.nota && !r[c.id] ? "" : valoreRiga(r, c)}
+                            </span>
                           </td>
                         );
                       })}
