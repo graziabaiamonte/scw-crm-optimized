@@ -858,7 +858,7 @@ export const FONTI: FonteReport[] = [
       { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo", largo: true },
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "sezione", nome: "Sezione", tipo: "testo" },
-      { id: "step", nome: "Step / riga del PED", tipo: "testo" },
+      { id: "step", nome: "Step e/o PED", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
       { id: "okCliente", nome: "Ok del cliente", tipo: "testo" },
       { id: "notaCliente", nome: "Nota del cliente sulla riga", tipo: "testo" },
