@@ -376,7 +376,47 @@ export function TabellaReport({
           <tbody className="divide-y divide-slate-100">
             {gruppi.map((g) => (
               <Fragment key={g.nome}>
-                <tr className={cn(conRighe && "bg-slate-50")}>
+                {conRighe ? (
+                  // IL TITOLO DEL GRUPPO SU UNA RIGA SOLA (05/11/2026,
+                  // richiesta dell'utente): il nome e, in grigio, quello che
+                  // vale per tutto il gruppo — non più in colonne strette
+                  <tr className="bg-slate-50">
+                    <td
+                      colSpan={campi.length + (metricaAParte ? 2 : 1)}
+                      className="px-1.5 py-1 text-slate-800"
+                    >
+                      <span className="font-semibold">{g.nome}</span>
+                      {campi
+                        .map((c) => {
+                          const uguale = comune(g, c);
+                          if (uguale != null) return uguale ? uguale : "";
+                          if (testo(c)) return "";
+                          const v =
+                            c.tipo === "data" || c.tipo === "mese"
+                              ? String(g.dettagli[c.id] ?? "")
+                              : formattaValore(g.dettagli[c.id], c.tipo);
+                          return v && v !== "—" ? `${c.nome}: ${v}` : "";
+                        })
+                        .filter(Boolean)
+                        .map((t, i) => (
+                          <span key={i} className="text-slate-500">
+                            {" · "}
+                            {t}
+                          </span>
+                        ))}
+                      {metricaAParte && (
+                        <span className="text-slate-500">
+                          {" · "}
+                          {risultato.metricaNome}: {formattaValore(g.valore, risultato.metricaTipo)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-1.5 py-1 text-right tabular-nums text-slate-500">
+                      {g.conteggio.toLocaleString("it-IT")}
+                    </td>
+                  </tr>
+                ) : (
+                <tr>
                   <td className="max-w-[14rem] truncate px-1.5 py-1 font-semibold text-slate-800">
                     {g.nome}
                   </td>
@@ -414,6 +454,7 @@ export function TabellaReport({
                     {g.conteggio.toLocaleString("it-IT")}
                   </td>
                 </tr>
+                )}
                 {/* i testi lunghi del gruppo (PED, note del progetto) su
                     tutta la larghezza, sotto il titolo (05/11/2026) */}
                 {larghi.map((c) => {
