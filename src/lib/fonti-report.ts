@@ -747,8 +747,7 @@ export const FONTI: FonteReport[] = [
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
-      { id: "progettoFatto", nome: "Progetto fatto?", tipo: "testo" },
-      { id: "fase", nome: "Fase del progetto", tipo: "testo" },
+      { id: "statoProgetto", nome: "Stato del progetto", tipo: "testo" },
       { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
       { id: "ped", nome: "PED", tipo: "testo", largo: true },
       { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo", largo: true },
@@ -776,8 +775,12 @@ export const FONTI: FonteReport[] = [
         const base = {
           cliente: l.cliente ?? "",
           progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
-          progettoFatto: progettoChiuso(l) ? "Fatto" : "Non fatto",
-          fase: STATO_LAVORO_LABELS[statoDi(l)],
+          // una voce sola (05/11/2026): «non fatto» e «da fare» sono la stessa cosa
+          statoProgetto: progettoChiuso(l)
+            ? "Fatto"
+            : statoDi(l) === "da_fare"
+              ? "Non fatto"
+              : STATO_LAVORO_LABELS[statoDi(l)],
           consegna: l.scadenza ?? "",
           ped: conPed ? statoPed(piano) : "",
           noteClientePed: piano?.noteCliente ?? "",
