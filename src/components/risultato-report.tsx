@@ -417,7 +417,6 @@ export function TabellaReport({
                       className="px-1.5 py-0.5 leading-tight text-slate-800"
                     >
                       <span className="text-xs font-bold text-slate-900">
-                        {eAgenda(g) && "📅 "}
                         {g.nome}
                       </span>
                       {campi
