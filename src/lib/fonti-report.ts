@@ -486,7 +486,8 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
       ...vuoto,
       _agenda: true,
       id: `ev|${e.id}`,
-      tipo: "Appuntamento",
+      // abbreviato per stare stretto (05/11/2026)
+      tipo: "Appunt.",
       step: e.titolo,
       stato: e.fatto ? "Fatto" : "Non fatto",
       quando: e.fatto ? e.quando : "",
