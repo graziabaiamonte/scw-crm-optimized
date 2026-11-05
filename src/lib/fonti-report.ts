@@ -453,6 +453,9 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
     noteProgetto,
     // CLICCABILE (05/11/2026): il titolo del gruppo apre il progetto nella sveglia
     _linkGruppo: `sveglia:${l.id}`,
+    // L'ORDINE DEI GRUPPI (05/11/2026): per mese, poi per nome — non per
+    // quante righe hanno, che mischiava i mesi
+    _ordine: `${l.mese ?? (l.scadenza ?? "").slice(0, 7)}|${l.titolo}`,
   };
   return { base, piano, conPed };
 }
@@ -472,6 +475,7 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
   const gruppo = (azienda: string) => ({
     cliente: azienda,
     progetto: `Appuntamenti e compiti · ${azienda}`,
+    _ordine: "~", // in fondo
     statoProgetto: "",
     consegna: "",
     noteClientePed: "",
@@ -1707,6 +1711,10 @@ export function eseguiReport(
       });
     });
 
+    const ordineDi = (b?: Banco) => {
+      const o = (b?.righe ?? []).map((r) => r._ordine).filter((x): x is string => typeof x === "string");
+      return o.length ? o.sort()[0] : null;
+    };
     const gruppi: GruppoReport[] = [...banco.entries()]
       .map(([nome, b]) => {
         const dettagli: Record<string, unknown> = {};
@@ -1743,7 +1751,13 @@ export function eseguiReport(
           righe: b.righe,
         };
       })
-      .sort((a, b) => b.valore - a.valore);
+      .sort((a, b) => {
+        // le righe con un ordine loro (i progetti per mese) vanno in quell'ordine
+        const oa = ordineDi(banco.get(a.nome));
+        const ob = ordineDi(banco.get(b.nome));
+        if (oa != null && ob != null && oa !== ob) return oa < ob ? -1 : 1;
+        return b.valore - a.valore;
+      });
 
     // i totali delle colonne sommabili, per la riga in fondo
     const totali: Record<string, number> = {};
