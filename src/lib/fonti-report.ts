@@ -200,9 +200,26 @@ export function useDatiFonti(): DatiFonti {
 }
 
 /** Lo stato del PED di un progetto, in una riga (05/11/2026). */
+/** Lo stato del PED in una parola (05/11/2026, le parole dell'utente): da
+ *  programmare (manca o è vuoto), da fare (in preparazione o da rivedere),
+ *  inviato (al cliente, o link copiato), fatto (approvato). */
+function statoGeneralePed(p: Piano | undefined): string {
+  if (!p || p.righe.length === 0) return "Da programmare";
+  if (pianoOk(p)) return "Fatto";
+  if (p.stato === "inviato" || (p.stato === "bozza" && !!p.linkCopiatoAt)) return "Inviato";
+  return "Da fare";
+}
+
 function statoPed(p: Piano | undefined): string {
   if (!p) return "Da programmare (PED non ancora creato)";
-  const pezzi = [p.righe.length === 0 ? "Da programmare (PED vuoto)" : STATO_PIANO_LABELS[p.stato]];
+  // la stessa parola della riga del PED, poi i dettagli
+  const pezzi = [
+    p.righe.length === 0
+      ? "Da programmare (PED vuoto)"
+      : p.stato === "bozza" && !p.linkCopiatoAt
+        ? `Da fare (${p.righe.length} ${p.righe.length === 1 ? "riga" : "righe"}, non ancora mandato al cliente)`
+        : statoGeneralePed(p),
+  ];
   if (p.inviatoAt) pezzi.push(`inviato il ${giornoIt(p.inviatoAt)} (mail da Outlook)`);
   if (p.linkCopiatoAt)
     pezzi.push(
@@ -820,13 +837,7 @@ export const FONTI: FonteReport[] = [
         // (manca o è vuoto), da fare (in preparazione o da rivedere),
         // inviato (al cliente, o link copiato), fatto (approvato)
         const vuotoPed = !piano || piano.righe.length === 0;
-        const statoGenerale = vuotoPed
-          ? "Da programmare"
-          : pianoOk(piano)
-            ? "Fatto"
-            : piano.stato === "inviato" || (piano.stato === "bozza" && !!piano.linkCopiatoAt)
-              ? "Inviato"
-              : "Da fare";
+        const statoGenerale = statoGeneralePed(piano);
         return [
           ...step,
           {
