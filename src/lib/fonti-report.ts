@@ -147,6 +147,9 @@ export type FonteReport = {
   gated?: boolean;
   campi: CampoFonte[];
   righe: (d: DatiFonti) => Record<string, unknown>[];
+  /** ha anche appuntamenti e compiti (righe con `_agenda`), che si vedono
+   *  solo se il report li chiede (05/11/2026) */
+  conAgenda?: boolean;
 };
 
 /** "step" → "Step": l'unità come intestazione di colonna. */
@@ -422,6 +425,97 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
       operatore: c.assegnatoNome ?? "—",
       minuti: Math.round(c.oreEffettive * 60),
       quando: c.conclusoAt ?? c.entroData,
+    });
+  }
+  return out;
+}
+
+/** Quello che vale per tutto un progetto, uguale su ogni sua riga del
+ *  report «Progetti e step» (così raggruppando sale sulla riga del titolo). */
+function baseDiProgetto(d: DatiFonti, l: Lavoro) {
+  const noteProgetto: NotaReport[] = d.noteDiario
+    .filter((n) => n.tipo === "progetto" && n.riferimentoId === l.id)
+    .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
+  const conPed = progettoConPiano(l);
+  const piano = conPed ? d.piani.find((p) => p.lavoroId === l.id) : undefined;
+  const base = {
+    cliente: l.cliente ?? "",
+    progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
+    // una voce sola (05/11/2026): «non fatto» e «da fare» sono la stessa cosa
+    statoProgetto: progettoChiuso(l)
+      ? "Fatto"
+      : statoDi(l) === "da_fare"
+        ? "Non fatto"
+        : STATO_LAVORO_LABELS[statoDi(l)],
+    consegna: l.scadenza ?? "",
+    noteClientePed: piano?.noteCliente ?? "",
+    mese: l.mese ?? "",
+    noteProgetto,
+  };
+  return { base, piano, conPed };
+}
+
+/**
+ * APPUNTAMENTI E COMPITI NEL REPORT «Progetti e step» (05/11/2026,
+ * richiesta dell'utente: le note gli operativi le scrivono soprattutto lì).
+ * Una riga ciascuno, con le note del suo diario. Il compito legato a un
+ * progetto va sotto quel progetto; gli altri in «Appuntamenti e compiti ·
+ * <azienda>». Le righe hanno `_agenda`: si vedono solo se il report lo chiede.
+ */
+function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
+  const diario = (tipo: "evento" | "compito", id: string): NotaReport[] =>
+    d.noteDiario
+      .filter((n) => n.tipo === tipo && n.riferimentoId === id)
+      .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
+  const gruppo = (azienda: string) => ({
+    cliente: azienda,
+    progetto: `Appuntamenti e compiti · ${azienda}`,
+    statoProgetto: "",
+    consegna: "",
+    noteClientePed: "",
+    noteProgetto: [] as NotaReport[],
+  });
+  const vuoto = { sezione: "", okCliente: "", notaCliente: "" };
+  const out: Record<string, unknown>[] = [];
+  for (const e of d.eventi) {
+    const aziendaId = e.aziendaId ?? e.contattoId;
+    if (!aziendaId) continue;
+    const azienda = nomeVivo(d, aziendaId, e.aziendaNome ?? e.contattoNome);
+    out.push({
+      ...gruppo(azienda),
+      ...vuoto,
+      _agenda: true,
+      id: `ev|${e.id}`,
+      tipo: "Appuntamento",
+      step: e.titolo,
+      stato: e.fatto ? "Fatto" : "Non fatto",
+      quando: e.fatto ? e.quando : "",
+      programmato: e.quando,
+      operatore: (e.personaNomi ?? []).join(", ") || (e.creatoDaNome ?? ""),
+      minuti: durataEvento(e),
+      mese: mese(e.quando),
+      noteStep: diario("evento", e.id),
+    });
+  }
+  for (const c of d.compiti) {
+    const progetto = c.taskId ? d.lavori.find((l) => l.id === c.taskId) : undefined;
+    if (!progetto && !c.aziendaId) continue;
+    const testa = progetto
+      ? baseDiProgetto(d, progetto).base
+      : { ...gruppo(nomeVivo(d, c.aziendaId, c.aziendaNome ?? c.cliente)), mese: mese(c.entroData) };
+    out.push({
+      ...testa,
+      ...vuoto,
+      _agenda: true,
+      id: `cp|${c.id}`,
+      tipo: "Compito",
+      step: c.titolo,
+      stato: c.fatto ? "Fatto" : "Non fatto",
+      quando: c.fatto ? (c.conclusoAt ?? c.entroData) : "",
+      programmato: c.entroData,
+      operatore: c.assegnatoNome ?? "",
+      minuti: c.oreEffettive ? Math.round(c.oreEffettive * 60) : null,
+      noteStep: diario("compito", c.id),
     });
   }
   return out;
@@ -752,6 +846,7 @@ export const FONTI: FonteReport[] = [
     id: "progetti_step",
     nome: "Progetti e step (tutto, anche da fare)",
     unita: "righe",
+    conAgenda: true,
     descrizione:
       "Una riga per ogni step di ogni progetto, fatto o non fatto, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato e note del progetto.",
     campi: [
@@ -774,27 +869,9 @@ export const FONTI: FonteReport[] = [
       { id: "noteProgetto", nome: "Note del progetto", tipo: "testo", nota: true, largo: true },
       { id: "noteStep", nome: "Note dello step", tipo: "testo", nota: true },
     ],
-    righe: (d) =>
-      d.lavori.flatMap((l) => {
-        const noteProgetto: NotaReport[] = d.noteDiario
-          .filter((n) => n.tipo === "progetto" && n.riferimentoId === l.id)
-          .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
-        const conPed = progettoConPiano(l);
-        const piano = conPed ? d.piani.find((p) => p.lavoroId === l.id) : undefined;
-        const base = {
-          cliente: l.cliente ?? "",
-          progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
-          // una voce sola (05/11/2026): «non fatto» e «da fare» sono la stessa cosa
-          statoProgetto: progettoChiuso(l)
-            ? "Fatto"
-            : statoDi(l) === "da_fare"
-              ? "Non fatto"
-              : STATO_LAVORO_LABELS[statoDi(l)],
-          consegna: l.scadenza ?? "",
-          noteClientePed: piano?.noteCliente ?? "",
-          mese: l.mese ?? "",
-          noteProgetto,
-        };
+    righe: (d) => [
+      ...d.lavori.flatMap((l) => {
+        const { base, piano, conPed } = baseDiProgetto(d, l);
         const step: Record<string, unknown>[] = (l.sezioni ?? []).flatMap((sez) =>
           sez.step.map((s) => ({
             ...base,
@@ -852,6 +929,10 @@ export const FONTI: FonteReport[] = [
           },
         ];
       }),
+      // appuntamenti e compiti (05/11/2026): ci sono, ma si vedono solo se
+      // il report li chiede («Includi appuntamenti e compiti»)
+      ...righeAgenda(d),
+    ],
   },
 
   {
@@ -1423,6 +1504,8 @@ export type DefinizioneReport = {
   colonne: string[];
   /** le note di progetti e step: nessuna (di fabbrica), l'ultima, tutte */
   note?: ModoNote;
+  /** anche appuntamenti e compiti (di fabbrica no) */
+  agenda?: boolean;
 };
 
 /** Una fetta del raggruppamento, coi campi scelti aggregati dentro. */
@@ -1532,6 +1615,8 @@ export function eseguiReport(
   ];
 
   let righe = fonte.righe(dati);
+  // appuntamenti e compiti solo se chiesti (05/11/2026)
+  if (fonte.conAgenda && !def.agenda) righe = righe.filter((r) => !r._agenda);
   if (fonte.campi.some((c) => c.nota))
     righe = righe.map((r) => {
       const t = { ...r };

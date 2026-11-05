@@ -1192,6 +1192,7 @@ const TABELLE: Tabella[] = [
       ["tipoGrafico", "tipo_grafico"],
       // 05/11/2026: le note di progetti e step nel report (blocco 122)
       ["note", "mostra_note"],
+      ["agenda", "con_agenda", false],
       ["condivisoCon", "condiviso_con", []],
       ["proprietario", "proprietario"],
       ["createdAt", "creato_at"],

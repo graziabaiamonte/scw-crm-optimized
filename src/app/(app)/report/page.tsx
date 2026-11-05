@@ -793,6 +793,21 @@ function SchedaReport({
                 </span>
               </label>
             )}
+            {/* APPUNTAMENTI E COMPITI (05/11/2026): di fabbrica no */}
+            {fonte?.conAgenda && (
+              <label className="mt-1.5 flex items-center gap-1.5 rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={!!bozza.agenda}
+                  onChange={(e) => set({ agenda: e.target.checked })}
+                  disabled={!puoModificare}
+                />
+                Includi appuntamenti e compiti
+                <span className="text-[11px] text-slate-500">
+                  (con le loro note; quelli di un progetto vanno sotto il progetto)
+                </span>
+              </label>
+            )}
           </div>
 
           {/* RAGGRUPPAMENTO */}

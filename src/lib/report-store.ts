@@ -47,6 +47,8 @@ export type Report = {
   /** LE NOTE di progetti e step (05/11/2026): nessuna, solo l'ultima o
    *  tutta la storia. Solo per le fonti che hanno note. */
   note?: ModoNote;
+  /** ANCHE APPUNTAMENTI E COMPITI (05/11/2026): di fabbrica no */
+  agenda?: boolean;
   /** con chi è condiviso (id del team) */
   condivisoCon: string[];
   /** di chi è (id del team) */
