@@ -39,6 +39,7 @@ import {
   usePiani,
   mediaDiRiga,
   STATO_PIANO_LABELS,
+  pianoOk,
   STATO_RIGA_LABELS,
   type Piano,
 } from "@/lib/piani-store";
@@ -811,40 +812,36 @@ export const FONTI: FonteReport[] = [
           minuti: null,
           noteStep: [] as NotaReport[],
         };
-        // il PED che manca o è vuoto: c'è lo stesso, da programmare
-        if (!piano || piano.righe.length === 0)
-          return [
-            ...step,
-            {
-              ...base,
-              ...vuoto,
-              id: `${l.id}|ped`,
-              tipo: "PED",
-              sezione: "PED",
-              step: piano ? "PED vuoto: nessuna riga" : "PED non ancora creato",
-              stato: "Da programmare",
-            },
-          ];
-        const righePed = piano.righe.map((r) => {
-          const testo = (r.argomento || contenutoInChiaro(r) || "").replace(/\s+/g, " ").trim();
-          return {
+        // IL PED IN UNA RIGA SOLA (05/11/2026, l'utente: le righe dentro al
+        // PED non interessano, basta lo stato generale): da programmare
+        // (manca o è vuoto), da fare (in preparazione o da rivedere),
+        // inviato (al cliente, o link copiato), fatto (approvato)
+        const vuotoPed = !piano || piano.righe.length === 0;
+        const statoGenerale = vuotoPed
+          ? "Da programmare"
+          : pianoOk(piano)
+            ? "Fatto"
+            : piano.stato === "inviato" || (piano.stato === "bozza" && !!piano.linkCopiatoAt)
+              ? "Inviato"
+              : "Da fare";
+        return [
+          ...step,
+          {
             ...base,
             ...vuoto,
-            id: `${l.id}|${r.id}`,
-            tipo: "Riga del PED",
+            id: `${l.id}|ped`,
+            tipo: "PED",
             sezione: "PED",
-            step: `${r.data ? giornoIt(r.data) : "Tutto il mese"} · ${testo.length > 80 ? `${testo.slice(0, 80)}…` : testo}`,
-            stato: STATO_RIGA_LABELS[r.stato],
-            okCliente:
-              r.approvataDalCliente === true ? "SI" : r.approvataDalCliente === false ? "NO" : "",
-            notaCliente: r.noteCliente ?? "",
-            quando: r.pubblicatoAt ?? "",
-            programmato: r.data ?? "",
-            operatore: r.fattoDaNome ?? "",
-            noteStep: r.note ? [{ testo: r.note }] : [],
-          };
-        });
-        return [...step, ...righePed];
+            step: !piano
+              ? "PED non ancora creato"
+              : vuotoPed
+                ? "PED vuoto: nessuna riga"
+                : `PED (${piano.righe.length} ${piano.righe.length === 1 ? "riga" : "righe"})`,
+            stato: statoGenerale,
+            okCliente: piano?.stato === "approvato" ? "SI" : piano?.stato === "da_rivedere" ? "NO" : "",
+            quando: statoGenerale === "Fatto" ? (piano?.approvatoAt ?? "") : "",
+          },
+        ];
       }),
   },
 
