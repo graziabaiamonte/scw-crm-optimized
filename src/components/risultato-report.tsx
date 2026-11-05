@@ -367,7 +367,9 @@ export function TabellaReport({
         )}
         <table
           className={cn(
-            "w-full text-left",
+            "w-full border-collapse text-left",
+            // la griglia come in Excel (05/11/2026): righe sottili anche in verticale
+            !compatta && "[&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-200",
             compatta || conRighe ? "text-[11px]" : "text-xs",
           )}
         >
@@ -578,7 +580,9 @@ export function TabellaReport({
     >
       <table
         className={cn(
-          "w-full text-left",
+          "w-full border-collapse text-left",
+            // la griglia come in Excel (05/11/2026): righe sottili anche in verticale
+            !compatta && "[&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-200",
           compatta ? "text-[11px]" : "text-xs",
         )}
       >
