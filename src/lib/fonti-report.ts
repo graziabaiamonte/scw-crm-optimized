@@ -75,6 +75,7 @@ import {
 } from "@/lib/campagne";
 import type { RigaPreventivo } from "@/lib/preventivo-store";
 import { contenutoInChiaro } from "@/lib/piano-canali";
+import { eStepPianoOk } from "@/lib/piano-campagna";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
 // "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
@@ -916,7 +917,14 @@ export const FONTI: FonteReport[] = [
         // (manca o è vuoto), da fare (in preparazione o da rivedere),
         // inviato (al cliente, o link copiato), fatto (approvato)
         const vuotoPed = !piano || piano.righe.length === 0;
-        const statoGenerale = statoGeneralePed(piano);
+        // FATTO ANCHE DAGLI STEP (05/11/2026, l'utente: il PED si può chiudere
+        // spuntando tutti gli step del progetto, o lo step «Piano approvato»,
+        // senza passare da «Manda al cliente» o «Copia link»)
+        const okDaStep = (l.sezioni ?? []).some((sez) =>
+          sez.step.some((s) => s.fatto && eStepPianoOk(s)),
+        );
+        const fattoDagliStep = progettoChiuso(l) || okDaStep;
+        const statoGenerale = fattoDagliStep ? "Fatto" : statoGeneralePed(piano);
         return [
           ...step,
           {
@@ -928,13 +936,14 @@ export const FONTI: FonteReport[] = [
             tipo: "PED",
             sezione: "PED",
             // una riga sola col PED: quante righe e il giro col cliente
-            step: !piano
-              ? "PED non ancora creato"
-              : vuotoPed
-                ? "PED vuoto: nessuna riga"
+            step: !piano || vuotoPed
+              ? `${piano ? "PED vuoto: nessuna riga" : "PED non ancora creato"}${fattoDagliStep ? " · chiuso con gli step del progetto" : ""}`
                 : [
                     `PED (${piano.righe.length} ${piano.righe.length === 1 ? "riga" : "righe"})`,
                     ...dettagliPed(piano),
+                    ...(fattoDagliStep && !pianoOk(piano)
+                      ? [okDaStep ? "piano approvato (step spuntato)" : "chiuso con gli step del progetto"]
+                      : []),
                   ].join(" · "),
             stato: statoGenerale,
             okCliente: piano?.stato === "approvato" ? "SI" : piano?.stato === "da_rivedere" ? "NO" : "",
