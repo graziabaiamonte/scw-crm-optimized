@@ -308,6 +308,16 @@ export function TabellaReport({
   // casella). Nei widget compatti resta la sola riga del gruppo.
   if (gruppi) {
     const conRighe = !compatta && gruppi.some((g) => (g.righe?.length ?? 0) > 0);
+    // i campi LARGHI (PED, note del progetto: testi lunghi, uguali per il
+    // gruppo) non fanno colonna: vanno su tutta la riga, sotto il titolo,
+    // così la tabella resta bassa (05/11/2026, richiesta dell'utente)
+    const larghi = conRighe ? risultato.campi.filter((c) => c.largo) : [];
+    const campi = risultato.campi.filter((c) => !larghi.includes(c));
+    const valoreLargo = (g: (typeof gruppi)[number], c: (typeof campi)[number]) => {
+      const rr = g.righe ?? [];
+      const v = String(rr[0]?.[c.id] ?? "");
+      return v && rr.every((r) => String(r[c.id] ?? "") === v) ? v : "";
+    };
     const valoreRiga = (r: Record<string, unknown>, c: (typeof campi)[number]) =>
       formattaValore(r[c.id], c.tipo);
     // un testo uguale su tutte le righe del gruppo (azienda, stato del
@@ -404,6 +414,21 @@ export function TabellaReport({
                     {g.conteggio.toLocaleString("it-IT")}
                   </td>
                 </tr>
+                {/* i testi lunghi del gruppo (PED, note del progetto) su
+                    tutta la larghezza, sotto il titolo (05/11/2026) */}
+                {larghi.map((c) => {
+                  const v = valoreLargo(g, c);
+                  return v ? (
+                    <tr key={`${g.nome}-${c.id}`} className="bg-slate-50">
+                      <td
+                        colSpan={campi.length + (metricaAParte ? 3 : 2)}
+                        className="whitespace-pre-line px-1.5 pb-1 pt-0 text-[11px] text-slate-600"
+                      >
+                        <span className="font-medium text-slate-500">{c.nome}:</span> {v}
+                      </td>
+                    </tr>
+                  ) : null;
+                })}
                 {conRighe &&
                   (g.righe ?? []).map((r, i) => (
                     <tr key={`${g.nome}-${i}`}>

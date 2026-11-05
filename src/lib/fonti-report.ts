@@ -105,6 +105,9 @@ export type CampoFonte = {
    *  (NotaReport[]); se e come si vedono lo decide il report (nessuna,
    *  l'ultima, tutta la storia). In tabella va a capo, non si taglia. */
   nota?: boolean;
+  /** UN TESTO LUNGO DEL GRUPPO (05/11/2026): raggruppando non fa colonna,
+   *  va su tutta la riga sotto il titolo del gruppo (PED, note progetto). */
+  largo?: boolean;
 };
 
 /** Una nota per i report: testo, quando, chi. */
@@ -739,20 +742,19 @@ export const FONTI: FonteReport[] = [
     nome: "Progetti e step (tutto, anche da fare)",
     unita: "righe",
     descrizione:
-      "Una riga per ogni step di ogni progetto, fatto o da fare, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato, PED e note del progetto.",
+      "Una riga per ogni step di ogni progetto, fatto o non fatto, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato, PED e note del progetto.",
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "progettoFatto", nome: "Progetto fatto?", tipo: "testo" },
       { id: "fase", nome: "Fase del progetto", tipo: "testo" },
       { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
-      { id: "ped", nome: "PED", tipo: "testo" },
-      { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo" },
+      { id: "ped", nome: "PED", tipo: "testo", largo: true },
+      { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo", largo: true },
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "sezione", nome: "Sezione", tipo: "testo" },
       { id: "step", nome: "Step / riga del PED", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
-      { id: "fatto", nome: "Fatto?", tipo: "testo" },
       { id: "okCliente", nome: "Ok del cliente", tipo: "testo" },
       { id: "notaCliente", nome: "Nota del cliente sulla riga", tipo: "testo" },
       { id: "quando", nome: "Fatto il", tipo: "data" },
@@ -760,7 +762,7 @@ export const FONTI: FonteReport[] = [
       { id: "operatore", nome: "Chi", tipo: "testo" },
       { id: "minuti", nome: "Tempo", tipo: "durata" },
       { id: "mese", nome: "Mese del giro", tipo: "mese" },
-      { id: "noteProgetto", nome: "Note del progetto", tipo: "testo", nota: true },
+      { id: "noteProgetto", nome: "Note del progetto", tipo: "testo", nota: true, largo: true },
       { id: "noteStep", nome: "Note dello step", tipo: "testo", nota: true },
     ],
     righe: (d) =>
@@ -788,8 +790,8 @@ export const FONTI: FonteReport[] = [
             tipo: "Step",
             sezione: sez.nome,
             step: s.testo,
-            stato: s.fatto ? (s.saltato ? "Fatto (saltato)" : "Fatto") : "Da fare",
-            fatto: s.fatto ? "Fatto" : "Non fatto",
+            // una parola sola: o è fatto o non è fatto (05/11/2026)
+            stato: s.fatto ? "Fatto" : "Non fatto",
             okCliente: "",
             notaCliente: "",
             quando: s.fatto ? (s.fattoAt ?? "") : "",
@@ -821,7 +823,6 @@ export const FONTI: FonteReport[] = [
               sezione: "PED",
               step: piano ? "PED vuoto: nessuna riga" : "PED non ancora creato",
               stato: "Da programmare",
-              fatto: "Non fatto",
             },
           ];
         const righePed = piano.righe.map((r) => {
@@ -834,7 +835,6 @@ export const FONTI: FonteReport[] = [
             sezione: "PED",
             step: `${r.data ? giornoIt(r.data) : "Tutto il mese"} · ${testo.length > 80 ? `${testo.slice(0, 80)}…` : testo}`,
             stato: STATO_RIGA_LABELS[r.stato],
-            fatto: r.stato === "pubblicato" ? "Fatto" : "Non fatto",
             okCliente:
               r.approvataDalCliente === true ? "SI" : r.approvataDalCliente === false ? "NO" : "",
             notaCliente: r.noteCliente ?? "",
