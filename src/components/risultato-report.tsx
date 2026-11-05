@@ -8,7 +8,7 @@
 // Raggruppando, la tabella mostra UNA RIGA PER GRUPPO con TUTTI i campi
 // scelti aggregati (somma per numeri/euro/tempo, media per le percentuali,
 // elenco per i testi) — richiesta dell'utente del 20/08/2026.
-import { useState } from "react";
+import { useState, Fragment } from "react";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -303,7 +303,13 @@ export function TabellaReport({
   const { campi, righe, totali, gruppi } = risultato;
 
   // ── Raggruppato: UNA riga per gruppo, coi campi scelti aggregati ──
+  // e, sotto, le sue righe una per una (05/11/2026, richiesta dell'utente:
+  // per progetto si vogliono vedere i suoi step, non un elenco in una
+  // casella). Nei widget compatti resta la sola riga del gruppo.
   if (gruppi) {
+    const conRighe = !compatta && gruppi.some((g) => (g.righe?.length ?? 0) > 0);
+    const valoreRiga = (r: Record<string, unknown>, c: (typeof campi)[number]) =>
+      formattaValore(r[c.id], c.tipo);
     // la colonna della metrica si aggiunge solo se non è già tra i campi
     const metricaAParte =
       !!risultato.metricaCampoId &&
@@ -349,33 +355,61 @@ export function TabellaReport({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {gruppi.map((g) => (
-              <tr key={g.nome}>
-                <td className="max-w-[14rem] truncate px-1.5 py-1 font-medium text-slate-800">
-                  {g.nome}
-                </td>
-                {campi.map((c) => (
-                  <td
-                    key={c.id}
-                    className={cn(
-                      "max-w-[14rem] truncate px-1.5 py-1 text-slate-700",
-                      aDestra(c.tipo) && "text-right tabular-nums",
-                    )}
-                    title={String(g.dettagli[c.id] ?? "")}
-                  >
-                    {c.tipo === "data" || c.tipo === "mese"
-                      ? String(g.dettagli[c.id] ?? "—") || "—"
-                      : formattaValore(g.dettagli[c.id], c.tipo)}
+              <Fragment key={g.nome}>
+                <tr className={cn(conRighe && "bg-slate-50")}>
+                  <td className="max-w-[14rem] truncate px-1.5 py-1 font-semibold text-slate-800">
+                    {g.nome}
                   </td>
-                ))}
-                {metricaAParte && (
-                  <td className="px-1.5 py-1 text-right tabular-nums text-slate-700">
-                    {formattaValore(g.valore, risultato.metricaTipo)}
+                  {campi.map((c) => {
+                    // con le righe sotto, i testi non si ammucchiano qui
+                    const elenco = conRighe && !aDestra(c.tipo) && c.tipo !== "data" && c.tipo !== "mese";
+                    return (
+                      <td
+                        key={c.id}
+                        className={cn(
+                          "max-w-[14rem] truncate px-1.5 py-1 text-slate-700",
+                          aDestra(c.tipo) && "text-right tabular-nums font-medium",
+                        )}
+                        title={elenco ? "" : String(g.dettagli[c.id] ?? "")}
+                      >
+                        {elenco
+                          ? ""
+                          : c.tipo === "data" || c.tipo === "mese"
+                            ? String(g.dettagli[c.id] ?? "—") || "—"
+                            : formattaValore(g.dettagli[c.id], c.tipo)}
+                      </td>
+                    );
+                  })}
+                  {metricaAParte && (
+                    <td className="px-1.5 py-1 text-right font-medium tabular-nums text-slate-700">
+                      {formattaValore(g.valore, risultato.metricaTipo)}
+                    </td>
+                  )}
+                  <td className="px-1.5 py-1 text-right tabular-nums text-slate-500">
+                    {g.conteggio.toLocaleString("it-IT")}
                   </td>
-                )}
-                <td className="px-1.5 py-1 text-right tabular-nums text-slate-500">
-                  {g.conteggio.toLocaleString("it-IT")}
-                </td>
-              </tr>
+                </tr>
+                {conRighe &&
+                  (g.righe ?? []).map((r, i) => (
+                    <tr key={`${g.nome}-${i}`}>
+                      <td className="px-1.5 py-0.5 pl-4 text-slate-300">↳</td>
+                      {campi.map((c) => (
+                        <td
+                          key={c.id}
+                          className={cn(
+                            "max-w-[16rem] truncate px-1.5 py-0.5 text-slate-600",
+                            aDestra(c.tipo) && "text-right tabular-nums",
+                          )}
+                          title={valoreRiga(r, c)}
+                        >
+                          {valoreRiga(r, c)}
+                        </td>
+                      ))}
+                      {metricaAParte && <td />}
+                      <td />
+                    </tr>
+                  ))}
+              </Fragment>
             ))}
           </tbody>
           <tfoot>

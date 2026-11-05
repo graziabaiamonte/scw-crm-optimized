@@ -1257,6 +1257,10 @@ export type GruppoReport = {
   /** i campi scelti, aggregati: somma (numeri/euro/tempo), media (%),
    *  elenco dei valori distinti (testi) */
   dettagli: Record<string, unknown>;
+  /** LE RIGHE DEL GRUPPO (05/11/2026, richiesta dell'utente: raggruppando
+   *  per progetto gli step finivano tutti in una casella). In tabella si
+   *  vedono una per una sotto il nome del gruppo. */
+  righe?: Record<string, unknown>[];
 };
 
 export type RisultatoReport = {
@@ -1378,15 +1382,17 @@ export function eseguiReport(
       distinti: Record<string, Set<string>>;
       // per date e mesi: il periodo coperto dentro al gruppo (min–max)
       intervalli: Record<string, { min: string; max: string }>;
+      righe: Record<string, unknown>[];
     };
     const banco = new Map<string, Banco>();
     righe.forEach((r) => {
       const chiave = String(r[def.raggruppa!] ?? "—") || "—";
       let b = banco.get(chiave);
       if (!b) {
-        b = { valore: 0, conteggio: 0, somme: {}, distinti: {}, intervalli: {} };
+        b = { valore: 0, conteggio: 0, somme: {}, distinti: {}, intervalli: {}, righe: [] };
         banco.set(chiave, b);
       }
+      b.righe.push(r);
       b.conteggio += 1;
       b.valore += sommaCampo ? (numero(r[sommaCampo]) ?? 0) : 1;
       campiGruppo.forEach((c) => {
@@ -1445,6 +1451,7 @@ export function eseguiReport(
           valore: Math.round(b.valore * 100) / 100,
           conteggio: b.conteggio,
           dettagli,
+          righe: b.righe,
         };
       })
       .sort((a, b) => b.valore - a.valore);
