@@ -54,6 +54,7 @@ import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
   useLavori,
+  progettoSenzaPiano,
   aggiornaStep,
   togliDalCalendario,
   decidiScadenza,
@@ -1573,24 +1574,7 @@ function RigaStep({
 
 /** Il progetto viene da uno «Sviluppo Blog»? Nome a catalogo, se no il
  *  titolo del progetto (che nasce dal nome della riga del preventivo). */
-/** I canoni che NON hanno un piano da far approvare (01/10/2026, decisione
- *  dell'utente): il GOOGLE BUSINESS PROFILE usa i post già approvati dal
- *  cliente nel piano del mese, e il COMMUNITY MANAGER non ne ha bisogno —
- *  il giro si chiude spuntando gli step. Lo stesso vale per la COMMUNITY
- *  TELEGRAM (01/10/2026): a catalogo una delle due voci si chiama solo
- *  «SWTELS1», per questo si guarda anche la descrizione. */
-function progettoSenzaPiano(l: Lavoro): boolean {
-  // la SEO base compresa nei siti a canone (03/10/2026): giri senza piano
-  if (l.servizioCodice === CODICE_SEO_BASE) return true;
-  // e le voci dei report del mese (03/10/2026)
-  if (eProgettoReport(l)) return true;
-  const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
-  return (
-    /google\s+business\s+profile|community\s+manager|community\s+telegram/i.test(
-      s?.nome ?? l.titolo,
-    ) || /community\s+telegram/i.test(s?.descrizione ?? "")
-  );
-}
+// progettoSenzaPiano sta in lavori-store (05/11/2026): serve anche ai report
 
 function progettoBlog(l: Lavoro): boolean {
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;

@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { BottoneSalva } from "@/components/bottone-salva";
-import {
+import { type ModoNote,
   useReport,
   addReport,
   updateReport,
@@ -479,9 +479,11 @@ function SchedaReport({
   };
 
   const fonte = fonteDi(bozza.fonte);
+  // le note (05/11/2026) si filtrano solo se si vedono
   const campiVisibili = (fonte?.campi ?? []).filter(
-    (c) => vedeSoldi || !c.gated,
+    (c) => (vedeSoldi || !c.gated) && (!c.nota || (bozza.note ?? "no") !== "no"),
   );
+  const conNote = (fonte?.campi ?? []).some((c) => c.nota);
   const campiNumerici = campiVisibili.filter(
     (c) => c.tipo === "numero" || c.tipo === "euro",
   );
@@ -643,7 +645,7 @@ function SchedaReport({
               </span>
             </span>
             <div className="flex flex-wrap gap-1">
-              {campiVisibili.map((c) => {
+              {campiVisibili.filter((c) => !c.nota).map((c) => {
                 const attivo = bozza.colonne.includes(c.id);
                 return (
                   <button
@@ -769,6 +771,28 @@ function SchedaReport({
                 </button>
               )}
             </div>
+            {/* LE NOTE di progetti e step (05/11/2026, richiesta dell'utente) */}
+            {conNote && (
+              <label className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1.5">
+                <span className="text-xs font-medium text-amber-900">
+                  Note di progetti e step
+                </span>
+                <select
+                  value={bozza.note ?? "no"}
+                  onChange={(e) => set({ note: e.target.value as ModoNote })}
+                  disabled={!puoModificare}
+                  className="input w-auto py-1 text-xs"
+                  aria-label="Note di progetti e step"
+                >
+                  <option value="no">Non mostrarle</option>
+                  <option value="ultima">Solo l&apos;ultima</option>
+                  <option value="tutte">Tutta la storia</option>
+                </select>
+                <span className="text-[11px] text-amber-800">
+                  ognuna con la data e chi l&apos;ha scritta
+                </span>
+              </label>
+            )}
           </div>
 
           {/* RAGGRUPPAMENTO */}

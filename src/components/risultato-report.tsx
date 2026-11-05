@@ -310,6 +310,16 @@ export function TabellaReport({
     const conRighe = !compatta && gruppi.some((g) => (g.righe?.length ?? 0) > 0);
     const valoreRiga = (r: Record<string, unknown>, c: (typeof campi)[number]) =>
       formattaValore(r[c.id], c.tipo);
+    // un testo uguale su tutte le righe del gruppo (azienda, stato del
+    // progetto, PED, note del progetto) va sulla riga del gruppo, una volta
+    const testo = (c: (typeof campi)[number]) =>
+      !aDestra(c.tipo) && c.tipo !== "data" && c.tipo !== "mese";
+    const comune = (g: (typeof gruppi)[number], c: (typeof campi)[number]) => {
+      const rr = g.righe ?? [];
+      if (!testo(c) || rr.length < 2) return null;
+      const v = String(rr[0][c.id] ?? "");
+      return rr.every((r) => String(r[c.id] ?? "") === v) ? v : null;
+    };
     // la colonna della metrica si aggiunge solo se non è già tra i campi
     const metricaAParte =
       !!risultato.metricaCampoId &&
@@ -361,22 +371,27 @@ export function TabellaReport({
                     {g.nome}
                   </td>
                   {campi.map((c) => {
-                    // con le righe sotto, i testi non si ammucchiano qui
-                    const elenco = conRighe && !aDestra(c.tipo) && c.tipo !== "data" && c.tipo !== "mese";
+                    // con le righe sotto, i testi non si ammucchiano qui:
+                    // resta solo quello che vale per tutto il gruppo
+                    const uguale = conRighe ? comune(g, c) : null;
+                    const elenco = conRighe && testo(c) && uguale == null;
                     return (
                       <td
                         key={c.id}
                         className={cn(
-                          "max-w-[14rem] truncate px-1.5 py-1 text-slate-700",
+                          "px-1.5 py-1 text-slate-700",
+                          c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[14rem] truncate",
                           aDestra(c.tipo) && "text-right tabular-nums font-medium",
                         )}
-                        title={elenco ? "" : String(g.dettagli[c.id] ?? "")}
+                        title={elenco ? "" : String(uguale ?? g.dettagli[c.id] ?? "")}
                       >
                         {elenco
                           ? ""
-                          : c.tipo === "data" || c.tipo === "mese"
-                            ? String(g.dettagli[c.id] ?? "—") || "—"
-                            : formattaValore(g.dettagli[c.id], c.tipo)}
+                          : uguale != null
+                            ? uguale
+                            : c.tipo === "data" || c.tipo === "mese"
+                              ? String(g.dettagli[c.id] ?? "—") || "—"
+                              : formattaValore(g.dettagli[c.id], c.tipo)}
                       </td>
                     );
                   })}
@@ -393,18 +408,23 @@ export function TabellaReport({
                   (g.righe ?? []).map((r, i) => (
                     <tr key={`${g.nome}-${i}`}>
                       <td className="px-1.5 py-0.5 pl-4 text-slate-300">↳</td>
-                      {campi.map((c) => (
-                        <td
-                          key={c.id}
-                          className={cn(
-                            "max-w-[16rem] truncate px-1.5 py-0.5 text-slate-600",
-                            aDestra(c.tipo) && "text-right tabular-nums",
-                          )}
-                          title={valoreRiga(r, c)}
-                        >
-                          {valoreRiga(r, c)}
-                        </td>
-                      ))}
+                      {campi.map((c) => {
+                        // già scritto sulla riga del gruppo: qui non si ripete
+                        const giaSopra = comune(g, c) != null;
+                        return (
+                          <td
+                            key={c.id}
+                            className={cn(
+                              "px-1.5 py-0.5 text-slate-600",
+                              c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[16rem] truncate",
+                              aDestra(c.tipo) && "text-right tabular-nums",
+                            )}
+                            title={giaSopra ? "" : valoreRiga(r, c)}
+                          >
+                            {giaSopra ? "" : c.nota && !r[c.id] ? "" : valoreRiga(r, c)}
+                          </td>
+                        );
+                      })}
                       {metricaAParte && <td />}
                       <td />
                     </tr>
@@ -485,12 +505,14 @@ export function TabellaReport({
                 <td
                   key={c.id}
                   className={cn(
-                    "max-w-[16rem] truncate px-1.5 py-1 text-slate-700",
+                    "px-1.5 py-1 text-slate-700",
+                    // le note vanno a capo (05/11/2026)
+                    c.nota ? "min-w-[12rem] max-w-[22rem] whitespace-pre-line" : "max-w-[16rem] truncate",
                     aDestra(c.tipo) && "text-right tabular-nums",
                   )}
                   title={String(r[c.id] ?? "")}
                 >
-                  <ValoreCella v={r[c.id]} tipo={c.tipo} />
+                  {c.nota ? String(r[c.id] ?? "") : <ValoreCella v={r[c.id]} tipo={c.tipo} />}
                 </td>
               ))}
             </tr>

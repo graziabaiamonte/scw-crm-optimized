@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { ScegliMateriale } from "@/components/scegli-materiale";
 import { cn } from "@/lib/utils";
-import { useChiSei, useTeam } from "@/lib/team-store";
+import { chiSeiAdesso, useChiSei, useTeam } from "@/lib/team-store";
 import {
   usePiani,
   trovaOCreaPiano,
@@ -42,6 +42,7 @@ import {
   mettiRigaAlPosto,
   spostaRigaPiano,
   segnaInviato,
+  segnaLinkCopiato,
   segnaDaRivedere,
   righeDaApprovare,
   pianoOk,
@@ -1311,6 +1312,8 @@ function LinkCliente({ piano }: { piano: Piano }) {
       onClick={() => {
         if (!url) return;
         void navigator.clipboard?.writeText(url).then(() => {
+          // si segna, per i report (05/11/2026)
+          segnaLinkCopiato(piano.id, chiSeiAdesso()?.nome);
           setCopiato(true);
           window.setTimeout(() => setCopiato(false), 2500);
         });

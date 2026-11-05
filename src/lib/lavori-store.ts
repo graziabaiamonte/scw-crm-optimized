@@ -1808,6 +1808,33 @@ export function allineaDurata(
   return esito;
 }
 
+/** I canoni che NON hanno un piano da far approvare (01/10/2026, decisione
+ *  dell'utente): il GOOGLE BUSINESS PROFILE usa i post già approvati dal
+ *  cliente nel piano del mese, e il COMMUNITY MANAGER non ne ha bisogno —
+ *  il giro si chiude spuntando gli step. Lo stesso vale per la COMMUNITY
+ *  TELEGRAM (01/10/2026): a catalogo una delle due voci si chiama solo
+ *  «SWTELS1», per questo si guarda anche la descrizione. */
+export function progettoSenzaPiano(l: Lavoro): boolean {
+  // la SEO base compresa nei siti a canone (03/10/2026): giri senza piano
+  if (l.servizioCodice === CODICE_SEO_BASE) return true;
+  // e le voci dei report del mese (03/10/2026)
+  if (eProgettoReport(l)) return true;
+  const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
+  return (
+    /googles+businesss+profile|communitys+manager|communitys+telegram/i.test(
+      s?.nome ?? l.titolo,
+    ) || /communitys+telegram/i.test(s?.descrizione ?? "")
+  );
+}
+
+/** Il progetto ha (o deve avere) un PED: i giri dei canoni e le campagne,
+ *  tranne quelli senza piano. La stessa regola di «Apri il piano». */
+export function progettoConPiano(l: Lavoro): boolean {
+  const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
+  const campagna = !!s && eCampagna(s);
+  return (l.giriTotali != null || l.numeroGiro != null || campagna) && !progettoSenzaPiano(l);
+}
+
 /** Cosa cambia in un progetto aggiornando i suoi step dal prodotto. */
 export type CambioStep = {
   lavoroId: string;

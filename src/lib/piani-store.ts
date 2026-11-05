@@ -232,6 +232,12 @@ export type Piano = {
   // invio). Li mette il CRM da sé, non si scrivono a mano.
   creatoAt: string;
   inviatoAt?: string;
+  /** IL LINK COPIATO (05/11/2026, richiesta dell'utente): «Copia link
+   *  cliente» si segna, così nei report si vede che il piano è partito
+   *  anche quando lo si manda da fuori. Non dice se poi è stato spedito.
+   *  Colonne `link_copiato_at`, `link_copiato_da_nome` (blocco 122). */
+  linkCopiatoAt?: string;
+  linkCopiatoDaNome?: string;
   rispostaAt?: string;
   approvatoAt?: string;
   giriDiModifiche: number;
@@ -541,6 +547,14 @@ export function removeRigaPiano(pianoId: string, rigaId: string) {
 }
 
 // ── IL GIRO COL CLIENTE ─────────────────────────────────────────────────
+
+/** «Copia link cliente»: si segna quando e chi (05/11/2026). */
+export function segnaLinkCopiato(pianoId: string, daNome?: string) {
+  updatePiano(pianoId, {
+    linkCopiatoAt: new Date().toISOString(),
+    linkCopiatoDaNome: daNome,
+  });
+}
 
 /** Mandato al cliente: si timbra la data e le righe passano "da approvare". */
 export function segnaInviato(pianoId: string) {

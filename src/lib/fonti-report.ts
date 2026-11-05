@@ -29,8 +29,12 @@ import {
   durataStep,
   oreMinuti,
   etichettaMese,
+  progettoChiuso,
+  progettoConPiano,
   type Lavoro,
 } from "@/lib/lavori-store";
+import { useNoteDiario, type NotaDiario } from "@/lib/note-diario-store";
+import type { ModoNote } from "@/lib/report-store";
 import {
   usePiani,
   mediaDiRiga,
@@ -97,7 +101,35 @@ export type CampoFonte = {
   tipo: TipoCampo;
   /** soldi dell'azienda: visibile solo a Proprietà/Amministrazione */
   gated?: boolean;
+  /** UN CAMPO DI NOTE (05/11/2026): nelle righe c'è l'elenco delle note
+   *  (NotaReport[]); se e come si vedono lo decide il report (nessuna,
+   *  l'ultima, tutta la storia). In tabella va a capo, non si taglia. */
+  nota?: boolean;
 };
+
+/** Una nota per i report: testo, quando, chi. */
+export type NotaReport = { testo: string; at?: string; chi?: string };
+
+const giornoIt = (iso?: string) =>
+  iso && !Number.isNaN(new Date(iso).getTime())
+    ? new Date(iso).toLocaleDateString("it-IT")
+    : "";
+
+/** Le note di una riga come testo: l'ultima, o tutte dalla più vecchia. */
+export function testoNote(v: unknown, modo: ModoNote): string {
+  if (!Array.isArray(v) || v.length === 0 || modo === "no") return "";
+  const note = (v as NotaReport[])
+    .filter((n) => n && String(n.testo ?? "").trim())
+    .slice()
+    .sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""));
+  if (note.length === 0) return "";
+  const firma = (n: NotaReport) => [giornoIt(n.at), n.chi].filter(Boolean).join(" ");
+  if (modo === "ultima") {
+    const n = note[note.length - 1];
+    return firma(n) ? `${n.testo} (${firma(n)})` : n.testo;
+  }
+  return note.map((n) => (firma(n) ? `${firma(n)}: ${n.testo}` : n.testo)).join("\n");
+}
 
 export type FonteReport = {
   id: string;
@@ -136,6 +168,8 @@ export type DatiFonti = {
   modifiche: Modifica[];
   servizi: Servizio[];
   impostazioni: Impostazioni;
+  /** il diario delle note di progetti, appuntamenti… (05/11/2026) */
+  noteDiario: NotaDiario[];
 };
 
 /** Tutti gli store in un colpo: si chiama UNA volta nel componente. */
@@ -157,7 +191,25 @@ export function useDatiFonti(): DatiFonti {
     modifiche: useModifiche(),
     servizi: useServizi(),
     impostazioni: useImpostazioni(),
+    noteDiario: useNoteDiario(),
   };
+}
+
+/** Lo stato del PED di un progetto, in una riga (05/11/2026). */
+function statoPed(p: Piano | undefined): string {
+  if (!p) return "Da programmare (PED non ancora creato)";
+  const pezzi = [p.righe.length === 0 ? "Da programmare (PED vuoto)" : STATO_PIANO_LABELS[p.stato]];
+  if (p.inviatoAt) pezzi.push(`inviato il ${giornoIt(p.inviatoAt)} (mail da Outlook)`);
+  if (p.linkCopiatoAt)
+    pezzi.push(
+      `link copiato il ${giornoIt(p.linkCopiatoAt)}${p.linkCopiatoDaNome ? ` da ${p.linkCopiatoDaNome}` : ""}`,
+    );
+  if (p.stato === "approvato" && p.approvatoAt)
+    pezzi.push(`approvato dal cliente il ${giornoIt(p.approvatoAt)}`);
+  else if (p.stato === "approvato_scaduto") pezzi.push("approvato per scadenza");
+  else if (p.stato === "da_rivedere" && p.rispostaAt)
+    pezzi.push(`modifiche chieste il ${giornoIt(p.rispostaAt)}`);
+  return pezzi.join(" · ");
 }
 
 // ── ATTREZZI ────────────────────────────────────────────────────────────
@@ -676,6 +728,124 @@ export const FONTI: FonteReport[] = [
         }));
       })(),
     ],
+  },
+
+  {
+    // 🔭 TUTTO IN UN COLPO D'OCCHIO (05/11/2026, richiesta dell'utente):
+    // ogni step di ogni progetto, FATTO O NO, con le note di progetto e
+    // step, e per i progetti col PED le sue righe (la tendina) e il giro
+    // col cliente. Un PED che manca o è vuoto c'è lo stesso: «Da programmare».
+    id: "progetti_step",
+    nome: "Progetti e step (tutto, anche da fare)",
+    unita: "righe",
+    descrizione:
+      "Una riga per ogni step di ogni progetto, fatto o da fare, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato, PED e note del progetto.",
+    campi: [
+      { id: "cliente", nome: "Azienda", tipo: "testo" },
+      { id: "progetto", nome: "Progetto", tipo: "testo" },
+      { id: "progettoFatto", nome: "Progetto fatto?", tipo: "testo" },
+      { id: "fase", nome: "Fase del progetto", tipo: "testo" },
+      { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
+      { id: "ped", nome: "PED", tipo: "testo" },
+      { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo" },
+      { id: "tipo", nome: "Tipo", tipo: "testo" },
+      { id: "sezione", nome: "Sezione", tipo: "testo" },
+      { id: "step", nome: "Step / riga del PED", tipo: "testo" },
+      { id: "stato", nome: "Stato", tipo: "testo" },
+      { id: "fatto", nome: "Fatto?", tipo: "testo" },
+      { id: "okCliente", nome: "Ok del cliente", tipo: "testo" },
+      { id: "notaCliente", nome: "Nota del cliente sulla riga", tipo: "testo" },
+      { id: "quando", nome: "Fatto il", tipo: "data" },
+      { id: "programmato", nome: "Programmato per", tipo: "data" },
+      { id: "operatore", nome: "Chi", tipo: "testo" },
+      { id: "minuti", nome: "Tempo", tipo: "durata" },
+      { id: "mese", nome: "Mese del giro", tipo: "mese" },
+      { id: "noteProgetto", nome: "Note del progetto", tipo: "testo", nota: true },
+      { id: "noteStep", nome: "Note dello step", tipo: "testo", nota: true },
+    ],
+    righe: (d) =>
+      d.lavori.flatMap((l) => {
+        const noteProgetto: NotaReport[] = d.noteDiario
+          .filter((n) => n.tipo === "progetto" && n.riferimentoId === l.id)
+          .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
+        const conPed = progettoConPiano(l);
+        const piano = conPed ? d.piani.find((p) => p.lavoroId === l.id) : undefined;
+        const base = {
+          cliente: l.cliente ?? "",
+          progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
+          progettoFatto: progettoChiuso(l) ? "Fatto" : "Non fatto",
+          fase: STATO_LAVORO_LABELS[statoDi(l)],
+          consegna: l.scadenza ?? "",
+          ped: conPed ? statoPed(piano) : "",
+          noteClientePed: piano?.noteCliente ?? "",
+          mese: l.mese ?? "",
+          noteProgetto,
+        };
+        const step: Record<string, unknown>[] = (l.sezioni ?? []).flatMap((sez) =>
+          sez.step.map((s) => ({
+            ...base,
+            id: `${l.id}|${s.id}`,
+            tipo: "Step",
+            sezione: sez.nome,
+            step: s.testo,
+            stato: s.fatto ? (s.saltato ? "Fatto (saltato)" : "Fatto") : "Da fare",
+            fatto: s.fatto ? "Fatto" : "Non fatto",
+            okCliente: "",
+            notaCliente: "",
+            quando: s.fatto ? (s.fattoAt ?? "") : "",
+            programmato: s.quando ?? "",
+            operatore: s.fattoDaNome ?? s.assegnatoNome ?? "",
+            minuti: s.minuti ?? null,
+            noteStep: (s.note ?? []).map((n) => ({ testo: n.testo, at: n.at, chi: n.daNome })),
+          })),
+        );
+        if (!conPed) return step;
+        const vuoto = {
+          okCliente: "",
+          notaCliente: "",
+          quando: "",
+          programmato: "",
+          operatore: "",
+          minuti: null,
+          noteStep: [] as NotaReport[],
+        };
+        // il PED che manca o è vuoto: c'è lo stesso, da programmare
+        if (!piano || piano.righe.length === 0)
+          return [
+            ...step,
+            {
+              ...base,
+              ...vuoto,
+              id: `${l.id}|ped`,
+              tipo: "PED",
+              sezione: "PED",
+              step: piano ? "PED vuoto: nessuna riga" : "PED non ancora creato",
+              stato: "Da programmare",
+              fatto: "Non fatto",
+            },
+          ];
+        const righePed = piano.righe.map((r) => {
+          const testo = (r.argomento || contenutoInChiaro(r) || "").replace(/\s+/g, " ").trim();
+          return {
+            ...base,
+            ...vuoto,
+            id: `${l.id}|${r.id}`,
+            tipo: "Riga del PED",
+            sezione: "PED",
+            step: `${r.data ? giornoIt(r.data) : "Tutto il mese"} · ${testo.length > 80 ? `${testo.slice(0, 80)}…` : testo}`,
+            stato: STATO_RIGA_LABELS[r.stato],
+            fatto: r.stato === "pubblicato" ? "Fatto" : "Non fatto",
+            okCliente:
+              r.approvataDalCliente === true ? "SI" : r.approvataDalCliente === false ? "NO" : "",
+            notaCliente: r.noteCliente ?? "",
+            quando: r.pubblicatoAt ?? "",
+            programmato: r.data ?? "",
+            operatore: r.fattoDaNome ?? "",
+            noteStep: r.note ? [{ testo: r.note }] : [],
+          };
+        });
+        return [...step, ...righePed];
+      }),
   },
 
   {
@@ -1245,6 +1415,8 @@ export type DefinizioneReport = {
   metrica?: "conteggio" | "somma";
   campoSomma?: string;
   colonne: string[];
+  /** le note di progetti e step: nessuna (di fabbrica), l'ultima, tutte */
+  note?: ModoNote;
 };
 
 /** Una fetta del raggruppamento, coi campi scelti aggregati dentro. */
@@ -1339,10 +1511,27 @@ export function eseguiReport(
   if (!fonte) return null;
   if (fonte.gated && !vedeSoldi) return null;
 
-  const campiVisibili = fonte.campi.filter((c) => vedeSoldi || !c.gated);
+  // LE NOTE (05/11/2026): senza la scelta i loro campi non esistono; con
+  // la scelta diventano testo (l'ultima, o tutta la storia) e si vedono
+  // da sole come colonne, in fondo
+  const modoNote: ModoNote = def.note ?? "no";
+  const campiVisibili = fonte.campi.filter(
+    (c) => (vedeSoldi || !c.gated) && (!c.nota || modoNote !== "no"),
+  );
   const visibile = (id: string) => campiVisibili.some((c) => c.id === id);
+  const campiNote = campiVisibili.filter((c) => c.nota).map((c) => c.id);
+  const colonneScelte = [
+    ...def.colonne.filter((id) => !campiNote.includes(id)),
+    ...campiNote,
+  ];
 
   let righe = fonte.righe(dati);
+  if (fonte.campi.some((c) => c.nota))
+    righe = righe.map((r) => {
+      const t = { ...r };
+      for (const c of fonte.campi) if (c.nota) t[c.id] = testoNote(r[c.id], modoNote);
+      return t;
+    });
   // i filtri sui campi che non puoi vedere non esistono per te
   def.filtri
     .filter((f) => visibile(f.campo))
@@ -1370,7 +1559,7 @@ export function eseguiReport(
   if (def.raggruppa && visibile(def.raggruppa)) {
     // i campi scelti da aggregare: senza quello del raggruppamento (è il
     // nome del gruppo) e senza doppiare la metrica
-    const campiGruppo = def.colonne
+    const campiGruppo = colonneScelte
       .filter((id) => id !== def.raggruppa && visibile(id))
       .map((id) => campiVisibili.find((c) => c.id === id))
       .filter((c): c is CampoFonte => !!c);
@@ -1482,8 +1671,11 @@ export function eseguiReport(
   // ── piatto: le colonne scelte (o le prime 6 di fabbrica) ──
   const colonneIds = (
     def.colonne.length > 0
-      ? def.colonne.filter(visibile)
-      : campiVisibili.slice(0, 6).map((c) => c.id)
+      ? colonneScelte.filter(visibile)
+      : [
+          ...campiVisibili.filter((c) => !c.nota).slice(0, 6).map((c) => c.id),
+          ...campiNote,
+        ]
   );
   const campi = colonneIds
     .map((id) => campiVisibili.find((c) => c.id === id))

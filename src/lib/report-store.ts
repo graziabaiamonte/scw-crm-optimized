@@ -28,6 +28,8 @@ export const TIPO_GRAFICO_LABELS: Record<TipoGrafico, string> = {
   torta: "Torta",
 };
 
+export type ModoNote = "no" | "ultima" | "tutte";
+
 export type Report = {
   id: string;
   nome: string;
@@ -42,6 +44,9 @@ export type Report = {
   forme: FormaReport[];
   /** come si disegna il grafico (senza indicazione: barre) */
   tipoGrafico?: TipoGrafico;
+  /** LE NOTE di progetti e step (05/11/2026): nessuna, solo l'ultima o
+   *  tutta la storia. Solo per le fonti che hanno note. */
+  note?: ModoNote;
   /** con chi è condiviso (id del team) */
   condivisoCon: string[];
   /** di chi è (id del team) */

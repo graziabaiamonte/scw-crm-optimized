@@ -978,6 +978,9 @@ const TABELLE: Tabella[] = [
       ["tokenCliente", "token_cliente"],
       ["firmaCliente", "firma_cliente"],
       ["inviatoAt", "inviato_at"],
+      // 05/11/2026: «Copia link cliente» si segna (blocco 122)
+      ["linkCopiatoAt", "link_copiato_at"],
+      ["linkCopiatoDaNome", "link_copiato_da_nome"],
       ["rispostaAt", "risposta_at"],
       ["approvatoAt", "approvato_at"],
       ["giriDiModifiche", "giri_di_modifiche", 0],
@@ -1187,6 +1190,8 @@ const TABELLE: Tabella[] = [
       ["colonne", "colonne", []],
       ["forme", "forme", ["tabella"]],
       ["tipoGrafico", "tipo_grafico"],
+      // 05/11/2026: le note di progetti e step nel report (blocco 122)
+      ["note", "mostra_note"],
       ["condivisoCon", "condiviso_con", []],
       ["proprietario", "proprietario"],
       ["createdAt", "creato_at"],
