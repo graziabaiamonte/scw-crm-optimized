@@ -1143,6 +1143,10 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
   const [copiaDa, setCopiaDa] = useState("");
   const [codice, setCodice] = useState("");
   const [nome, setNome] = useState("");
+  // GLI ERRORI DEL MODULO (06/11/2026, richiesta dell'utente): prima il
+  // pulsante non faceva niente e sembrava rotto. Ora si dice cosa manca e
+  // il campo si colora di rosso finché non lo si corregge.
+  const [errori, setErrori] = useState<{ codice?: string; nome?: string }>({});
   const [categoria, setCategoria] = useState("");
   const [prezzo, setPrezzo] = useState("");
   const [acquisto, setAcquisto] = useState("");
@@ -1191,7 +1195,15 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!codice.trim() || !nome.trim()) return;
+    const c = codice.trim().toUpperCase();
+    const nuovi: { codice?: string; nome?: string } = {};
+    if (!c) nuovi.codice = "Manca il codice del prodotto.";
+    // il codice è anche la chiave del prodotto: due uguali si sovrascrivono
+    else if (tuttiIServizi.some((x) => x.codice.toUpperCase() === c || x.id.toUpperCase() === c))
+      nuovi.codice = `Il codice «${c}» è già usato da un altro prodotto: scegline uno diverso.`;
+    if (!nome.trim()) nuovi.nome = "Manca il nome del prodotto.";
+    setErrori(nuovi);
+    if (nuovi.codice || nuovi.nome) return;
     const creato = addServizio({
       codice: codice.trim().toUpperCase(),
       nome: nome.trim(),
@@ -1263,11 +1275,21 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
         </span>
         <input
           value={codice}
-          onChange={(e) => setCodice(e.target.value)}
+          onChange={(e) => {
+            setCodice(e.target.value);
+            if (errori.codice) setErrori((x) => ({ ...x, codice: undefined }));
+          }}
           autoFocus
           placeholder="Es. SWNUOVO1"
-          className="input font-mono uppercase"
+          aria-invalid={!!errori.codice}
+          className={cn(
+            "input font-mono uppercase",
+            errori.codice && "border-red-500! bg-red-50 ring-2 ring-red-200",
+          )}
         />
+        {errori.codice && (
+          <span className="mt-1 block text-[11px] font-medium text-red-600">{errori.codice}</span>
+        )}
       </label>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
@@ -1275,10 +1297,17 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
         </span>
         <input
           value={nome}
-          onChange={(e) => setNome(e.target.value)}
+          onChange={(e) => {
+            setNome(e.target.value);
+            if (errori.nome) setErrori((x) => ({ ...x, nome: undefined }));
+          }}
           placeholder="Es. Nuovo servizio"
-          className="input"
+          aria-invalid={!!errori.nome}
+          className={cn("input", errori.nome && "border-red-500! bg-red-50 ring-2 ring-red-200")}
         />
+        {errori.nome && (
+          <span className="mt-1 block text-[11px] font-medium text-red-600">{errori.nome}</span>
+        )}
       </label>
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
@@ -1402,6 +1431,11 @@ function CreaServizio({ onDone }: { onDone: (creato?: Servizio) => void }) {
         >
           Annulla
         </button>
+        {(errori.codice || errori.nome) && (
+          <span className="text-xs font-medium text-red-600">
+            Non salvato: correggi i campi in rosso.
+          </span>
+        )}
         <button
           type="submit"
           className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
