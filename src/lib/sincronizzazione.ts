@@ -1193,6 +1193,8 @@ const TABELLE: Tabella[] = [
       // 05/11/2026: le note di progetti e step nel report (blocco 122)
       ["note", "mostra_note"],
       ["agenda", "con_agenda", false],
+      // 06/11/2026: il secondo raggruppamento (blocco 123)
+      ["raggruppa2", "raggruppa2"],
       ["condivisoCon", "condiviso_con", []],
       ["proprietario", "proprietario"],
       ["createdAt", "creato_at"],

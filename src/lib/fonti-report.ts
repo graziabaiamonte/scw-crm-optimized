@@ -76,6 +76,7 @@ import {
 import type { RigaPreventivo } from "@/lib/preventivo-store";
 import { contenutoInChiaro } from "@/lib/piano-canali";
 import { eStepPianoOk } from "@/lib/piano-campagna";
+import { numeroDi, formattaCodice } from "@/lib/progressivi-store";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
 // "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
@@ -120,6 +121,14 @@ const giornoIt = (iso?: string) =>
     ? new Date(iso).toLocaleDateString("it-IT")
     : "";
 
+/** L'AVANZAMENTO di un gruppo di righe (06/11/2026): fra quelle che contano
+ *  (step e PED: `_conta`) quante sono fatte, in percentuale intera. */
+export function avanzamento(righe: Record<string, unknown>[]): number | null {
+  const contano = righe.filter((r) => r._conta);
+  if (contano.length === 0) return null;
+  return Math.round((contano.filter((r) => r._fatto).length / contano.length) * 100);
+}
+
 /** Le note di una riga come testo: l'ultima, o tutte dalla più vecchia. */
 export function testoNote(v: unknown, modo: ModoNote): string {
   if (!Array.isArray(v) || v.length === 0 || modo === "no") return "";
@@ -151,6 +160,13 @@ export type FonteReport = {
   /** ha anche appuntamenti e compiti (righe con `_agenda`), che si vedono
    *  solo se il report li chiede (05/11/2026) */
   conAgenda?: boolean;
+  /** come parte un report nuovo su questa fonte (06/11/2026) */
+  predefinito?: {
+    raggruppa?: string;
+    raggruppa2?: string;
+    colonne?: string[];
+    note?: ModoNote;
+  };
 };
 
 /** "step" → "Step": l'unità come intestazione di colonna. */
@@ -431,6 +447,16 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
   return out;
 }
 
+/** Il preventivo come si legge nel report (06/11/2026): il suo codice
+ *  (PREV-0045) e quando è stato accettato. */
+function etichettaPreventivo(p: PreventivoInviato | undefined, id?: string): string {
+  if (!id) return "Senza preventivo";
+  if (!p) return "Preventivo non più in archivio";
+  const n = numeroDi("preventivi", p.id);
+  const acc = p.accettatoAt ? ` · accettato il ${giornoIt(p.accettatoAt)}` : "";
+  return `${n ? formattaCodice("preventivi", n) : "Preventivo"}${p.numeroVecchio ? ` (${p.numeroVecchio})` : ""}${acc}`;
+}
+
 /** Quello che vale per tutto un progetto, uguale su ogni sua riga del
  *  report «Progetti e step» (così raggruppando sale sulla riga del titolo). */
 function baseDiProgetto(d: DatiFonti, l: Lavoro) {
@@ -439,8 +465,12 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
     .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
   const conPed = progettoConPiano(l);
   const piano = conPed ? d.piani.find((p) => p.lavoroId === l.id) : undefined;
+  const prev = l.preventivoId ? d.preventivi.find((p) => p.id === l.preventivoId) : undefined;
   const base = {
     cliente: l.cliente ?? "",
+    preventivo: etichettaPreventivo(prev, l.preventivoId),
+    // la fascia del preventivo apre il preventivo (06/11/2026)
+    _linkPrimo: prev ? `/preventivi?apri=${prev.id}` : undefined,
     progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
     // una voce sola (05/11/2026): «non fatto» e «da fare» sono la stessa cosa
     statoProgetto: progettoChiuso(l)
@@ -475,6 +505,7 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
       .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
   const gruppo = (azienda: string) => ({
     cliente: azienda,
+    preventivo: "Appuntamenti e compiti",
     progetto: `Appuntamenti e compiti · ${azienda}`,
     _ordine: "~", // in fondo
     statoProgetto: "",
@@ -857,10 +888,20 @@ export const FONTI: FonteReport[] = [
     nome: "Progetti e step (tutto, anche da fare)",
     unita: "righe",
     conAgenda: true,
+    // di fabbrica tutto pronto (06/11/2026): preventivo → progetto → step
+    predefinito: {
+      raggruppa: "preventivo",
+      raggruppa2: "progetto",
+      colonne: ["tipo", "step", "stato", "quando", "operatore"],
+      note: "ultima",
+    },
     descrizione:
       "Una riga per ogni step di ogni progetto, fatto o non fatto, e per ogni riga dei PED (con la tendina e la risposta del cliente). Un PED che manca o è vuoto compare come «Da programmare». Raggruppando per Progetto, sulla riga del progetto vanno azienda, stato e note del progetto.",
     campi: [
       { id: "cliente", nome: "Azienda", tipo: "testo" },
+      // 06/11/2026: a che preventivo appartiene (per raggruppare e avere
+      // l'avanzamento del preventivo intero)
+      { id: "preventivo", nome: "Preventivo", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "statoProgetto", nome: "Stato del progetto", tipo: "testo" },
       { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
@@ -886,6 +927,8 @@ export const FONTI: FonteReport[] = [
           sez.step.map((s) => ({
             ...base,
             id: `${l.id}|${s.id}`,
+            _conta: true,
+            _fatto: !!s.fatto,
             // in calendario se ha una data, se no il progetto nella sveglia
             _link: s.quando ? `/calendario?apri=s-${l.id}-${s.id}` : `sveglia:${l.id}`,
             tipo: "Step",
@@ -931,6 +974,8 @@ export const FONTI: FonteReport[] = [
             ...base,
             ...vuoto,
             id: `${l.id}|ped`,
+            _conta: true,
+            _fatto: statoGenerale === "Fatto",
             // il PED (se manca, la pagina lo crea)
             _link: piano ? `/piani?apri=${piano.id}` : `/piani?lavoro=${l.id}`,
             tipo: "PED",
@@ -1528,6 +1573,9 @@ export type DefinizioneReport = {
   note?: ModoNote;
   /** anche appuntamenti e compiti (di fabbrica no) */
   agenda?: boolean;
+  /** il SECONDO raggruppamento, dentro il primo (06/11/2026): es.
+   *  Preventivo → Progetto */
+  raggruppa2?: string;
 };
 
 /** Una fetta del raggruppamento, coi campi scelti aggregati dentro. */
@@ -1544,6 +1592,11 @@ export type GruppoReport = {
    *  per progetto gli step finivano tutti in una casella). In tabella si
    *  vedono una per una sotto il nome del gruppo. */
   righe?: Record<string, unknown>[];
+  /** L'AVANZAMENTO (06/11/2026): delle righe che contano (`_conta`), quante
+   *  sono fatte (`_fatto`), in percentuale. null se nessuna conta. */
+  pct?: number | null;
+  /** i gruppi del secondo livello, se il report ne ha uno */
+  sotto?: GruppoReport[];
 };
 
 export type RisultatoReport = {
@@ -1673,7 +1726,7 @@ export function eseguiReport(
     // i campi scelti da aggregare: senza quello del raggruppamento (è il
     // nome del gruppo) e senza doppiare la metrica
     const campiGruppo = colonneScelte
-      .filter((id) => id !== def.raggruppa && visibile(id))
+      .filter((id) => id !== def.raggruppa && id !== def.raggruppa2 && visibile(id))
       .map((id) => campiVisibili.find((c) => c.id === id))
       .filter((c): c is CampoFonte => !!c);
 
@@ -1686,9 +1739,15 @@ export function eseguiReport(
       intervalli: Record<string, { min: string; max: string }>;
       righe: Record<string, unknown>[];
     };
+    const raggruppaRighe = (
+      elenco: Record<string, unknown>[],
+      campo: string,
+      aggregati: CampoFonte[],
+    ): GruppoReport[] => {
+    const campiGruppo = aggregati;
     const banco = new Map<string, Banco>();
-    righe.forEach((r) => {
-      const chiave = String(r[def.raggruppa!] ?? "—") || "—";
+    elenco.forEach((r) => {
+      const chiave = String(r[campo] ?? "—") || "—";
       let b = banco.get(chiave);
       if (!b) {
         b = { valore: 0, conteggio: 0, somme: {}, distinti: {}, intervalli: {}, righe: [] };
@@ -1758,6 +1817,7 @@ export function eseguiReport(
           conteggio: b.conteggio,
           dettagli,
           righe: b.righe,
+          pct: avanzamento(b.righe),
         };
       })
       .sort((a, b) => {
@@ -1767,6 +1827,13 @@ export function eseguiReport(
         if (oa != null && ob != null && oa !== ob) return oa < ob ? -1 : 1;
         return b.valore - a.valore;
       });
+    return gruppi;
+    };
+
+    const gruppi = raggruppaRighe(righe, def.raggruppa, campiGruppo);
+    // il secondo livello: dentro ogni gruppo, i suoi sottogruppi
+    if (def.raggruppa2 && def.raggruppa2 !== def.raggruppa && visibile(def.raggruppa2))
+      for (const g of gruppi) g.sotto = raggruppaRighe(g.righe ?? [], def.raggruppa2, campiGruppo);
 
     // i totali delle colonne sommabili, per la riga in fondo
     const totali: Record<string, number> = {};

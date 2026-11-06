@@ -608,17 +608,21 @@ function SchedaReport({
               </span>
               <select
                 value={bozza.fonte}
-                onChange={(e) =>
-                  // fonte nuova ⇒ campi e filtri ripartono puliti
+                onChange={(e) => {
+                  // fonte nuova ⇒ campi e filtri ripartono puliti, o con
+                  // l'impostazione di fabbrica della fonte (06/11/2026)
+                  const pre = fonteDi(e.target.value)?.predefinito;
                   set({
                     fonte: e.target.value,
-                    colonne: [],
+                    colonne: pre?.colonne ?? [],
                     filtri: [],
-                    raggruppa: undefined,
+                    raggruppa: pre?.raggruppa,
+                    raggruppa2: pre?.raggruppa2,
+                    note: pre?.note,
                     metrica: undefined,
                     campoSomma: undefined,
-                  })
-                }
+                  });
+                }}
                 disabled={!puoModificare}
                 className="input"
               >
@@ -833,6 +837,30 @@ function SchedaReport({
                 ))}
               </select>
             </label>
+            {/* IL SECONDO RAGGRUPPAMENTO (06/11/2026): es. Preventivo, poi Progetto */}
+            {bozza.raggruppa && (
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-500">
+                  Poi, dentro, per
+                </span>
+                <select
+                  value={bozza.raggruppa2 ?? ""}
+                  onChange={(e) => set({ raggruppa2: e.target.value || undefined })}
+                  disabled={!puoModificare}
+                  className="input"
+                  aria-label="Secondo raggruppamento"
+                >
+                  <option value="">— nessuno —</option>
+                  {campiVisibili
+                    .filter((c) => c.id !== bozza.raggruppa)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nome}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             {bozza.raggruppa && (
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-500">

@@ -49,6 +49,8 @@ export type Report = {
   note?: ModoNote;
   /** ANCHE APPUNTAMENTI E COMPITI (05/11/2026): di fabbrica no */
   agenda?: boolean;
+  /** il SECONDO raggruppamento, dentro il primo (06/11/2026) */
+  raggruppa2?: string;
   /** con chi è condiviso (id del team) */
   condivisoCon: string[];
   /** di chi è (id del team) */

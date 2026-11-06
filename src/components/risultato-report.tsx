@@ -288,6 +288,35 @@ function Torta({
 }
 
 // ── TABELLA ─────────────────────────────────────────────────────────────
+/** LA PERCENTUALE DI AVANZAMENTO di un gruppo (06/11/2026): una barretta e
+ *  il numero, verde pieno al 100%. Niente se il gruppo non ha step. */
+function BarraAvanzamento({ pct, scura }: { pct?: number | null; scura?: boolean }) {
+  if (pct == null) return null;
+  return (
+    <span className="ml-2 inline-flex items-center gap-1 align-middle">
+      <span
+        className={cn(
+          "inline-block h-1.5 w-16 overflow-hidden rounded-full",
+          scura ? "bg-slate-500" : "bg-slate-200",
+        )}
+      >
+        <span
+          className={cn("block h-full rounded-full", pct >= 100 ? "bg-emerald-500" : "bg-blue-500")}
+          style={{ width: `${Math.min(100, pct)}%` }}
+        />
+      </span>
+      <span
+        className={cn(
+          "text-[11px] font-semibold tabular-nums",
+          scura ? "text-white" : pct >= 100 ? "text-emerald-700" : "text-slate-700",
+        )}
+      >
+        {pct}%
+      </span>
+    </span>
+  );
+}
+
 /** I colori degli stati (05/11/2026): fatto verde, non fatto rosso, da
  *  programmare ambra, inviato blu. */
 function coloreStato(v: string): string {
@@ -433,8 +462,33 @@ export function TabellaReport({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {gruppi.map((g) => (
-              <Fragment key={g.nome}>
+            {gruppi.map((g0) => (
+              <Fragment key={g0.nome}>
+                {/* IL PRIMO LIVELLO (06/11/2026, es. il preventivo): una fascia
+                    scura col suo avanzamento, sopra i suoi progetti */}
+                {conRighe && g0.sotto && (
+                  <tr
+                    onClick={() => vai(g0.righe?.find((r) => r._linkPrimo)?._linkPrimo)}
+                    title={cliccabile(g0.righe?.find((r) => r._linkPrimo)?._linkPrimo) ? "Apri il preventivo" : undefined}
+                    className={cn(
+                      "bg-slate-700 text-white",
+                      cliccabile(g0.righe?.find((r) => r._linkPrimo)?._linkPrimo) && "cursor-pointer hover:bg-slate-600",
+                    )}
+                  >
+                    <td
+                      colSpan={campi.length + (metricaAParte ? 2 : 1)}
+                      className="px-1.5 py-1 leading-tight"
+                    >
+                      <span className="text-[13px] font-bold">{g0.nome}</span>
+                      <BarraAvanzamento pct={g0.pct} scura />
+                    </td>
+                    <td className="px-1.5 py-1 text-right tabular-nums text-slate-200">
+                      {g0.conteggio.toLocaleString("it-IT")}
+                    </td>
+                  </tr>
+                )}
+                {(conRighe && g0.sotto ? g0.sotto : [g0]).map((g) => (
+              <Fragment key={`${g0.nome}/${g.nome}`}>
                 {conRighe ? (
                   // IL TITOLO DEL GRUPPO SU UNA RIGA SOLA (05/11/2026,
                   // richiesta dell'utente): il nome e, in grigio, quello che
@@ -456,6 +510,7 @@ export function TabellaReport({
                       <span className="text-xs font-bold text-slate-900">
                         {g.nome}
                       </span>
+                      <BarraAvanzamento pct={g.pct} />
                       {campi
                         .filter((c) => !(statoSotto(g) && c.id === "statoProgetto"))
                         .map((c) => {
@@ -583,6 +638,8 @@ export function TabellaReport({
                       <td />
                     </tr>
                   ))}
+              </Fragment>
+            ))}
               </Fragment>
             ))}
           </tbody>
