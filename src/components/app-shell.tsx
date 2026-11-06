@@ -15,6 +15,7 @@ import { MotoreScadenziario } from "@/components/motore-scadenziario";
 import { AvvisoAttesaCliente } from "@/components/avviso-attesa-cliente";
 import { AvvisoDecisioni } from "@/components/coda-decisioni";
 import { MotoreRinnovi } from "@/components/motore-rinnovi";
+import { AvvisiScadenzaProgetti } from "@/components/avvisi-scadenza-progetti";
 import { DomandaOre } from "@/components/domanda-ore";
 import { SpiaTimer } from "@/components/timer-step";
 import { STEFANO_ID } from "@/lib/scadenziario";
@@ -372,6 +373,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AvvisoDecisioni />
       {/* 🔁 il lavoro di rinnovo delle voci annuali, quando è il momento */}
       <MotoreRinnovi />
+      {/* gli avvisi delle scadenze dei progetti (06/11/2026) */}
+      <AvvisiScadenzaProgetti />
       <DomandaOre />
 
       {/* RELAZIONI — colonna di destra: compare quando si sta guardando una

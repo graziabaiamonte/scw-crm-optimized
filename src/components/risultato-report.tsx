@@ -11,6 +11,7 @@
 import { useState, Fragment } from "react";
 import { useRouter } from "next/navigation";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -288,6 +289,79 @@ function Torta({
 }
 
 // ── TABELLA ─────────────────────────────────────────────────────────────
+/**
+ * IL SEMAFORO DELLA SCADENZA di un gruppo (06/11/2026, richiesta
+ * dell'utente): lavoro fatto contro tempo passato, dall'inizio alla
+ * scadenza dei suoi progetti (la data della sveglia). Un progetto senza data
+ * non ha semaforo: c'è scritto che manca. Su un gruppo di più progetti (il
+ * preventivo) vale la scadenza più lontana, e si contano quelli senza data.
+ */
+function SemaforoGruppo({
+  righe,
+  pct,
+  scura,
+}: {
+  righe: Record<string, unknown>[];
+  pct?: number | null;
+  scura?: boolean;
+}) {
+  const progetti = new Map<string, Record<string, unknown>>();
+  for (const r of righe)
+    if (typeof r._progetto === "string" && !progetti.has(r._progetto)) progetti.set(r._progetto, r);
+  if (progetti.size === 0) return null;
+  const tutti = [...progetti.values()];
+  const conData = tutti.filter((r) => typeof r._scad === "string" && r._scad);
+  const senza = tutti.length - conData.length;
+  if (conData.length === 0)
+    return (
+      <span className={cn("ml-2 text-[11px] font-normal italic", scura ? "text-slate-300" : "text-slate-400")}>
+        · manca la data di scadenza
+      </span>
+    );
+  const scad = conData.map((r) => String(r._scad)).sort().pop()!;
+  const inizi = tutti.map((r) => r._inizio).filter((x): x is string => typeof x === "string" && !!x);
+  const s = semaforo({
+    pct,
+    inizio: inizi.sort()[0],
+    scadenza: scad,
+    chiuso: tutti.every((r) => r._giroChiuso),
+  });
+  if (!s) return null;
+  const stile: Record<ColoreSemaforo, string> = {
+    fatto: "bg-emerald-100 text-emerald-800",
+    verde: "bg-emerald-100 text-emerald-800",
+    giallo: "bg-amber-100 text-amber-900",
+    rosso: "bg-red-100 text-red-800",
+    scaduto: "bg-red-700 text-white",
+  };
+  const barra: Record<ColoreSemaforo, string> = {
+    fatto: "bg-emerald-500",
+    verde: "bg-emerald-500",
+    giallo: "bg-amber-500",
+    rosso: "bg-red-500",
+    scaduto: "bg-red-700",
+  };
+  const giorno = new Date(scad).toLocaleDateString("it-IT");
+  return (
+    <span className="ml-2 inline-flex items-center gap-1 align-middle">
+      <span
+        className="inline-block h-1.5 w-12 overflow-hidden rounded-full bg-slate-200"
+        title={`Tempo passato: ${s.tempoPct}%`}
+      >
+        <span className={cn("block h-full", barra[s.colore])} style={{ width: `${s.tempoPct}%` }} />
+      </span>
+      <span className={cn("rounded px-1 text-[11px] font-semibold", stile[s.colore])}>
+        {s.colore === "fatto" ? `✓ entro il ${giorno}` : `${s.testo} · ${giorno}`}
+      </span>
+      {senza > 0 && (
+        <span className={cn("text-[11px] font-normal italic", scura ? "text-slate-300" : "text-slate-400")}>
+          · {senza} senza data
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** LA PERCENTUALE DI AVANZAMENTO di un gruppo (06/11/2026): una barretta e
  *  il numero, verde pieno al 100%. Niente se il gruppo non ha step. */
 function BarraAvanzamento({
@@ -495,6 +569,7 @@ export function TabellaReport({
                     >
                       <span className="text-[13px] font-bold">{g0.nome}</span>
                       <BarraAvanzamento pct={g0.pct} mesi={g0.mesi} scura />
+                      <SemaforoGruppo righe={g0.righe ?? []} pct={g0.pct} scura />
                     </td>
                     <td className="px-1.5 py-1 text-right tabular-nums text-slate-200">
                       {g0.conteggio.toLocaleString("it-IT")}
@@ -525,6 +600,7 @@ export function TabellaReport({
                         {g.nome}
                       </span>
                       <BarraAvanzamento pct={g.pct} mesi={g.mesi} />
+                      <SemaforoGruppo righe={g.righe ?? []} pct={g.pct} />
                       {campi
                         .filter((c) => !(statoSotto(g) && c.id === "statoProgetto"))
                         .map((c) => {

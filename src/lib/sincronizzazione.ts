@@ -801,6 +801,8 @@ const TABELLE: Tabella[] = [
           ["quantita", "quantita", 1],
           ["descrizione", "descrizione"],
           ["codiceRiferimento", "codice_riferimento"], // blocco 41
+          // 06/11/2026: la scadenza della voce (blocco 124)
+          ["scadenza", "scadenza"],
           ["iva", "iva"],
           ["scadenza", "scadenza"],
           ["scontoId", "sconto_id"],
@@ -862,6 +864,8 @@ const TABELLE: Tabella[] = [
       ["giriTotali", "giri_totali"],
       // 24/10/2026: il lavoro di rinnovo di una voce annuale (blocco 113)
       ["rinnovoDel", "rinnovo_del"],
+      // 06/11/2026: la data della voce già portata sul progetto (blocco 124)
+      ["dataDaVoce", "data_da_voce"],
       // 24/08/2026: la catena delle campagne (una si sblocca dopo l'altra)
       ["sbloccaDopoId", "sblocca_dopo_id"],
       ["apreIl", "apre_il"],

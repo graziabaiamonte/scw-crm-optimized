@@ -1528,6 +1528,10 @@ function RigaVoce({
   const rifDoppio = codiciRiferimento(r.codiceRiferimento).some((c) =>
     rifDoppiCodici.has(c.toUpperCase()),
   );
+  // i canoni mensili non hanno una scadenza di voce: ogni giro scade a fine mese
+  const servizi = useServizi();
+  const sv = servizi.find((x) => x.codice === r.codice);
+  const mensile = sv ? ricorrenteMensileDi(sv) : false;
   // I numeri si scrivono anche con la virgola.
   const num = (v: string) => {
     const n = Number(v.replace(",", "."));
@@ -1658,6 +1662,32 @@ function RigaVoce({
             className="input resize-none text-xs"
           />
         </label>
+
+        {/* LA SCADENZA DELLA VOCE (06/11/2026, richiesta dell'utente):
+            facoltativa. I suoi progetti nascono con questa data in sveglia;
+            vuota, resta «quando?» finché la mette l'operativo. I canoni
+            mensili no: i loro giri hanno ognuno la sua data in sveglia. */}
+        {!mensile && (
+          <label className="sm:col-span-2">
+            <span className="mb-1 block text-[11px] font-medium text-slate-400">
+              Scadenza della voce
+            </span>
+            <input
+              type="date"
+              value={r.scadenza ? r.scadenza.slice(0, 10) : ""}
+              onChange={(e) =>
+                aggiornaRiga(r.id ?? r.codice, {
+                  // mezzogiorno: a mezzanotte, cambiando fuso, scivola indietro
+                  scadenza: e.target.value
+                    ? new Date(`${e.target.value}T12:00:00`).toISOString()
+                    : undefined,
+                })
+              }
+              title="Facoltativa: i suoi progetti nascono con questa data in sveglia; vuota, resta «quando?»"
+              className="input text-xs"
+            />
+          </label>
+        )}
 
         {vedePrezzi && (
           <>

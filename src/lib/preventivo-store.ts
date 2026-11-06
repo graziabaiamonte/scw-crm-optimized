@@ -54,6 +54,11 @@ export type RigaPreventivo = {
    *  si calcola dal pagamento e dalle date del contratto (periodo-voce.ts).
    *  Non cambia prezzi, PDF, giri né step. */
   periodo?: PeriodoVoce;
+  /** LA SCADENZA DELLA VOCE (06/11/2026, blocco 124): facoltativa. I suoi
+   *  progetti nascono con questa data in sveglia («quando?»); se cambia, si
+   *  spostano quelli ancora aperti. Senza, restano senza data («quando?»).
+   *  I giri mensili non la usano. */
+  scadenza?: string;
 };
 
 /** Ogni quanto si ripete una voce (il suo periodo, non il pagamento). */

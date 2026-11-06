@@ -17,8 +17,10 @@ import { getServizioByCodice, sezioniDi, useServizi } from "@/lib/servizi-store"
 import {
   inAttesaProduzione,
   passaInProduzione,
+  updateInviato,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
+import { ricorrenteMensileDi } from "@/lib/servizi-store";
 import {
   aggiornaStepDaiProdotti,
   useLavori,
@@ -65,6 +67,9 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
         Quando è tutto a posto, «Ok, passa in produzione»: i progetti nascono
         con gli step come sono in quel momento.
       </p>
+      {/* LE SCADENZE DELLE VOCI (06/11/2026): i progetti nascono con questa
+          data in sveglia; gli operativi la possono poi cambiare */}
+      <ScadenzeDelleVoci p={p} />
       <div className="space-y-1">
         {prodotti.map((x) => (
           <details key={x.codice} className="rounded-md border border-amber-200 bg-white">
@@ -145,6 +150,48 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
         <p className="font-medium">Lo passa in produzione un amministratore.</p>
       )}
       {esito && <p className="font-medium">{esito}</p>}
+    </div>
+  );
+}
+
+/** Una data per ogni voce una tantum, già compilata con la sua o con la
+ *  «Scadenza esecuzione lavori». Cambiandola si scrive sulla voce. */
+function ScadenzeDelleVoci({ p }: { p: PreventivoInviato }) {
+  const voci = (p.righe ?? []).filter((r) => {
+    const s = getServizioByCodice(r.codice);
+    return r.id && !(s && ricorrenteMensileDi(s));
+  });
+  if (voci.length === 0) return null;
+  const cambia = (id: string, giorno: string) =>
+    updateInviato(p.id, {
+      righe: p.righe.map((r) =>
+        r.id === id
+          ? { ...r, scadenza: giorno ? new Date(`${giorno}T12:00:00`).toISOString() : undefined }
+          : r,
+      ),
+    });
+  return (
+    <div className="rounded-md border border-amber-200 bg-white px-2.5 py-2">
+      <div className="mb-1 text-[11px] font-semibold text-slate-700">
+        Scadenza di ogni voce
+        <span className="ml-1 font-normal text-slate-500">
+          (facoltativa: chi non la sa la lascia vuota, e in sveglia resta «quando?»)
+        </span>
+      </div>
+      <div className="grid gap-1 sm:grid-cols-2">
+        {voci.map((r) => (
+          <label key={r.id} className="flex items-center justify-between gap-2 text-xs text-slate-700">
+            <span className="min-w-0 truncate">{r.nome}</span>
+            <input
+              type="date"
+              value={(r.scadenza ?? "").slice(0, 10)}
+              onChange={(e) => cambia(r.id!, e.target.value)}
+              className="input w-auto py-0.5 text-xs"
+              aria-label={`Scadenza di ${r.nome}`}
+            />
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

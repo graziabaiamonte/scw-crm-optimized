@@ -19,6 +19,7 @@ import {
   rimuoviProgettiDiPreventivo,
   lavoroGiaPartito,
   tagliaLavoriDopo,
+  allineaDateDelleVoci,
 } from "@/lib/lavori-store";
 import { elencoTempiStep, elencoTimerStep } from "@/lib/tempi-step-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -659,6 +660,8 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
   const nati = taglio?.unaTantum ? 0 : generaPerPreventivo(p, true);
   // l'AZIENDA cambiata dopo l'accettazione: progetti e piani la seguono
   allineaClienteDelPreventivo(p.id, p.contattoId, p.cliente);
+  // le DATE DELLE VOCI cambiate: i loro progetti aperti si spostano (06/11/2026)
+  allineaDateDelleVoci(p.id, p.righe);
   // le voci RINOMINATE (07/10/2026): i progetti prendono il nome nuovo
   const rinominati = allineaTitoli(
     p.id,
@@ -709,6 +712,7 @@ function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): numbe
       nome: r.nome,
       quantita: r.quantita,
       rigaId: r.id,
+      scadenza: r.scadenza,
     })),
     team: elencoTeam().map((x) => ({
       id: x.id,

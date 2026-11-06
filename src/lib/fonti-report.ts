@@ -77,6 +77,7 @@ import type { RigaPreventivo } from "@/lib/preventivo-store";
 import { contenutoInChiaro } from "@/lib/piano-canali";
 import { eStepPianoOk } from "@/lib/piano-campagna";
 import { numeroDi, formattaCodice } from "@/lib/progressivi-store";
+import { inizioProgetto } from "@/lib/scadenza-progetto";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
 // "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
@@ -496,6 +497,11 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
         ? "Non fatto"
         : STATO_LAVORO_LABELS[statoDi(l)],
     consegna: l.scadenza ?? "",
+    // IL SEMAFORO (06/11/2026): da quando corre il tempo e la scadenza (la
+    // data della sveglia; senza, niente semaforo)
+    _inizio: inizioProgetto(l, prev),
+    _scad: l.scadenza,
+    _progetto: l.id,
     noteClientePed: piano?.noteCliente ?? "",
     mese: l.mese ?? "",
     noteProgetto,
@@ -921,7 +927,7 @@ export const FONTI: FonteReport[] = [
       { id: "preventivo", nome: "Preventivo", tipo: "testo" },
       { id: "progetto", nome: "Progetto", tipo: "testo" },
       { id: "statoProgetto", nome: "Stato del progetto", tipo: "testo" },
-      { id: "consegna", nome: "Consegna del progetto", tipo: "data" },
+      { id: "consegna", nome: "Scadenza del progetto", tipo: "data" },
       { id: "noteClientePed", nome: "Nota del cliente sul PED", tipo: "testo", largo: true },
       { id: "tipo", nome: "Tipo", tipo: "testo" },
       { id: "sezione", nome: "Sezione", tipo: "testo" },

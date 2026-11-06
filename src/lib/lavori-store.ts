@@ -204,6 +204,11 @@ export type Lavoro = {
    *  l'anniversario a cui si riferisce (aaaa-mm-gg). Non è un «giro»: le
    *  serie mensili e i loro allineamenti non lo toccano. */
   rinnovoDel?: string;
+  /** LA DATA DELLA VOCE GIÀ PRESA (06/11/2026, blocco 124): la scadenza
+   *  della voce del preventivo che questo progetto ha già ricevuto. Se la
+   *  voce cambia data il progetto si sposta; se invece la cambia
+   *  l'operativo in sveglia, resta la sua. */
+  dataDaVoce?: string;
   giriTotali?: number;
   /** STORICO: il vecchio «mese di avvio» (tolto il 28/08/2026, quando il
    *  piano ha smesso di essere un cancello). Nessuno lo legge più. */
@@ -1027,6 +1032,9 @@ export function generaTaskDaPreventivo(params: {
     ore?: number;
     /** il codice fisso della voce del preventivo (17/10/2026) */
     rigaId?: string;
+    /** la scadenza della voce (06/11/2026): i lavori una tantum nascono con
+     *  questa data in sveglia */
+    scadenza?: string;
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
   /** i membri di un gruppo (anche dei sotto-gruppi): serve a scegliere
@@ -1192,7 +1200,10 @@ export function generaTaskDaPreventivo(params: {
           // NESSUNA DATA ALLA NASCITA: la mette l'operativo quando decide
           // di lavorarlo, e in quel momento il progetto va a calendario.
           // La consegna che vale per tutti è quella del preventivo.
-          scadenza: undefined,
+          // Dal 06/11/2026: se la voce ha la sua scadenza, i lavori una
+          // tantum nascono già con quella (l'operativo la può cambiare).
+          scadenza: !ricorrente && riga.scadenza ? riga.scadenza : undefined,
+          dataDaVoce: !ricorrente && riga.scadenza ? riga.scadenza : undefined,
           stato: "da_fare",
           preventivoId: params.preventivoId,
           servizioCodice: riga.codice,
@@ -1202,7 +1213,7 @@ export function generaTaskDaPreventivo(params: {
           rigaId: riga.rigaId,
           // il mese si scrive quando l'operativo sceglie la data (serve ai
           // report, che raggruppano per mese di lavoro)
-          mese: undefined,
+          mese: !ricorrente && riga.scadenza ? chiaveMese(new Date(riga.scadenza)) : undefined,
           numeroGiro: ricorrente ? g : undefined,
           giriTotali: ricorrente ? mesi : undefined,
           // chi potrà vederlo e lavorarlo (dall'anagrafica del servizio)
@@ -1833,6 +1844,29 @@ export function progettoConPiano(l: Lavoro): boolean {
   const s = l.servizioCodice ? getServizioByCodice(l.servizioCodice) : undefined;
   const campagna = !!s && eCampagna(s);
   return (l.giriTotali != null || l.numeroGiro != null || campagna) && !progettoSenzaPiano(l);
+}
+
+/**
+ * LE DATE DELLE VOCI SUI PROGETTI (06/11/2026). Una voce del preventivo che
+ * ha (o cambia) la sua scadenza sposta i suoi progetti una tantum ancora
+ * aperti — solo se è una data nuova rispetto a quella già presa: una data
+ * cambiata a mano in sveglia resta finché la voce non cambia di nuovo.
+ */
+export function allineaDateDelleVoci(
+  preventivoId: string,
+  righe: { id?: string; scadenza?: string }[],
+): number {
+  let spostati = 0;
+  const nuovi = read().map((l) => {
+    if (l.preventivoId !== preventivoId || !l.rigaId || l.numeroGiro != null) return l;
+    if (progettoChiuso(l)) return l;
+    const data = righe.find((r) => r.id === l.rigaId)?.scadenza;
+    if (!data || data === l.dataDaVoce) return l;
+    spostati += 1;
+    return { ...l, scadenza: data, mese: chiaveMese(new Date(data)), dataDaVoce: data };
+  });
+  if (spostati) write(nuovi);
+  return spostati;
 }
 
 /** Cosa cambia in un progetto aggiornando i suoi step dal prodotto. */
