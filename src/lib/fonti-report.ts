@@ -1697,9 +1697,14 @@ const numero = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** Minuscolo e SENZA ACCENTI (06/11/2026): «SI» trova «Sì», «citta» trova
+ *  «città» — nei filtri gli accenti non contano. */
+const semplice = (s: string) =>
+  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
 function passaFiltro(v: unknown, f: FiltroReport): boolean {
-  const testo = v == null ? "" : String(v).toLowerCase();
-  const atteso = (f.valore ?? "").toLowerCase();
+  const testo = v == null ? "" : semplice(String(v));
+  const atteso = semplice(f.valore ?? "");
   switch (f.operatore) {
     case "vuoto":
       return testo === "";
