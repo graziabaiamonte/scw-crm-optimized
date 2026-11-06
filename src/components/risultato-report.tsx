@@ -290,7 +290,16 @@ function Torta({
 // ── TABELLA ─────────────────────────────────────────────────────────────
 /** LA PERCENTUALE DI AVANZAMENTO di un gruppo (06/11/2026): una barretta e
  *  il numero, verde pieno al 100%. Niente se il gruppo non ha step. */
-function BarraAvanzamento({ pct, scura }: { pct?: number | null; scura?: boolean }) {
+function BarraAvanzamento({
+  pct,
+  scura,
+  mesi,
+}: {
+  pct?: number | null;
+  scura?: boolean;
+  /** i mesi dei canoni chiusi, su quanti (06/11/2026) */
+  mesi?: { fatti: number; totali: number } | null;
+}) {
   if (pct == null) return null;
   return (
     <span className="ml-2 inline-flex items-center gap-1 align-middle">
@@ -313,6 +322,11 @@ function BarraAvanzamento({ pct, scura }: { pct?: number | null; scura?: boolean
       >
         {pct}%
       </span>
+      {mesi && (
+        <span className={cn("text-[11px] font-normal", scura ? "text-slate-200" : "text-slate-500")}>
+          · {mesi.fatti} di {mesi.totali} mesi fatti
+        </span>
+      )}
     </span>
   );
 }
@@ -480,7 +494,7 @@ export function TabellaReport({
                       className="px-1.5 py-1 leading-tight"
                     >
                       <span className="text-[13px] font-bold">{g0.nome}</span>
-                      <BarraAvanzamento pct={g0.pct} scura />
+                      <BarraAvanzamento pct={g0.pct} mesi={g0.mesi} scura />
                     </td>
                     <td className="px-1.5 py-1 text-right tabular-nums text-slate-200">
                       {g0.conteggio.toLocaleString("it-IT")}
@@ -510,7 +524,7 @@ export function TabellaReport({
                       <span className="text-xs font-bold text-slate-900">
                         {g.nome}
                       </span>
-                      <BarraAvanzamento pct={g.pct} />
+                      <BarraAvanzamento pct={g.pct} mesi={g.mesi} />
                       {campi
                         .filter((c) => !(statoSotto(g) && c.id === "statoProgetto"))
                         .map((c) => {

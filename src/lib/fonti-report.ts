@@ -129,6 +129,20 @@ export function avanzamento(righe: Record<string, unknown>[]): number | null {
   return Math.round((contano.filter((r) => r._fatto).length / contano.length) * 100);
 }
 
+/** I mesi dei canoni (06/11/2026): un mese è fatto quando TUTTI i suoi giri
+ *  (righe con `_giroMese`) sono chiusi. Solo da due mesi in su. */
+export function mesiFatti(
+  righe: Record<string, unknown>[],
+): { fatti: number; totali: number } | null {
+  const mesi = new Map<string, boolean>();
+  for (const r of righe) {
+    if (typeof r._giroMese !== "string" || !r._giroMese) continue;
+    mesi.set(r._giroMese, (mesi.get(r._giroMese) ?? true) && !!r._giroChiuso);
+  }
+  if (mesi.size < 2) return null;
+  return { fatti: [...mesi.values()].filter(Boolean).length, totali: mesi.size };
+}
+
 /** Le note di una riga come testo: l'ultima, o tutte dalla più vecchia. */
 export function testoNote(v: unknown, modo: ModoNote): string {
   if (!Array.isArray(v) || v.length === 0 || modo === "no") return "";
@@ -471,6 +485,9 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
     preventivo: etichettaPreventivo(prev, l.preventivoId),
     // la fascia del preventivo apre il preventivo (06/11/2026)
     _linkPrimo: prev ? `/preventivi?apri=${prev.id}` : undefined,
+    // i giri mensili: il loro mese e se sono chiusi (06/11/2026)
+    _giroMese: l.numeroGiro != null ? l.mese : undefined,
+    _giroChiuso: progettoChiuso(l),
     progetto: l.titolo + (l.mese ? ` · ${etichettaMese(l.mese)}` : ""),
     // una voce sola (05/11/2026): «non fatto» e «da fare» sono la stessa cosa
     statoProgetto: progettoChiuso(l)
@@ -1595,6 +1612,9 @@ export type GruppoReport = {
   /** L'AVANZAMENTO (06/11/2026): delle righe che contano (`_conta`), quante
    *  sono fatte (`_fatto`), in percentuale. null se nessuna conta. */
   pct?: number | null;
+  /** I MESI DEI CANONI (06/11/2026): quanti mesi di giri sono chiusi del
+   *  tutto, su quanti. Solo se ce ne sono almeno due. */
+  mesi?: { fatti: number; totali: number } | null;
   /** i gruppi del secondo livello, se il report ne ha uno */
   sotto?: GruppoReport[];
 };
@@ -1818,6 +1838,7 @@ export function eseguiReport(
           dettagli,
           righe: b.righe,
           pct: avanzamento(b.righe),
+          mesi: mesiFatti(b.righe),
         };
       })
       .sort((a, b) => {
