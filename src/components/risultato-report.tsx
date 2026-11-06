@@ -465,6 +465,20 @@ export function TabellaReport({
       return !!v && tutteLeRighe.every((r) => String(r[c.id] ?? "") === v);
     });
     const campi = risultato.campi.filter((c) => !larghi.includes(c) && !globali.includes(c));
+    // PIÙ AZIENDE NEL REPORT (06/11/2026): sulla fascia del preventivo il
+    // nome dell'azienda, così si capisce di chi è (se non c'è già scritto)
+    const piuAziende =
+      new Set(tutteLeRighe.map((r) => String(r.cliente ?? "")).filter(Boolean)).size > 1;
+    const aziendaDi = (g: (typeof gruppi)[number]) => {
+      if (!piuAziende) return "";
+      const rr = g.righe ?? [];
+      const a = String(rr[0]?.cliente ?? "");
+      if (!a || !rr.every((r) => String(r.cliente ?? "") === a) || g.nome.includes(a)) return "";
+      return a;
+    };
+    // una fascia che ripete il suo unico gruppo (appuntamenti e compiti) non serve
+    const fasciaInutile = (g: (typeof gruppi)[number]) =>
+      (g.sotto?.length ?? 0) === 1 && g.sotto![0].nome === g.nome;
     // LO STATO DEL GRUPPO sotto la colonna «Stato» (05/11/2026): il campo
     // statoProgetto delle righe, se c'è e se la colonna Stato si vede
     const colStato = campi.findIndex((c) => c.id === "stato");
@@ -554,7 +568,7 @@ export function TabellaReport({
               <Fragment key={g0.nome}>
                 {/* IL PRIMO LIVELLO (06/11/2026, es. il preventivo): una fascia
                     scura col suo avanzamento, sopra i suoi progetti */}
-                {conRighe && g0.sotto && (
+                {conRighe && g0.sotto && !fasciaInutile(g0) && (
                   <tr
                     onClick={() => vai(g0.righe?.find((r) => r._linkPrimo)?._linkPrimo)}
                     title={cliccabile(g0.righe?.find((r) => r._linkPrimo)?._linkPrimo) ? "Apri il preventivo" : undefined}
@@ -567,6 +581,11 @@ export function TabellaReport({
                       colSpan={campi.length + (metricaAParte ? 2 : 1)}
                       className="px-1.5 py-1 leading-tight"
                     >
+                      {aziendaDi(g0) && (
+                        <span className="mr-1.5 rounded bg-white/15 px-1.5 text-[13px] font-extrabold uppercase tracking-wide">
+                          {aziendaDi(g0)}
+                        </span>
+                      )}
                       <span className="text-[13px] font-bold">{g0.nome}</span>
                       <BarraAvanzamento pct={g0.pct} mesi={g0.mesi} scura />
                       <SemaforoGruppo righe={g0.righe ?? []} pct={g0.pct} scura />
@@ -602,9 +621,13 @@ export function TabellaReport({
                       <BarraAvanzamento pct={g.pct} mesi={g.mesi} />
                       <SemaforoGruppo righe={g.righe ?? []} pct={g.pct} />
                       {campi
-                        .filter((c) => !(statoSotto(g) && c.id === "statoProgetto"))
+                        .filter((c) => !(statoSotto(g) && (c.id === "statoProgetto" || c.id === "stato")))
+                        // il semaforo ha già la sua pastiglia
+                        .filter((c) => c.id !== "semaforo")
                         .map((c) => {
                           const uguale = comune(g, c);
+                          // «Urgente»: si scrive solo quando lo è (06/11/2026)
+                          if (c.id === "urgente") return uguale === "Sì" ? "⚠ Urgente" : "";
                           if (uguale != null) return uguale ? uguale : "";
                           if (testo(c)) return "";
                           const v =

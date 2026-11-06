@@ -77,7 +77,7 @@ import type { RigaPreventivo } from "@/lib/preventivo-store";
 import { contenutoInChiaro } from "@/lib/piano-canali";
 import { eStepPianoOk } from "@/lib/piano-campagna";
 import { numeroDi, formattaCodice } from "@/lib/progressivi-store";
-import { inizioProgetto } from "@/lib/scadenza-progetto";
+import { inizioProgetto, semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
 // "durata" = minuti nel dato, "X h Y min" a video (deciso il 20/08/2026:
@@ -462,6 +462,43 @@ function lavoroFuoriProgetti(d: DatiFonti): LavoroFuori[] {
   return out;
 }
 
+/**
+ * L'URGENZA DEI PROGETTI (06/11/2026, richiesta dell'utente: «filtrare solo
+ * quelli urgenti»). Ogni riga prende il semaforo del suo progetto (vedi
+ * scadenza-progetto.ts) e «Urgente» = Sì quando è rosso o scaduto. Le righe
+ * senza progetto (appuntamenti e compiti a sé) restano vuote.
+ */
+function conUrgenza(righe: Record<string, unknown>[]): Record<string, unknown>[] {
+  const perProgetto = new Map<string, Record<string, unknown>[]>();
+  for (const r of righe)
+    if (typeof r._progetto === "string")
+      perProgetto.set(r._progetto, [...(perProgetto.get(r._progetto) ?? []), r]);
+  const esito = new Map<string, { semaforo: string; urgente: string }>();
+  const NOMI: Record<ColoreSemaforo, string> = {
+    fatto: "Fatto",
+    verde: "Verde",
+    giallo: "Giallo",
+    rosso: "Rosso",
+    scaduto: "Scaduto",
+  };
+  for (const [id, rr] of perProgetto) {
+    const primo = rr[0];
+    const s = semaforo({
+      pct: avanzamento(rr),
+      inizio: typeof primo._inizio === "string" ? primo._inizio : undefined,
+      scadenza: typeof primo._scad === "string" ? primo._scad : undefined,
+      chiuso: !!primo._giroChiuso,
+    });
+    esito.set(id, {
+      semaforo: s ? NOMI[s.colore] : "Senza data",
+      urgente: s && (s.colore === "rosso" || s.colore === "scaduto") ? "Sì" : "No",
+    });
+  }
+  return righe.map((r) =>
+    typeof r._progetto === "string" ? { ...r, ...esito.get(r._progetto) } : { ...r, semaforo: "", urgente: "" },
+  );
+}
+
 /** Il preventivo come si legge nel report (06/11/2026): il suo codice
  *  (PREV-0045) e quando è stato accettato. */
 function etichettaPreventivo(p: PreventivoInviato | undefined, id?: string): string {
@@ -486,6 +523,8 @@ function baseDiProgetto(d: DatiFonti, l: Lavoro) {
     preventivo: etichettaPreventivo(prev, l.preventivoId),
     // la fascia del preventivo apre il preventivo (06/11/2026)
     _linkPrimo: prev ? `/preventivi?apri=${prev.id}` : undefined,
+    // più aziende nel report (06/11/2026): i preventivi in fila per azienda
+    _ordine_preventivo: `${l.cliente ?? ""}|${prev?.accettatoAt ?? ""}|${l.preventivoId ?? "~"}`,
     // i giri mensili: il loro mese e se sono chiusi (06/11/2026)
     _giroMese: l.numeroGiro != null ? l.mese : undefined,
     _giroChiuso: progettoChiuso(l),
@@ -528,9 +567,11 @@ function righeAgenda(d: DatiFonti): Record<string, unknown>[] {
       .map((n) => ({ testo: n.testo, at: n.createdAt, chi: n.creatoDaNome }));
   const gruppo = (azienda: string) => ({
     cliente: azienda,
-    preventivo: "Appuntamenti e compiti",
+    // per azienda: con più aziende nel report non si mescolano
+    preventivo: `Appuntamenti e compiti · ${azienda}`,
     progetto: `Appuntamenti e compiti · ${azienda}`,
     _ordine: "~", // in fondo
+    _ordine_preventivo: `${azienda}|~`,
     statoProgetto: "",
     consegna: "",
     noteClientePed: "",
@@ -933,6 +974,10 @@ export const FONTI: FonteReport[] = [
       { id: "sezione", nome: "Sezione", tipo: "testo" },
       { id: "step", nome: "Step e/o PED", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
+      // 06/11/2026: il semaforo della scadenza del progetto, per filtrare
+      // gli urgenti (Urgente = rosso o scaduto)
+      { id: "urgente", nome: "Urgente", tipo: "testo" },
+      { id: "semaforo", nome: "Semaforo", tipo: "testo" },
       { id: "okCliente", nome: "Ok del cliente", tipo: "testo" },
       { id: "notaCliente", nome: "Nota del cliente sulla riga", tipo: "testo" },
       { id: "quando", nome: "Fatto il", tipo: "data" },
@@ -943,7 +988,7 @@ export const FONTI: FonteReport[] = [
       { id: "noteProgetto", nome: "Note del progetto", tipo: "testo", nota: true, largo: true },
       { id: "noteStep", nome: "Note dello step", tipo: "testo", nota: true },
     ],
-    righe: (d) => [
+    righe: (d) => conUrgenza([
       ...d.lavori.flatMap((l) => {
         const { base, piano, conPed } = baseDiProgetto(d, l);
         const step: Record<string, unknown>[] = (l.sezioni ?? []).flatMap((sez) =>
@@ -1022,7 +1067,7 @@ export const FONTI: FonteReport[] = [
       // appuntamenti e compiti (05/11/2026): ci sono, ma si vedono solo se
       // il report li chiede («Includi appuntamenti e compiti»)
       ...righeAgenda(d),
-    ],
+    ]),
   },
 
   {
@@ -1806,7 +1851,9 @@ export function eseguiReport(
     });
 
     const ordineDi = (b?: Banco) => {
-      const o = (b?.righe ?? []).map((r) => r._ordine).filter((x): x is string => typeof x === "string");
+      const o = (b?.righe ?? [])
+        .map((r) => r[`_ordine_${campo}`] ?? r._ordine)
+        .filter((x): x is string => typeof x === "string");
       return o.length ? o.sort()[0] : null;
     };
     const gruppi: GruppoReport[] = [...banco.entries()]
