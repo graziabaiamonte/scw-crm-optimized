@@ -9,6 +9,9 @@
 import { useEffect } from "react";
 import { useChiSei } from "@/lib/team-store";
 import { useCompiti } from "@/lib/compiti-store";
+import { useCosti } from "@/lib/costi-store";
+import { getContatto } from "@/lib/contatti-store";
+import { allineaPagamentiFornitori } from "@/lib/pagamenti-fornitori";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
 import {
   STEFANO_ID,
@@ -20,13 +23,14 @@ import {
 export function MotoreScadenziario() {
   const chiSei = useChiSei();
   if (chiSei?.id !== STEFANO_ID) return null;
-  return <Motore />;
+  return <Motore nome={chiSei.nome} />;
 }
 
-function Motore() {
+function Motore({ nome }: { nome: string }) {
   const attivita = useAttivitaScadenze();
   const esecuzioni = useEsecuzioniScadenze();
   const compiti = useCompiti();
+  const costi = useCosti();
   // finché il CRM sta scaricando dal database non si tocca niente: con una
   // copia locale indietro si rimetterebbe «da fare» un compito appena
   // spuntato da qualcuno
@@ -37,9 +41,17 @@ function Motore() {
     process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" ? fase === "attiva" : true;
   useEffect(() => {
     if (!pronto) return;
-    const t = setTimeout(() => allineaCompitiScadenziario(), 1500);
+    const t = setTimeout(() => {
+      // 07/11/2026: prima i pagamenti ai fornitori (costi «da pagare entro»
+      // → scadenze), poi le scadenze → compiti nel calendario
+      allineaPagamentiFornitori(costi, (id) => {
+        const a = getContatto(id);
+        return a ? a.azienda || a.nome : "";
+      }, nome);
+      allineaCompitiScadenziario();
+    }, 1500);
     return () => clearTimeout(t);
-  }, [attivita, esecuzioni, compiti, pronto]);
+  }, [attivita, esecuzioni, compiti, costi, pronto, nome]);
 
   useEffect(() => {
     if (!pronto) return;

@@ -41,6 +41,19 @@ export type Costo = {
   /** SI RIPETE OGNI MESE (25/10/2026, blocco 116): un abbonamento, dal
    *  mese della data fino alla fine del contratto (o fino a oggi) */
   ogniMese?: boolean;
+  /** IL CONTO DEL CLIENTE (07/11/2026, blocco 125): chi l'ha fatto e la sua
+   *  fattura; per una partita IVA le ore × la tariffa (l'importo è il loro
+   *  prodotto); il pagamento al fornitore: «da pagare entro» mette il
+   *  promemoria nello scadenziario e nel calendario di Stefano. La
+   *  descrizione dice cosa ha fatto. */
+  fornitore?: string;
+  fattura?: string;
+  ore?: number;
+  tariffa?: number;
+  /** "YYYY-MM-DD" */
+  pagareEntro?: string;
+  /** "YYYY-MM-DD": vuoto = non ancora pagato al fornitore */
+  pagatoIl?: string;
   creatoDaId?: string;
   creatoDaNome?: string;
   createdAt: string;

@@ -3,6 +3,7 @@
 // 💶 I NUMERI DELL'ECONOMIA, UNA VOLTA SOLA (25/10/2026): le voci da
 // incassare e le ore (con acquisti e costi extra) calcolate come nel report
 // Redditività, per chi le mostra altrove (la commessa, la Control Room).
+import { useMovimenti } from "@/lib/movimenti-store";
 import { useMemo } from "react";
 import { useTeam } from "@/lib/team-store";
 import { useContatti } from "@/lib/contatti-store";
@@ -28,11 +29,12 @@ export function useEconomiaCompleta() {
   const servizi = useServizi();
   const costiOrari = useCostiOrari();
   const incassi = useIncassi();
+  const movimenti = useMovimenti();
   const modalita = useModalitaPagamento();
   const costi = useCosti();
   const tutteVoci = useMemo(
-    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita }),
-    [preventivi, lavori, incassi, aziende, servizi, modalita],
+    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita, movimenti }),
+    [preventivi, lavori, incassi, aziende, servizi, modalita, movimenti],
   );
   const tutteOre = useMemo(
     () => [
@@ -41,5 +43,5 @@ export function useEconomiaCompleta() {
     ],
     [lavori, tempi, eventi, compiti, aziende, costiOrari, team, tutteVoci, preventivi, servizi, costi],
   );
-  return { tutteVoci, tutteOre, preventivi, lavori, servizi };
+  return { tutteVoci, tutteOre, preventivi, lavori, servizi, tempi, aziende, movimenti, costi, team };
 }

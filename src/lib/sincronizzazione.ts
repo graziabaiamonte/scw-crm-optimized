@@ -1119,6 +1119,13 @@ const TABELLE: Tabella[] = [
       ["preventivoId", "preventivo_id"],
       ["rigaId", "riga_id"],
       ["ogniMese", "ogni_mese", false], // blocco 116
+      // 07/11/2026 (blocco 125): chi, fattura, ore × tariffa, pagamento al fornitore
+      ["fornitore", "fornitore"],
+      ["fattura", "fattura"],
+      ["ore", "ore"],
+      ["tariffa", "tariffa"],
+      ["pagareEntro", "pagare_entro"],
+      ["pagatoIl", "pagato_il"],
       ...FIRMA,
     ],
   },
@@ -1171,6 +1178,26 @@ const TABELLE: Tabella[] = [
       ["importoPagato", "importo_pagato"],
       ["pagatoIl", "pagato_il"],
       ["nota", "nota"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+  // ── IL CONTO DEL CLIENTE (07/11/2026, blocco 125): gli incassi come
+  // arrivano (un bonifico, una fattura), distribuiti dal CRM sulle voci.
+  // Solo la Proprietà, come gli incassi.
+  {
+    chiave: "crm-movimenti",
+    tabella: "movimenti",
+    soloRuoli: ["admin"],
+    colonne: [
+      ...BASE,
+      ["aziendaId", "azienda_id"],
+      ["data", "data"],
+      ["importo", "importo"],
+      ["fattura", "fattura"],
+      ["metodo", "metodo"],
+      ["nota", "nota"],
+      ["assegnazioni", "assegnazioni", []],
       ["aggiornatoAt", "aggiornato_at"],
       ...FIRMA,
     ],

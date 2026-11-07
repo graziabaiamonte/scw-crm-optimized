@@ -47,3 +47,19 @@ body {
 .input::placeholder {
   color: #94a3b8; /* slate-400 */
 }
+/* Il campo piccolo dei moduli veloci (conto del cliente, 07/11/2026). */
+.input-mini {
+  border-radius: 0.375rem;
+  border: 1px solid #e2e8f0; /* slate-200 */
+  background: #fff;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  color: #0f172a; /* slate-900 */
+}
+.input-mini:focus {
+  outline: 2px solid #0f172a;
+  outline-offset: -1px;
+}
+.input-mini::placeholder {
+  color: #94a3b8; /* slate-400 */
+}

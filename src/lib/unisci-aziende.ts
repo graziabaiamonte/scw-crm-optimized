@@ -31,6 +31,7 @@ import { spostaAziendaInCompiti } from "@/lib/compiti-store";
 import { spostaAziendaInScadenziario } from "@/lib/scadenziario";
 import { spostaAziendaInTicket } from "@/lib/tickets-store";
 import { spostaAziendaInCosti } from "@/lib/costi-store";
+import { spostaAziendaInMovimenti } from "@/lib/movimenti-store";
 import { spostaAziendaInContratti } from "@/lib/contratti-store";
 import { spostaAziendaInDocumenti } from "@/lib/documenti-store";
 import { spostaAziendaInNoteDiario } from "@/lib/note-diario-store";
@@ -58,6 +59,7 @@ const PASSI: [string, string, Passo][] = [
   ["scadenza", "scadenze", spostaAziendaInScadenziario],
   ["comunicazione", "comunicazioni", spostaAziendaInTicket],
   ["costo", "costi", spostaAziendaInCosti],
+  ["incasso", "incassi", spostaAziendaInMovimenti],
   ["contratto", "contratti", spostaAziendaInContratti],
   ["documento collegato", "documenti collegati", spostaAziendaInDocumenti],
   ["nota del calendario", "note del calendario", spostaAziendaInNoteDiario],

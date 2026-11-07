@@ -414,6 +414,64 @@ export function salvaDettagliSpunta(
   );
 }
 
+// ── I PAGAMENTI AI FORNITORI (07/11/2026) ────────────────────────────────
+// Un costo «da pagare entro» diventa un'attività con l'id deciso da fuori
+// (`costo:<id del costo>`), così due finestre aperte scrivono la stessa.
+// Vedi pagamenti-fornitori.ts.
+export const leggiAttivitaScadenze = () => attivitaStore.read();
+export const leggiEsecuzioniScadenze = () => esecuzioniStore.read();
+
+/** Crea o aggiorna un'attività con il suo id; scrive solo se cambia qualcosa. */
+export function salvaAttivitaConId(
+  dati: Omit<AttivitaScadenza, "createdAt" | "aggiornatoAt" | "creatoDaId" | "creatoDaNome">,
+): boolean {
+  const tutte = attivitaStore.read();
+  const prima = tutte.find((a) => a.id === dati.id);
+  const ora = new Date().toISOString();
+  if (prima) {
+    const cambiato = (Object.keys(dati) as (keyof typeof dati)[]).some(
+      (k) => JSON.stringify(prima[k] ?? null) !== JSON.stringify(dati[k] ?? null),
+    );
+    if (!cambiato) return false;
+    attivitaStore.write(tutte.map((a) => (a.id === dati.id ? { ...a, ...dati, aggiornatoAt: ora } : a)));
+    return true;
+  }
+  const chi = chiSeiAdesso();
+  attivitaStore.write([
+    { ...dati, createdAt: ora, aggiornatoAt: ora, creatoDaId: chi?.id, creatoDaNome: chi?.nome },
+    ...tutte,
+  ]);
+  return true;
+}
+
+/** Spunta «fatto» la scadenza una tantum di un'attività (anche in calendario). */
+export function spuntaUnaTantum(a: AttivitaScadenza, fattoIl: string, riferimento?: string) {
+  const chi = chiSeiAdesso();
+  scriviEsecuzione({
+    id: `${a.id}__U`,
+    attivitaId: a.id,
+    titolo: a.titolo,
+    area: a.area,
+    periodo: "U",
+    scadenza: a.data ?? fattoIl.slice(0, 10),
+    stato: "fatto",
+    fattoIl,
+    fattoDaId: chi?.id,
+    fattoDaNome: chi?.nome,
+    riferimento: riferimento?.trim() || undefined,
+    importo: a.importo,
+  });
+  applicaCompitiScadenziario({ fatti: [{ id: idCompito(a.id, "U"), fatto: true }] });
+}
+
+/** Toglie la spunta della scadenza una tantum (torna da fare, anche in calendario). */
+export function togliSpuntaUnaTantum(attivitaId: string) {
+  const key = `${attivitaId}__U`;
+  if (!esecuzioniStore.read().some((e) => e.id === key)) return;
+  esecuzioniStore.write(esecuzioniStore.read().filter((e) => e.id !== key));
+  applicaCompitiScadenziario({ fatti: [{ id: idCompito(attivitaId, "U"), fatto: false }] });
+}
+
 function scriviEsecuzione(e: EsecuzioneScadenza) {
   const tutte = esecuzioniStore.read().filter((x) => x.id !== e.id);
   esecuzioniStore.write([e, ...tutte]);

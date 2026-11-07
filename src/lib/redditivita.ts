@@ -48,6 +48,7 @@ import {
   type ModalitaPagamento,
 } from "@/lib/modalita-pagamento-store";
 import type { CostoOrario, Incasso } from "@/lib/economia-store";
+import type { Movimento } from "@/lib/movimenti-store";
 
 export const COSTO_ORARIO_BASE = 35;
 
@@ -98,6 +99,10 @@ export type OraLavoro = {
   pagamento?: PagamentoOra;
   /** un costo esterno (acquisto o costo extra), non un'ora di lavoro */
   esterno?: boolean;
+  /** LE ORE ESTERNE (07/11/2026): le ore di una partita IVA o di un
+   *  fornitore scritte nel costo. Restano separate dai `minuti` del team
+   *  (decisione dell'utente) e si sommano solo nel «totale ore». */
+  minutiEsterni?: number;
 };
 
 export type PagamentoOra = "pagato" | "prima" | "non_pagato" | "nessuno";
@@ -289,6 +294,8 @@ export type VoceRicavo = {
   nota?: string;
   /** l'ordine della riga nel preventivo, per elencarle come nel documento */
   ordineRiga: number;
+  /** quando è stato accettato il preventivo: l'ordine della distribuzione */
+  ordinePreventivo?: string;
 };
 
 const arrot = (n: number) => Math.round(n * 100) / 100;
@@ -315,6 +322,9 @@ export function vociDiRicavo(d: {
   servizi: Servizio[];
   /** le modalità di pagamento (25/10/2026, fase 3): dividono le una tantum */
   modalita?: ModalitaPagamento[];
+  /** IL CONTO DEL CLIENTE (07/11/2026): con i movimenti il pagato di ogni
+   *  voce viene dalla loro distribuzione, non più dalla spunta voce per voce */
+  movimenti?: Movimento[];
 }): VoceRicavo[] {
   const incassi = new Map(d.incassi.map((i) => [i.id, i]));
   const aziende = new Map(d.aziende.map((a) => [a.id, a]));
@@ -341,7 +351,7 @@ export function vociDiRicavo(d: {
         const id = `${rigaId}:${periodo}`;
         const inc = incassi.get(id);
         const dovuto = inc?.importoDovuto ?? dovutoCalcolato;
-        const pagato = inc?.importoPagato ?? 0;
+        const pagato = d.movimenti ? 0 : (inc?.importoPagato ?? 0);
         out.push({
           id,
           preventivoId: p.id,
@@ -359,9 +369,10 @@ export function vociDiRicavo(d: {
           dovuto,
           pagato,
           stato: statoDi(dovuto, pagato),
-          pagatoIl: inc?.pagatoIl,
+          pagatoIl: d.movimenti ? undefined : inc?.pagatoIl,
           nota: inc?.nota,
           ordineRiga,
+          ordinePreventivo: p.accettatoAt ?? p.data,
         });
       };
       const ogni = (passo: number) => {
@@ -423,6 +434,174 @@ export function vociDiRicavo(d: {
       }
     });
   }
+  return d.movimenti ? distribuisciMovimenti(out, d.movimenti).voci : out;
+}
+
+// ── IL CONTO DEL CLIENTE: LA DISTRIBUZIONE DEGLI INCASSI (07/11/2026) ─────
+/** Un pezzo di un movimento finito su una voce da incassare. */
+export type QuotaMovimento = {
+  movimentoId: string;
+  voceId: string;
+  importo: number;
+  data: string;
+  /** dato a mano (la voce scelta) o dal CRM (la più vecchia) */
+  aMano: boolean;
+};
+
+/**
+ * DOVE VA OGNI INCASSO (07/11/2026, deciso con l'utente: «proviamo la
+ * distribuzione»). Per ogni cliente:
+ *  1. prima le parti date a mano a una voce (le assegnazioni del movimento,
+ *     anche quelle nate dai pagamenti segnati voce per voce prima di oggi);
+ *  2. il resto di ogni movimento, dal più vecchio, va sulle voci ancora da
+ *     pagare più vecchie: per mese (i mesi futuri dopo, il saldo di un
+ *     lavoro non finito per ultimo), poi per preventivo e ordine di riga.
+ * Quello che avanza è un ANTICIPO (credito del cliente): resta lì e copre
+ * da solo le voci che matureranno, perché tutto si ricalcola ogni volta.
+ */
+export function distribuisciMovimenti(
+  voci: VoceRicavo[],
+  movimenti: Movimento[],
+): { voci: VoceRicavo[]; quote: QuotaMovimento[]; credito: Map<string, number> } {
+  const manca = new Map<string, number>();
+  const perId = new Map<string, VoceRicavo>();
+  const perAzienda = new Map<string, VoceRicavo[]>();
+  for (const v of voci) {
+    if (!v.aziendaId || v.dovuto <= 0) continue;
+    manca.set(v.id, v.dovuto);
+    perId.set(v.id, v);
+    perAzienda.set(v.aziendaId, [...(perAzienda.get(v.aziendaId) ?? []), v]);
+  }
+  for (const vv of perAzienda.values())
+    vv.sort(
+      (a, b) =>
+        (a.mese || "9999").localeCompare(b.mese || "9999") ||
+        (a.ordinePreventivo ?? "").localeCompare(b.ordinePreventivo ?? "") ||
+        a.ordineRiga - b.ordineRiga ||
+        a.periodo.localeCompare(b.periodo),
+    );
+  const pagato = new Map<string, number>();
+  const ultimo = new Map<string, string>();
+  const quote: QuotaMovimento[] = [];
+  const credito = new Map<string, number>();
+  const ordinati = [...movimenti].sort(
+    (a, b) => a.data.localeCompare(b.data) || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""),
+  );
+  const dai = (m: Movimento, voceId: string, q: number, aMano: boolean) => {
+    const quota = arrot(q);
+    if (quota <= 0) return 0;
+    manca.set(voceId, arrot((manca.get(voceId) ?? 0) - quota));
+    pagato.set(voceId, arrot((pagato.get(voceId) ?? 0) + quota));
+    ultimo.set(voceId, m.data);
+    quote.push({ movimentoId: m.id, voceId, importo: quota, data: m.data, aMano });
+    return quota;
+  };
+  // 1) le parti date a mano
+  const avanzo = new Map<string, number>();
+  for (const m of ordinati) {
+    let resto = arrot(Number(m.importo) || 0);
+    for (const a of m.assegnazioni ?? []) {
+      const v = perId.get(a.voceId);
+      if (!v || v.aziendaId !== m.aziendaId) continue; // voce sparita: torna nel resto
+      const q = Math.min(resto, Number(a.importo) || 0, manca.get(v.id) ?? 0);
+      if (q > 0.004) resto = arrot(resto - dai(m, v.id, q, true));
+    }
+    avanzo.set(m.id, resto);
+  }
+  // 2) il resto sul più vecchio
+  for (const m of ordinati) {
+    let resto = avanzo.get(m.id) ?? 0;
+    if (resto <= 0.004) continue;
+    for (const v of perAzienda.get(m.aziendaId) ?? []) {
+      const q = Math.min(resto, manca.get(v.id) ?? 0);
+      if (q > 0.004) resto = arrot(resto - dai(m, v.id, q, false));
+      if (resto <= 0.004) break;
+    }
+    if (resto > 0.004) credito.set(m.aziendaId, arrot((credito.get(m.aziendaId) ?? 0) + resto));
+  }
+  return {
+    voci: voci.map((v) => {
+      const p = pagato.get(v.id) ?? 0;
+      return { ...v, pagato: p, pagatoIl: p > 0 ? ultimo.get(v.id) : undefined, stato: statoDi(v.dovuto, p) };
+    }),
+    quote,
+    credito,
+  };
+}
+
+// ── IL VENDUTO IN BASE AL LAVORO FATTO (07/11/2026) ──────────────────────
+/** Un pezzo di venduto attribuito al mese in cui il lavoro è stato fatto. */
+export type QuotaLavoro = {
+  aziendaId?: string;
+  cliente: string;
+  preventivoId: string;
+  rigaId: string;
+  servizioCodice: string;
+  servizio: string;
+  mese: string;
+  importo: number;
+};
+
+/**
+ * IL VENDUTO «IN BASE AL LAVORO FATTO» (07/11/2026, l'utente le vuole
+ * tutte e due: prima acconto e saldo, accanto questa). I canoni valgono nel
+ * loro mese come sempre. Una voce una tantum si divide sui mesi in cui sono
+ * stati spuntati i suoi step: se a ottobre si è fatto il 30% degli step, a
+ * ottobre va il 30% del prezzo. Gli step non ancora fatti non vanno in
+ * nessun mese. Una voce senza progetti vale tutta nel mese dell'accettazione;
+ * uno step fatto senza data prende il mese in cui il progetto è finito.
+ */
+export function vendutoPerLavoroFatto(voci: VoceRicavo[], lavori: Lavoro[]): QuotaLavoro[] {
+  const perRiga = new Map<string, Lavoro[]>();
+  for (const l of lavori)
+    if (l.rigaId && !eProgettoReport(l)) perRiga.set(l.rigaId, [...(perRiga.get(l.rigaId) ?? []), l]);
+  const out: QuotaLavoro[] = [];
+  const unaTantum = new Map<string, VoceRicavo[]>();
+  for (const v of voci) {
+    if (v.ricorrenza !== "una_tantum") {
+      if (v.mese)
+        out.push({
+          aziendaId: v.aziendaId,
+          cliente: v.cliente,
+          preventivoId: v.preventivoId,
+          rigaId: v.rigaId,
+          servizioCodice: v.servizioCodice,
+          servizio: v.servizio,
+          mese: v.mese,
+          importo: v.dovuto,
+        });
+    } else unaTantum.set(v.rigaId, [...(unaTantum.get(v.rigaId) ?? []), v]);
+  }
+  for (const [rigaId, vv] of unaTantum) {
+    const v0 = vv[0];
+    const totale = vv.reduce((s, v) => s + v.dovuto, 0);
+    if (totale <= 0) continue;
+    const base = {
+      aziendaId: v0.aziendaId,
+      cliente: v0.cliente,
+      preventivoId: v0.preventivoId,
+      rigaId,
+      servizioCodice: v0.servizioCodice,
+      servizio: v0.servizio,
+    };
+    const progetti = perRiga.get(rigaId) ?? [];
+    // i «pezzi» del lavoro: gli step (non saltati); un progetto senza step vale uno
+    const pezzi: (string | null)[] = [];
+    for (const l of progetti) {
+      const ss = stepDi(l).filter((s) => !s.saltato);
+      const fine = progettoChiuso(l) ? meseDi(l.completatoAt) || null : null;
+      if (ss.length === 0) pezzi.push(fine);
+      else for (const s of ss) pezzi.push(s.fatto ? meseDi(s.fattoAt) || fine || meseDi(v0.ordinePreventivo) : null);
+    }
+    if (pezzi.length === 0) {
+      const m = meseDi(v0.ordinePreventivo);
+      if (m) out.push({ ...base, mese: m, importo: arrot(totale) });
+      continue;
+    }
+    const perMese = new Map<string, number>();
+    for (const m of pezzi) if (m) perMese.set(m, (perMese.get(m) ?? 0) + 1);
+    for (const [m, n] of perMese) out.push({ ...base, mese: m, importo: arrot((totale * n) / pezzi.length) });
+  }
   return out;
 }
 
@@ -481,7 +660,8 @@ export function kpiDi(voci: VoceRicavo[], ore: OraLavoro[]) {
   const costoNonPagato = nonPagate.reduce((s, o) => s + o.costo, 0);
   const minutiPrima = ore.filter((o) => o.pagamento === "prima").reduce((s, o) => s + o.minuti, 0);
   const costoEsterno = ore.filter((o) => o.esterno).reduce((s, o) => s + o.costo, 0);
-  return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, costoEsterno, minuti, minutiNonPagati, costoNonPagato, minutiPrima };
+  const minutiEsterni = ore.reduce((s, o) => s + (o.minutiEsterni ?? 0), 0);
+  return { venduto, incassato, daIncassare: Math.max(0, venduto - incassato), costo, costoEsterno, minuti, minutiEsterni, minutiNonPagati, costoNonPagato, minutiPrima };
 }
 
 export type RigaRiepilogo = {
@@ -493,6 +673,8 @@ export type RigaRiepilogo = {
   costo: number;
   /** di cui acquisti e costi extra (25/10/2026, fase 4) */
   costoEsterno?: number;
+  /** ore delle partite IVA e dei fornitori (07/11/2026), a parte dai minuti del team */
+  minutiEsterni?: number;
   venduto: number;
   incassato: number;
   daIncassare: number;
@@ -575,6 +757,7 @@ export function riepiloga(
     r.minuti += o.minuti;
     r.costo += o.costo;
     if (o.esterno) r.costoEsterno = (r.costoEsterno ?? 0) + o.costo;
+    if (o.minutiEsterni) r.minutiEsterni = (r.minutiEsterni ?? 0) + o.minutiEsterni;
     if (o.pagamento === "non_pagato") {
       r.minutiNonPagati = (r.minutiNonPagati ?? 0) + o.minuti;
       r.costoNonPagato = (r.costoNonPagato ?? 0) + o.costo;
@@ -682,12 +865,14 @@ export function costiEsterni(d: {
   const aziende = new Map(d.aziende.map((a) => [a.id, a]));
   const servizi = new Map(d.servizi.map((s) => [s.codice, s]));
   const out: OraLavoro[] = [];
-  const base = (o: Omit<OraLavoro, "mese" | "minuti" | "costoOrario" | "persona" | "esterno" | "pagamento">): OraLavoro => ({
+  const base = (
+    o: Omit<OraLavoro, "mese" | "minuti" | "costoOrario" | "persona" | "esterno" | "pagamento"> & { persona?: string },
+  ): OraLavoro => ({
     ...o,
     mese: meseDi(o.giorno),
     minuti: 0,
     costoOrario: 0,
-    persona: "Acquisti e costi esterni",
+    persona: o.persona ?? "Acquisti e costi esterni",
     esterno: true,
     pagamento: "nessuno",
   });
@@ -747,6 +932,9 @@ export function costiEsterni(d: {
         servizio: riga?.nome ?? TIPO_COSTO_LABELS[c.tipo] ?? "Costo extra",
         lavoro: c.descrizione || TIPO_COSTO_LABELS[c.tipo] || "Costo extra",
         costo: Number(c.importo) || 0,
+        // 07/11/2026: chi l'ha fatto e le sue ore (solo sul primo mese di un abbonamento)
+        ...(c.fornitore ? { persona: `${c.fornitore} (esterno)` } : {}),
+        ...(c.ore && m === primo ? { minutiEsterni: Math.round(c.ore * 60) } : {}),
       }),
     );
   }

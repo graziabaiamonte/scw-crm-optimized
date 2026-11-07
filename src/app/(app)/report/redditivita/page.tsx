@@ -8,22 +8,22 @@
 // non ho tempo da perdere» → in cima i numeri, periodo a un clic, filtri
 // avanzati chiusi, clic su una riga = dettaglio; negli incassi solo ciò
 // che c'è da incassare, una riga per voce, il resto dietro la matita.
+import { useMovimenti } from "@/lib/movimenti-store";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
-  Check,
-  ChevronDown,
   ChevronRight,
   Euro,
   FileDown,
-  Pencil,
   Printer,
   SlidersHorizontal,
   TriangleAlert,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { IlMese } from "@/components/economia/il-mese";
+import { ContiClienti } from "@/components/economia/conti-clienti";
 import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
 import { useCosti } from "@/lib/costi-store";
 import { useRole } from "@/components/role-context";
@@ -39,8 +39,6 @@ import {
   useCostiOrari,
   useIncassi,
   impostaCostoOrario,
-  aggiornaIncasso,
-  segnaPagate,
 } from "@/lib/economia-store";
 import {
   COSTO_ORARIO_BASE,
@@ -64,8 +62,6 @@ import {
   vociDiRicavo,
   type Filtri,
   type RigaRiepilogo,
-  type StatoPagamento,
-  type VoceRicavo,
   type Vista,
 } from "@/lib/redditivita";
 
@@ -91,18 +87,15 @@ const meseMeno = (m: string, n: number) => {
 const giornoIt = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
 
-const STILE_STATO: Record<StatoPagamento, string> = {
-  pagato: "bg-emerald-100 text-emerald-800",
-  parziale: "bg-amber-100 text-amber-800",
-  da_pagare: "bg-red-100 text-red-700",
-  zero: "bg-slate-100 text-slate-500",
-};
 
-type Scheda = "report" | "incassi" | "medi" | "costi";
+// 07/11/2026: «Il mese» (per cliente, si apre sul mese scorso) e «Conti
+// clienti» (incassi come arrivano + costi dei fornitori) al posto delle
+// spunte voce per voce degli «Incassi».
+type Scheda = "mese" | "conti" | "report" | "medi" | "costi";
 
 export default function PaginaRedditivita() {
   const { role } = useRole();
-  const [scheda, setScheda] = useState<Scheda>("report");
+  const [scheda, setScheda] = useState<Scheda>("mese");
 
   if (role !== "admin")
     return (
@@ -123,8 +116,9 @@ export default function PaginaRedditivita() {
         <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
           {(
             [
+              ["mese", "Il mese"],
+              ["conti", "Conti clienti"],
               ["report", "Report"],
-              ["incassi", "Incassi"],
               ["medi", "Costi medi"],
               ["costi", "Costo orario"],
             ] as [Scheda, string][]
@@ -147,8 +141,9 @@ export default function PaginaRedditivita() {
         </Link>
       </div>
 
+      {scheda === "mese" && <IlMese />}
+      {scheda === "conti" && <ContiClienti />}
       {scheda === "report" && <SchedaReport />}
-      {scheda === "incassi" && <SchedaIncassi />}
       {scheda === "medi" && <SchedaCostiMedi />}
       {scheda === "costi" && <SchedaCosti />}
     </div>
@@ -167,10 +162,11 @@ function useEconomia() {
   const servizi = useServizi();
   const costiOrari = useCostiOrari();
   const incassi = useIncassi();
+  const movimenti = useMovimenti();
   const modalita = useModalitaPagamento();
   const tutteVoci = useMemo(
-    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita }),
-    [preventivi, lavori, incassi, aziende, servizi, modalita],
+    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita, movimenti }),
+    [preventivi, lavori, incassi, aziende, servizi, modalita, movimenti],
   );
   // ogni ora sa se il lavoro era già pagato (regola amministrativa non
   // bloccante «si lavora solo se è pagato», 18/10/2026)
@@ -683,283 +679,6 @@ function Campo({ nome, children }: { nome: string; children: React.ReactNode }) 
 }
 
 // ── GLI INCASSI ──────────────────────────────────────────────────────────
-function SchedaIncassi() {
-  const { tutteVoci, accettati, etichettaContratto } = useEconomia();
-  const [aziendaId, setAziendaId] = useState("");
-  const [anchePagati, setAnchePagati] = useState(false);
-  const [futuri, setFuturi] = useState(false);
-  const m = meseOggi();
-
-  const clienti = useMemo(() => {
-    const mm = new Map<string, string>();
-    for (const v of tutteVoci) if (v.aziendaId) mm.set(v.aziendaId, v.cliente);
-    return [...mm].sort((a, b) => a[1].localeCompare(b[1], "it"));
-  }, [tutteVoci]);
-
-  const contratti = useMemo(() => {
-    const per = new Map<string, VoceRicavo[]>();
-    for (const v of tutteVoci) per.set(v.preventivoId, [...(per.get(v.preventivoId) ?? []), v]);
-    return accettati
-      .filter((p) => !aziendaId || p.contattoId === aziendaId)
-      .map((p) => {
-        const voci = per.get(p.id) ?? [];
-        const maturate = voci.filter((v) => v.mese && v.mese <= m);
-        const daIncassare = maturate.reduce((s, v) => s + Math.max(0, v.dovuto - v.pagato), 0);
-        return { p, voci, maturate, daIncassare };
-      })
-      .filter((c) => c.voci.length > 0 && (anchePagati || c.daIncassare > 0))
-      .sort((a, b) => b.daIncassare - a.daIncassare);
-  }, [tutteVoci, accettati, aziendaId, anchePagati, m]);
-  const totale = contratti.reduce((s, c) => s + c.daIncassare, 0);
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-slate-400">Da incassare a oggi</p>
-          <p className={cn("text-2xl font-semibold tabular-nums", totale > 0 ? "text-red-700" : "text-slate-900")}>{euro(totale)}</p>
-        </div>
-        <select value={aziendaId} onChange={(e) => setAziendaId(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs">
-          <option value="">Tutti i clienti</option>
-          {clienti.map(([id, nome]) => (
-            <option key={id} value={id}>{nome}</option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1.5 text-xs text-slate-600">
-          <input type="checkbox" checked={anchePagati} onChange={(e) => setAnchePagati(e.target.checked)} className="h-3.5 w-3.5" />
-          anche i contratti già saldati
-        </label>
-        <label className="flex items-center gap-1.5 text-xs text-slate-600">
-          <input type="checkbox" checked={futuri} onChange={(e) => setFuturi(e.target.checked)} className="h-3.5 w-3.5" />
-          anche i mesi futuri
-        </label>
-      </div>
-      {contratti.length === 0 && (
-        <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm text-slate-500">
-          {anchePagati ? "Nessun contratto." : "Tutto incassato. 👍"}
-        </p>
-      )}
-      <div className="space-y-2">
-        {contratti.map((c) => (
-          <Contratto
-            key={c.p.id}
-            titolo={etichettaContratto(c.p.id)}
-            voci={futuri ? c.voci : c.voci.filter((v) => !v.mese || v.mese <= m)}
-            tutte={c.voci}
-            maturate={c.maturate}
-            daIncassare={c.daIncassare}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Contratto({
-  titolo,
-  voci,
-  tutte,
-  maturate,
-  daIncassare,
-}: {
-  titolo: string;
-  voci: VoceRicavo[];
-  tutte: VoceRicavo[];
-  maturate: VoceRicavo[];
-  daIncassare: number;
-}) {
-  const [aperto, setAperto] = useState(false);
-  const [chiedi, setChiedi] = useState<null | "oggi" | "tutto">(null);
-  const aperte = (insieme: VoceRicavo[]) => insieme.filter((v) => v.stato === "da_pagare" || v.stato === "parziale");
-  const scelte = chiedi === "oggi" ? aperte(maturate) : chiedi === "tutto" ? aperte(tutte) : [];
-  const perRiga = new Map<string, VoceRicavo[]>();
-  for (const v of [...voci].sort((a, b) => a.ordineRiga - b.ordineRiga || a.periodo.localeCompare(b.periodo)))
-    perRiga.set(v.rigaId, [...(perRiga.get(v.rigaId) ?? []), v]);
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <button type="button" onClick={() => setAperto(!aperto)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          {aperto ? <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
-          <span className="truncate text-sm font-semibold text-slate-800">{titolo}</span>
-        </button>
-        <span className={cn("text-sm font-semibold tabular-nums", daIncassare > 0 ? "text-red-700" : "text-emerald-700")}>
-          {daIncassare > 0 ? euro(daIncassare) : "saldato"}
-        </span>
-        {daIncassare > 0 && (
-          <button
-            type="button"
-            onClick={() => setChiedi("oggi")}
-            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700"
-          >
-            <Check className="h-3.5 w-3.5" /> Pagato fino a oggi
-          </button>
-        )}
-      </div>
-      {chiedi && (
-        <div className="flex flex-wrap items-center gap-2 border-t border-emerald-100 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
-          {scelte.length === 0 ? (
-            <span>Già tutto pagato.</span>
-          ) : (
-            <span>
-              Segno pagate <b>{scelte.length} {scelte.length === 1 ? "voce" : "voci"}</b> (mancano {euroPreciso(scelte.reduce((s, v) => s + Math.max(0, v.dovuto - v.pagato), 0))}){chiedi === "tutto" ? ", anche i mesi futuri" : ""}, con la data di oggi?
-            </span>
-          )}
-          {scelte.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                segnaPagate(scelte.map((v) => ({ id: v.id, preventivoId: v.preventivoId, rigaId: v.rigaId, periodo: v.periodo, dovuto: v.dovuto })), oggiIso());
-                setChiedi(null);
-              }}
-              className="rounded-lg bg-emerald-700 px-2.5 py-1 font-medium text-white hover:bg-emerald-800"
-            >
-              Sì
-            </button>
-          )}
-          <button type="button" onClick={() => setChiedi(null)} className="rounded-lg border border-emerald-300 px-2.5 py-1 font-medium">
-            Annulla
-          </button>
-          {chiedi === "oggi" && (
-            <button type="button" onClick={() => setChiedi("tutto")} className="ml-auto underline">
-              tutto il contratto, anche i mesi futuri
-            </button>
-          )}
-        </div>
-      )}
-      {aperto && (
-        <div className="space-y-2 border-t border-slate-100 px-3 py-2">
-          {perRiga.size === 0 && <p className="text-xs text-slate-400">Niente di maturato finora.</p>}
-          {[...perRiga.values()].map((vv) => (
-            <div key={vv[0].rigaId}>
-              <p className="text-xs font-semibold text-slate-600">
-                {vv[0].servizio}
-                <span className="ml-1 font-normal text-slate-400">
-                  {vv[0].ricorrenza === "una_tantum" ? "una tantum" : vv[0].ricorrenza}
-                </span>
-              </p>
-              <div>
-                {vv.map((v) => (
-                  <RigaIncasso key={v.id} v={v} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function RigaIncasso({ v }: { v: VoceRicavo }) {
-  const [modifica, setModifica] = useState(false);
-  const voce = { id: v.id, preventivoId: v.preventivoId, rigaId: v.rigaId, periodo: v.periodo };
-  const pagato = v.stato === "pagato";
-  const numero = (s: string) => {
-    const n = Number(s.replace(",", "."));
-    return s.trim() === "" || !Number.isFinite(n) ? undefined : Math.max(0, Math.round(n * 100) / 100);
-  };
-  return (
-    <div className="border-b border-slate-50 py-1 last:border-0">
-      <div className="flex items-center gap-2 text-sm">
-        <button
-          type="button"
-          onClick={() =>
-            aggiornaIncasso(
-              voce,
-              pagato
-                ? { importoPagato: undefined, pagatoIl: undefined }
-                : { importoPagato: v.dovuto, pagatoIl: v.pagatoIl ?? oggiIso() },
-            )
-          }
-          title={pagato ? "Togli la spunta" : "Pagato per intero"}
-          className={cn(
-            "grid h-5 w-5 shrink-0 place-items-center rounded border",
-            pagato ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 bg-white hover:border-emerald-500",
-          )}
-        >
-          {pagato && <Check className="h-3.5 w-3.5" />}
-        </button>
-        <span className={cn("w-36 shrink-0", pagato ? "text-slate-400" : "text-slate-700")}>
-          {v.etichetta.replace(" (lavoro non ancora finito)", "")}
-          {!v.mese && <span className="ml-1 text-[10px] text-slate-400">(a fine lavoro)</span>}
-        </span>
-        <span className="w-20 shrink-0 text-right tabular-nums text-slate-600">{euroPreciso(v.dovuto)}</span>
-        {v.stato !== "da_pagare" && (
-          <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-semibold", STILE_STATO[v.stato])}>
-            {v.stato === "parziale" ? `mancano ${euroPreciso(v.dovuto - v.pagato)}` : STATO_PAGAMENTO_LABELS[v.stato]}
-          </span>
-        )}
-        {v.pagatoIl && <span className="text-[11px] text-slate-400">{giornoIt(v.pagatoIl)}</span>}
-        {v.nota && !modifica && <span className="truncate text-[11px] italic text-slate-400">{v.nota}</span>}
-        <button
-          type="button"
-          onClick={() => setModifica(!modifica)}
-          title="Importo pagato, data, nota"
-          className="ml-auto rounded p-1 text-slate-300 hover:bg-slate-100 hover:text-slate-600"
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </button>
-      </div>
-      {modifica && (
-        <div className="ml-7 mt-1 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-xs text-slate-500">
-          <label className="flex items-center gap-1">
-            pagato €
-            <input
-              key={`p-${v.pagato}`}
-              defaultValue={v.pagato || ""}
-              placeholder="0"
-              autoFocus
-              onBlur={(e) => {
-                const n = numero(e.target.value);
-                if ((n ?? 0) === v.pagato) return;
-                aggiornaIncasso(voce, { importoPagato: n, pagatoIl: n ? (v.pagatoIl ?? oggiIso()) : undefined });
-              }}
-              className="w-20 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right tabular-nums"
-            />
-          </label>
-          <label className="flex items-center gap-1">
-            il
-            <input
-              type="date"
-              value={v.pagatoIl ?? ""}
-              onChange={(e) => aggiornaIncasso(voce, { pagatoIl: e.target.value || undefined })}
-              className="rounded border border-slate-200 bg-white px-1 py-0.5"
-            />
-          </label>
-          <label className="flex items-center gap-1">
-            dovuto €
-            <input
-              key={`d-${v.dovuto}`}
-              defaultValue={v.dovuto}
-              onBlur={(e) => {
-                const n = numero(e.target.value);
-                if (n === v.dovuto) return;
-                aggiornaIncasso(voce, { importoDovuto: n === undefined || n === v.dovutoCalcolato ? undefined : n });
-              }}
-              className="w-20 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right tabular-nums"
-            />
-          </label>
-          <input
-            key={`n-${v.nota ?? ""}`}
-            defaultValue={v.nota ?? ""}
-            placeholder="nota"
-            onBlur={(e) => {
-              const t = e.target.value.trim();
-              if (t === (v.nota ?? "")) return;
-              aggiornaIncasso(voce, { nota: t || undefined });
-            }}
-            className="min-w-[8rem] flex-1 rounded border border-slate-200 bg-white px-1.5 py-0.5"
-          />
-          <button type="button" onClick={() => setModifica(false)} className="rounded p-0.5 hover:bg-slate-200" aria-label="Chiudi">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── IL COSTO ORARIO ──────────────────────────────────────────────────────
 // ── I COSTI MEDI DEI SERVIZI A TEMPO (25/10/2026) ───────────────────────
 function SchedaCostiMedi() {

@@ -11,6 +11,7 @@
 //   4. da decidere e scadenze dei prossimi 30 giorni
 // Ogni riga porta al preventivo o al progetto. I margini saranno completi
 // con le fasi 3-4 (rate, acquisti, costi extra).
+import { useMovimenti } from "@/lib/movimenti-store";
 import { useMemo } from "react";
 import Link from "next/link";
 import { Gauge } from "lucide-react";
@@ -125,11 +126,12 @@ export default function ControlRoom() {
   const servizi = useServizi();
   const costiOrari = useCostiOrari();
   const incassi = useIncassi();
+  const movimenti = useMovimenti();
   const modalita = useModalitaPagamento();
 
   const tutteVoci = useMemo(
-    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita }),
-    [preventivi, lavori, incassi, aziende, servizi, modalita],
+    () => vociDiRicavo({ preventivi, lavori, incassi, aziende, servizi, modalita, movimenti }),
+    [preventivi, lavori, incassi, aziende, servizi, modalita, movimenti],
   );
   // con le ore viaggiano acquisti e costi extra delle commesse (fase 4)
   const costiExtra = useCosti();
