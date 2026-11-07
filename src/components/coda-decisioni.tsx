@@ -14,7 +14,11 @@ import {
   rispondiSuVoce,
   type Decisione,
 } from "@/lib/coda-decisioni";
-import { segnaDisdetta } from "@/lib/scadenze-contratti";
+import {
+  segnaDisdetta,
+  type SceltaDisdetta as SceltaDisdettaTipo,
+} from "@/lib/scadenze-contratti";
+import { SceltaDisdetta } from "@/components/scelta-disdetta";
 import { addNotifica, addNotificaSeNuova } from "@/lib/notifiche-store";
 import { elencoTeam, useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi } from "@/lib/gruppi-store";
@@ -26,7 +30,10 @@ const ETICHETTA: Record<Decisione["tipo"], string> = {
   privacy: "Licenza privacy",
 };
 
-const proprieta = () => elencoTeam().filter((x) => x.ruolo === "admin").map((x) => x.id);
+const proprieta = () =>
+  elencoTeam()
+    .filter((x) => x.ruolo === "admin")
+    .map((x) => x.id);
 
 export function CodaDecisioni() {
   const preventivi = useArchivioPreventivi();
@@ -34,14 +41,28 @@ export function CodaDecisioni() {
   const team = useTeam();
   const gruppi = useGruppi();
   const [fatto, setFatto] = useState("");
+  // «Sì, ha disdetto» sul contratto: prima si sceglie cosa resta dei lavori
+  // (07/11/2026, come «Disdetta ricevuta» nel preventivo)
+  const [disdetta, setDisdetta] = useState<Decisione | null>(null);
   const decisioni = decisioniDaPrendere(preventivi);
   if (decisioni.length === 0 && !fatto) return null;
+
+  const confermaDisdetta = (d: Decisione, scelta: SceltaDisdettaTipo) => {
+    const r = segnaDisdetta(d.p, team, gruppi, scelta);
+    setDisdetta(null);
+    setFatto(
+      `✓ ${d.p.cliente}: disdetta segnata, il contratto finisce il ${d.data.toLocaleDateString("it-IT")} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
+    );
+  };
 
   const rispondi = (d: Decisione, esito: string) => {
     const chi = { id: chiSei?.id, nome: chiSei?.nome };
     if (d.tipo === "contratto") {
       if (esito === "confermato") confermaRinnovoContratto(d.p, d.perData, chi);
-      else segnaDisdetta(d.p, team, gruppi);
+      else {
+        setDisdetta(d);
+        return;
+      }
     } else if (d.riga?.id) {
       rispondiSuVoce(d.p.id, d.riga.id, {
         perData: d.perData,
@@ -60,21 +81,39 @@ export function CodaDecisioni() {
           href: `/preventivi?apri=${d.p.id}`,
         });
     }
-    setFatto(`✓ ${d.p.cliente}: «${d.risposte.find((r) => r.esito === esito)?.testo}» — segnato.`);
+    setFatto(
+      `✓ ${d.p.cliente}: «${d.risposte.find((r) => r.esito === esito)?.testo}» — segnato.`,
+    );
   };
 
   return (
     <section className="space-y-1.5">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-violet-700">
-        ✋ Da decidere <span className="text-slate-400">· {decisioni.length}</span>
+        ✋ Da decidere{" "}
+        <span className="text-slate-400">· {decisioni.length}</span>
       </h2>
       {fatto && <p className="text-xs text-emerald-700">{fatto}</p>}
+      {disdetta && (
+        <SceltaDisdetta
+          p={disdetta.p}
+          fine={disdetta.data}
+          onAnnulla={() => setDisdetta(null)}
+          onConferma={(scelta) => confermaDisdetta(disdetta, scelta)}
+        />
+      )}
       <ul className="space-y-2">
         {decisioni.map((d) => (
-          <li key={d.id} className="space-y-1.5 rounded-xl border border-violet-200 bg-violet-50/60 p-3 text-sm">
+          <li
+            key={d.id}
+            className="space-y-1.5 rounded-xl border border-violet-200 bg-violet-50/60 p-3 text-sm"
+          >
             <p className="text-[11px] font-medium uppercase tracking-wide text-violet-700">
-              {ETICHETTA[d.tipo]} · {d.giorni === 0 ? "oggi" : `fra ${d.giorni} giorni`}
-              <Link href={`/preventivi?apri=${d.p.id}`} className="ml-2 normal-case text-blue-700 hover:underline">
+              {ETICHETTA[d.tipo]} ·{" "}
+              {d.giorni === 0 ? "oggi" : `fra ${d.giorni} giorni`}
+              <Link
+                href={`/preventivi?apri=${d.p.id}`}
+                className="ml-2 normal-case text-blue-700 hover:underline"
+              >
                 apri il preventivo
               </Link>
             </p>
@@ -98,8 +137,12 @@ export function CodaDecisioni() {
             </div>
             {d.tipo !== "privacy" && (
               <p className="text-[11px] text-slate-500">
-                Senza risposta, il {d.data.toLocaleDateString("it-IT")} si rinnova lo stesso
-                {d.tipo === "contratto" ? " (segnato «rinnovato senza conferma»)" : ""}.
+                Senza risposta, il {d.data.toLocaleDateString("it-IT")} si
+                rinnova lo stesso
+                {d.tipo === "contratto"
+                  ? " (segnato «rinnovato senza conferma»)"
+                  : ""}
+                .
               </p>
             )}
           </li>
@@ -115,7 +158,8 @@ export function AvvisoDecisioni() {
   const preventivi = useArchivioPreventivi();
   const { role } = useRole();
   const fase = useSincronizzazione().fase;
-  const pronto = process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" ? fase === "attiva" : true;
+  const pronto =
+    process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" ? fase === "attiva" : true;
   useEffect(() => {
     if (!pronto || role !== "admin") return;
     const t = setTimeout(() => {
