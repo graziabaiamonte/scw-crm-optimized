@@ -84,6 +84,10 @@ export type Opportunita = {
   fase?: FaseOpportunita;
   motivoPerdita?: string;
   note?: string;
+  /** quanto vale in euro, anche a occhio (08/11/2026, blocco 126) */
+  valore?: number;
+  /** da dove arriva il contatto: passaparola, sito, fiera… (blocco 126) */
+  fonte?: string;
   /** il preventivo che l'ha chiusa, se c'è */
   preventivoId?: string;
   apertaIl: string; // ISO

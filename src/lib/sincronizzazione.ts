@@ -573,6 +573,9 @@ const TABELLE: Tabella[] = [
       ["preventivoId", "preventivo_id"],
       ["apertaIl", "aperta_il"],
       ["chiusaIl", "chiusa_il"],
+      // 08/11/2026 (blocco 126): la lavagna delle trattative
+      ["valore", "valore"],
+      ["fonte", "fonte"],
       ...FIRMA,
     ],
   },

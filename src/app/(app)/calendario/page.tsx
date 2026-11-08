@@ -131,6 +131,7 @@ import {
 } from "@/components/domanda-ore";
 import { PannelloTimer } from "@/components/timer-step";
 import { AssegnatoA, personeDa } from "@/components/assegnato-a";
+import { AvvisoSovrapposizioni } from "@/components/avviso-sovrapposizioni";
 import {
   useMotiviDuplica,
   MOTIVI_DUPLICA_DI_PARTENZA,
@@ -4086,6 +4087,16 @@ function NuovoAppuntamentoForm({
         onChange={setPersone}
         label="Chi partecipa"
         hint="Chi è qui riceve l'invito con la notifica e se lo vede in calendario. Vale anche un gruppo di lavoro."
+      />
+      {/* ⚠️ A QUELL'ORA C'È GIÀ (08/11/2026): guarda anche il calendario
+          vendite, per me e per chi partecipa */}
+      <AvvisoSovrapposizioni
+        quando={quando || undefined}
+        durataMin={minuti}
+        persone={[
+          ...(chiSei?.id ? [chiSei.id] : []),
+          ...personeDa(persone, gruppi),
+        ]}
       />
       <SceltaRicorrenza
         cadenza={cadenza}

@@ -39,7 +39,6 @@ import {
   Search,
   TrendingUp,
   RotateCcw,
-  Sparkles,
   Wrench,
   Flag,
   ArrowRight,
@@ -60,7 +59,6 @@ import { usePersone } from "@/lib/persone-store";
 import { useContatti, relazioneDi, zoneVisibili } from "@/lib/contatti-store";
 import {
   useTutteInterazioni,
-  ultimoStepFatto,
   TIPI_INTERAZIONE,
   TIPO_INTERAZIONE_LABELS,
   type Interazione,
@@ -69,9 +67,6 @@ import {
 import {
   useOpportunita,
   opportunitaDi,
-  faseDi,
-  FASE_LABELS,
-  FASE_BADGE,
   type Opportunita,
 } from "@/lib/opportunita-store";
 import { useAreeOperative } from "@/lib/aree-operative-store";
@@ -85,6 +80,8 @@ import {
   apriOpportunita,
 } from "@/lib/vendite";
 import { TimelineOpportunita } from "@/components/timeline-opportunita";
+import { LavagnaTrattative } from "@/components/vendite/lavagna-trattative";
+import { AvvisoSovrapposizioni } from "@/components/avviso-sovrapposizioni";
 import {
   ICONA_INTERAZIONE,
   SceltaOpportunita,
@@ -208,22 +205,23 @@ function Pagina() {
   const [apertoId, setApertoId] = useState<string | null>(null);
   // la casella del mese aperta per intero («+N altri»)
   const [giornoAperto, setGiornoAperto] = useState("");
-  // senza filtro: le timeline di TUTTE le opportunità aperte, a gruppi di 10
-  const [timelineTutte, setTimelineTutte] = useState(false);
   // UNA SOLA TIMELINE, QUELLA CHE MI SERVE (11/09/2026, richiesta
   // dell'utente): col calendario pulito sopra, si clicca un appuntamento e
   // compare la sua striscia; cliccandone un altro, prende il posto della
   // precedente. Qui si tiene l'opportunità dell'ultimo step toccato.
   const [oppSingola, setOppSingola] = useState("");
-  const [quanteTimeline, setQuanteTimeline] = useState(10);
 
   // ── L'ALTRO CALENDARIO (18/09/2026, richiesta dell'utente) ────────────
   // Chi vende e produce insieme deve fissare un appuntamento sapendo se in
   // quell'ora ha già un impegno di produzione. Con la spunta si vedono
   // anche quelli, in grigio: solo per guardare, e si aprono di là. La
   // spunta resta ricordata sul browser.
+  // 08/11/2026: ACCESA DI SERIE e con le SOLE MIE cose (le mie call, la
+  // supervision, i miei compiti): serve a sapere se io sono libero. Chiave
+  // nuova, così si accende anche a chi l'aveva lasciata spenta.
   const [ancheProduzione, setAncheProduzione] = useSpuntaRicordata(
-    "crm-vendite-anche-produzione",
+    "crm-vendite-mia-produzione",
+    true,
   );
   const produzioneTutta = useImpegniProduzione();
   const [prodAperto, setProdAperto] = useState<ImpegnoProduzione | null>(null);
@@ -396,12 +394,8 @@ function Pagina() {
   // scopo è vedere l'ora occupata)
   const produzione = ancheProduzione
     ? produzioneTutta.filter((p) => {
-        if (
-          soloMiei &&
-          p.proprietari.length > 0 &&
-          !p.proprietari.includes(chiSei?.id ?? "")
-        )
-          return false;
+        // solo le mie: lo scopo è vedere quando IO sono occupato
+        if (!p.proprietari.includes(chiSei?.id ?? "")) return false;
         if (q) {
           const testo = [p.titolo, p.sottotitolo, TIPO_IMPEGNO_LABELS[p.tipo]]
             .join(" ")
@@ -502,10 +496,13 @@ function Pagina() {
         aziendaId: personaId ? undefined : aziendaId || undefined,
       })
     : [];
-  const oppAperte = opps
+  const oppMie = opps.filter(
+    (o) => !soloMiei || !o.creatoDaId || o.creatoDaId === chiSei?.id,
+  );
+  const oppAperte = oppMie
     .filter((o) => o.stato === "aperta")
-    .filter((o) => !soloMiei || !o.creatoDaId || o.creatoDaId === chiSei?.id)
     .sort((a, b) => b.apertaIl.localeCompare(a.apertaIl));
+  const oppChiuse = oppMie.filter((o) => o.stato !== "aperta");
   const areeLibere = aree.filter(
     (a) => !oppFiltro.some((o) => o.areaId === a.id && o.stato === "aperta"),
   );
@@ -527,9 +524,9 @@ function Pagina() {
             <TrendingUp className="h-6 w-6" /> Vendite
           </h1>
           <p className="text-sm text-slate-500">
-            Gli step coi contatti a freddo: fatti e in programma, mese per
-            mese. Con «Anche la produzione» vedi pure gli impegni
-            dell&apos;altro calendario, solo per guardare.
+            Le trattative a colpo d&apos;occhio e, sotto, il calendario degli
+            appuntamenti. In grigio i tuoi impegni del calendario operativo
+            (call, supervision, compiti), per non accavallarli.
           </p>
         </div>
         <button
@@ -607,7 +604,7 @@ function Pagina() {
           <button
             type="button"
             onClick={() => setAncheProduzione(!ancheProduzione)}
-            title="Mostra anche gli impegni del calendario di produzione (solo per guardare: si lavorano di là)"
+            title="Mostra in grigio i TUOI impegni del calendario operativo (solo per guardare: si lavorano di là)"
             className={cn(
               "inline-flex items-center gap-1 rounded-lg border border-dashed px-3 py-2 text-xs font-medium",
               ancheProduzione
@@ -616,7 +613,7 @@ function Pagina() {
             )}
           >
             <Wrench className="h-3.5 w-3.5" />
-            Anche la produzione
+            I miei impegni
           </button>
           {(personaId || aziendaId || cerca) && (
             <button
@@ -691,71 +688,27 @@ function Pagina() {
           )}
         </section>
       ) : (
-        <section className="rounded-xl border border-slate-200 bg-white p-3">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
-            <Sparkles className="h-4 w-4 text-slate-400" /> Opportunità aperte
-            <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[11px] text-white">
-              {oppAperte.length}
-            </span>
-            <span className="text-xs font-normal text-slate-400">
-              il quadro d&apos;insieme: dove siamo con ognuno
-            </span>
-            {oppAperte.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setTimelineTutte(!timelineTutte)}
-                className="ml-auto rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
-              >
-                {timelineTutte ? "Nascondi le timeline" : "Vedi le timeline"}
-              </button>
-            )}
-          </h2>
-          {oppAperte.length > 0 && (
-            <ul className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-              {oppAperte.slice(0, 12).map((o) => {
-                const ultimo = ultimoStepFatto(tutte, { opportunitaId: o.id });
-                return (
-                  <li key={o.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (o.personaId) setPersonaId(o.personaId);
-                        else if (o.aziendaId) setAziendaId(o.aziendaId);
-                        setOppEvidenziata(o.id);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-lg border border-slate-100 px-2 py-1 text-left hover:bg-slate-50"
-                    >
-                      <span className="shrink-0 rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                        {o.areaNome}
-                      </span>
-                      <span
-                        className={cn(
-                          "shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium",
-                          FASE_BADGE[faseDi(o)],
-                        )}
-                      >
-                        {FASE_LABELS[faseDi(o)]}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-xs text-slate-700">
-                        {o.personaNome ?? o.aziendaNome}
-                        <span className="text-slate-400">
-                          {ultimo
-                            ? ` · ${TIPO_INTERAZIONE_LABELS[ultimo.tipo]} ${new Date(ultimo.data).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })}`
-                            : " · nessuno step ancora"}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {/* UNA SOLA, QUELLA DELLO STEP APPENA TOCCATO (11/09/2026).
-              Col calendario pulito sopra, si clicca un appuntamento e
-              compare la sua striscia; cliccandone un altro, prende il
-              posto della precedente. */}
-          {!timelineTutte && singola && (
-            <div className="mt-3 space-y-1">
+        // 🗂️ LA LAVAGNA DELLE TRATTATIVE (08/11/2026): al posto
+        // dell'elenco delle aperte e delle timeline in fila
+        <div className="space-y-2">
+          <LavagnaTrattative
+            opps={oppAperte}
+            chiuse={oppChiuse}
+            tutte={tutte}
+            mostraChi={vedeTutto && !soloMiei}
+            persone={personeOpzioni}
+            aziende={aziendeVisibili}
+            onApri={(o) => {
+              if (o.personaId) setPersonaId(o.personaId);
+              else if (o.aziendaId) setAziendaId(o.aziendaId);
+              setOppEvidenziata(o.id);
+            }}
+            onNuovoPasso={(o) => setNuovo({ opp: o })}
+          />
+          {/* UNA SOLA, QUELLA DELLO STEP APPENA TOCCATO (11/09/2026):
+              si clicca un appuntamento e compare la sua striscia */}
+          {singola && (
+            <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3">
               <div className="flex items-center gap-2 text-[11px] text-slate-500">
                 <span>
                   La storia di{" "}
@@ -783,37 +736,7 @@ function Pagina() {
               />
             </div>
           )}
-
-          {/* LE TIMELINE DI TUTTI (11/09/2026): senza scegliere nessuno, in
-              fila, per vedere a che punto è ognuno. Poche per volta, così
-              la pagina resta leggera anche con cento opportunità aperte. */}
-          {timelineTutte && oppAperte.length > 0 && (
-            <div className="mt-3 space-y-2">
-              {oppAperte.slice(0, quanteTimeline).map((o) => (
-                <TimelineOpportunita
-                  key={o.id}
-                  opp={o}
-                  step={tutte.filter((i) => i.opportunitaId === o.id)}
-                  onNuovoStep={(opp) => setNuovo({ opp })}
-                  onApriStep={(s) => {
-                    setAncora(new Date(s.data));
-                    apriStep(s);
-                  }}
-                />
-              ))}
-              {oppAperte.length > quanteTimeline && (
-                <button
-                  type="button"
-                  onClick={() => setQuanteTimeline(quanteTimeline + 10)}
-                  className="w-full rounded-lg border border-dashed border-slate-200 py-2 text-xs font-medium text-slate-500 hover:bg-slate-50"
-                >
-                  Mostra altre {Math.min(10, oppAperte.length - quanteTimeline)}{" "}
-                  di {oppAperte.length}
-                </button>
-              )}
-            </div>
-          )}
-        </section>
+        </div>
       )}
 
       {/* ── LA SETTIMANA ── */}
@@ -1543,6 +1466,10 @@ function NuovoStep({
             </select>
           </label>
         </div>
+        <AvvisoSovrapposizioni
+          quando={quando || undefined}
+          durataMin={durata}
+        />
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-slate-500">
             Due parole (facoltativo)
