@@ -119,7 +119,7 @@ export function applicaSpostamento(s: Spostamento): boolean {
 // Gli step di prima che restano nel prodotto per gli altri clienti, ma che
 // AlGranaio non fa: per lui «non previsti».
 // 10/11/2026 sera: l'utente ha deciso che quegli step vecchi non servono a
-// NESSUNO: tolti dai prodotti col blocco 129, quindi qui non c'è più niente
+// NESSUNO: tolti dai prodotti col blocco 130, quindi qui non c'è più niente
 // da segnare «non previsto» per AlGranaio (si tolgono da soli con
 // «Aggiorna», tranne quelli già lavorati).
 const TOLTI_ALGRANAIO: Record<string, [string, string][]> = {};
