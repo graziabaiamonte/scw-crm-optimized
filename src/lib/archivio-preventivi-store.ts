@@ -20,6 +20,7 @@ import {
   lavoroGiaPartito,
   tagliaLavoriDopo,
   allineaDateDelleVoci,
+  registraStepEsclusi,
 } from "@/lib/lavori-store";
 import { elencoTempiStep, elencoTimerStep } from "@/lib/tempi-step-store";
 import { rimuoviPianiDeiProgetti } from "@/lib/piani-store";
@@ -154,6 +155,16 @@ export type PreventivoInviato = {
   stepDaVerificare?: boolean;
   produzioneAt?: string;
   produzioneDaNome?: string;
+  /**
+   * GLI STEP NON PREVISTI PER QUESTO CLIENTE (10/11/2026, richiesta
+   * dell'utente): nel prodotto ci sono tutti gli step possibili; qui, per
+   * codice del prodotto, le chiavi (sezione::step, vedi `chiaveStep`) di
+   * quelli tolti per questo preventivo. Nei suoi progetti nascono «non
+   * previsti»: non si lavorano, non si contano, si riattivano con un clic.
+   * Il prodotto e gli altri preventivi non cambiano. Colonna
+   * `step_esclusi` (blocco 127).
+   */
+  stepEsclusi?: Record<string, string[]>;
   /**
    * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
    * parte, giri oltre la fine del contratto per alcuni servizi, senza
@@ -810,6 +821,28 @@ export function segnaArchiviato(id: string) {
 /** Il preventivo com'è adesso nel browser. */
 export function getInviato(id: string): PreventivoInviato | undefined {
   return read().find((p) => p.id === id);
+}
+
+// i progetti leggono da qui gli step tolti per quel preventivo (senza che
+// lavori-store debba importare questo file)
+registraStepEsclusi((id) => getInviato(id)?.stepEsclusi);
+
+/** Toglie o rimette uno step per questo preventivo (prodotto × chiave). */
+export function impostaStepEscluso(
+  preventivoId: string,
+  codice: string,
+  chiave: string,
+  escluso: boolean,
+) {
+  const p = getInviato(preventivoId);
+  if (!p) return;
+  const tutti = { ...(p.stepEsclusi ?? {}) };
+  const qui = new Set(tutti[codice] ?? []);
+  if (escluso) qui.add(chiave);
+  else qui.delete(chiave);
+  if (qui.size) tutti[codice] = [...qui];
+  else delete tutti[codice];
+  updateInviato(preventivoId, { stepEsclusi: tutti });
 }
 
 export function removeInviato(id: string) {

@@ -18,11 +18,14 @@ import {
   inAttesaProduzione,
   passaInProduzione,
   updateInviato,
+  impostaStepEscluso,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
 import { ricorrenteMensileDi } from "@/lib/servizi-store";
 import {
   aggiornaStepDaiProdotti,
+  applicaStepEsclusi,
+  chiaveStep,
   useLavori,
   type CambioStep,
 } from "@/lib/lavori-store";
@@ -62,10 +65,13 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
       <div className="font-semibold">⏳ Step da verificare prima della sveglia</div>
       <p className="leading-snug">
         Il preventivo è accettato, ma i progetti non sono ancora nella sveglia.
-        Guardate gli step di ogni prodotto qui sotto: se qualcosa non va,
-        correggetelo con «Modifica gli step» (si apre la scheda del prodotto).
-        Quando è tutto a posto, «Ok, passa in produzione»: i progetti nascono
-        con gli step come sono in quel momento.
+        Guardate gli step di ogni prodotto qui sotto e <strong>togliete la
+        spunta a quelli che per questo cliente non servono</strong>: nei suoi
+        progetti non compariranno (nella sveglia non si vedono e non si
+        contano; si rimettono da qui, anche dopo). Il prodotto e gli altri
+        preventivi non cambiano. Se invece uno step è sbagliato per tutti,
+        correggetelo con «Modifica gli step». Quando è tutto a posto, «Ok,
+        passa in produzione».
       </p>
       {/* LE SCADENZE DELLE VOCI (06/11/2026): i progetti nascono con questa
           data in sveglia; gli operativi la possono poi cambiare */}
@@ -77,6 +83,12 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
               <span className="font-medium">{x.nome}</span>
               <span className={cn("text-[11px]", x.quanti ? "text-slate-500" : "font-semibold text-red-700")}>
                 {x.quanti ? `${x.quanti} step` : "nessuno step"}
+                {(p.stepEsclusi?.[x.codice]?.length ?? 0) > 0 && (
+                  <span className="ml-1 font-semibold text-amber-800">
+                    · {p.stepEsclusi![x.codice].length}{" "}
+                    {p.stepEsclusi![x.codice].length === 1 ? "tolto" : "tolti"} per questo cliente
+                  </span>
+                )}
               </span>
               {x.id && (
                 <Link
@@ -96,11 +108,33 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                     {s.nome}
                     {s.bloccante ? " · bloccante" : ""}
                   </div>
-                  <ol className="ml-4 list-decimal">
-                    {s.step.map((t, i) => (
-                      <li key={i}>{t}</li>
-                    ))}
-                  </ol>
+                  <ul className="space-y-0.5">
+                    {s.step.map((t, i) => {
+                      const k = chiaveStep(s.nome, t);
+                      const tolto = (p.stepEsclusi?.[x.codice] ?? []).includes(k);
+                      return (
+                        <li key={i}>
+                          <label className="flex cursor-pointer items-start gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={!tolto}
+                              disabled={!admin}
+                              onChange={(e) => impostaStepEscluso(p.id, x.codice, k, !e.target.checked)}
+                              className="mt-0.5"
+                            />
+                            <span className={cn(tolto && "text-slate-400 line-through")}>
+                              {t}
+                              {tolto && (
+                                <span className="ml-1 text-[10px] font-medium no-underline">
+                                  (non previsto)
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
               ))}
             </div>
@@ -202,6 +236,18 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
   const { role } = useRole();
   const [aperto, setAperto] = useState(false);
   const [anteprima, setAnteprima] = useState<CambioStep[] | null>(null);
+  // gli step nuovi da NON aggiungere (nascono «non previsti»): codice|chiave
+  const [togli, setTogli] = useState<Set<string>>(new Set());
+  const apriAnteprima = () => {
+    const a = aggiornaStepDaiProdotti(p.id, true);
+    const gia = new Set<string>();
+    for (const c of a)
+      for (const k of c.chiaviAggiunti ?? [])
+        if ((p.stepEsclusi?.[c.servizioCodice ?? ""] ?? []).includes(k))
+          gia.add(`${c.servizioCodice}|${k}`);
+    setTogli(gia);
+    setAnteprima(a);
+  };
   const [esito, setEsito] = useState("");
   if (role !== "admin" || inAttesaProduzione(p)) return null;
   if (!lavori.some((l) => l.preventivoId === p.id)) return null;
@@ -238,7 +284,7 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
               type="button"
               onClick={() => {
                 setEsito("");
-                setAnteprima(aggiornaStepDaiProdotti(p.id, true));
+                apriAnteprima();
               }}
               className={bottone}
             >
@@ -253,7 +299,8 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
             <>
               <p className="font-medium">
                 {anteprima.length} progetti da aggiornare: +{somma(anteprima, "aggiunti")} step
-                nuovi, −{somma(anteprima, "tolti")} tolti
+                nuovi (togli la spunta a quelli che per questo cliente non servono),
+                −{somma(anteprima, "tolti")} tolti
                 {somma(anteprima, "tenuti") > 0
                   ? `, ${somma(anteprima, "tenuti")} tenuti perché già lavorati`
                   : ""}
@@ -266,9 +313,31 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
                       {c.titolo}
                       {c.giro && <span className="font-normal text-slate-500"> · {c.giro}</span>}
                     </div>
-                    {c.aggiunti.map((t, i) => (
-                      <div key={`a${i}`} className="text-emerald-700">+ {t}</div>
-                    ))}
+                    {c.aggiunti.map((t, i) => {
+                      const k = `${c.servizioCodice}|${c.chiaviAggiunti?.[i] ?? ""}`;
+                      const no = togli.has(k);
+                      return (
+                        <label key={`a${i}`} className="flex cursor-pointer items-start gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={!no}
+                            onChange={(e) =>
+                              setTogli((x) => {
+                                const n = new Set(x);
+                                if (e.target.checked) n.delete(k);
+                                else n.add(k);
+                                return n;
+                              })
+                            }
+                            className="mt-0.5"
+                          />
+                          <span className={no ? "text-slate-400 line-through" : "text-emerald-700"}>
+                            + {t}
+                            {no && <span className="ml-1 text-[10px] no-underline">(non previsto)</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
                     {c.tolti.map((t, i) => (
                       <div key={`t${i}`} className="text-red-700 line-through">− {t}</div>
                     ))}
@@ -284,6 +353,16 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
                 <button
                   type="button"
                   onClick={() => {
+                    // prima la scelta (vale per tutti i giri di quel prodotto),
+                    // poi l'aggiornamento, che la legge
+                    const viste = new Set<string>();
+                    for (const c of anteprima)
+                      (c.chiaviAggiunti ?? []).forEach((k) => {
+                        const kk = `${c.servizioCodice}|${k}`;
+                        if (viste.has(kk) || !c.servizioCodice) return;
+                        viste.add(kk);
+                        impostaStepEscluso(p.id, c.servizioCodice, k, togli.has(kk));
+                      });
                     const fatti = aggiornaStepDaiProdotti(p.id);
                     setAnteprima(null);
                     setEsito(`✓ Step aggiornati in ${fatti.length} progetti.`);
@@ -299,6 +378,104 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
             </>
           )}
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * GLI STEP PER QUESTO CLIENTE, DOPO IL PASSAGGIO IN PRODUZIONE (10/11/2026,
+ * richiesta dell'utente): le stesse spunte del controllo prima della
+ * sveglia. Togliendo una spunta lo step sparisce dai progetti ancora aperti
+ * (solo dove nessuno l'ha toccato); rimettendola torna da fare. Nella
+ * sveglia gli step tolti non si vedono: si decide tutto da qui.
+ */
+export function StepDelCliente({ p }: { p: PreventivoInviato }) {
+  useServizi();
+  useLavori();
+  const { role } = useRole();
+  const [aperto, setAperto] = useState(false);
+  const [esito, setEsito] = useState("");
+  if (role !== "admin" || inAttesaProduzione(p)) return null;
+  const prodotti = prodottiDi(p).filter((x) => x.quanti > 0);
+  if (prodotti.length === 0) return null;
+  const tolti = Object.values(p.stepEsclusi ?? {}).reduce((n, l) => n + l.length, 0);
+  const progetti = (n: number) => (n === 1 ? "1 progetto aperto" : `${n} progetti aperti`);
+  const cambia = (codice: string, chiave: string, togli: boolean, testo: string) => {
+    impostaStepEscluso(p.id, codice, chiave, togli);
+    const e = applicaStepEsclusi(p.id);
+    setEsito(
+      togli
+        ? `«${testo}» tolto per questo cliente${e.tolti ? `: via da ${progetti(e.tolti)}` : ""}${e.tenuti ? ` · resta in ${e.tenuti} dove è già stato lavorato` : ""}.`
+        : `«${testo}» rimesso${e.riattivati ? `: torna da fare in ${progetti(e.riattivati)}` : ""}.`,
+    );
+  };
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white text-xs">
+      <button
+        type="button"
+        onClick={() => setAperto((v) => !v)}
+        className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
+      >
+        <ListChecks className="h-4 w-4 text-slate-400" />
+        Step per questo cliente
+        <span className="font-normal text-slate-500">
+          {tolti > 0 ? `· ${tolti} ${tolti === 1 ? "tolto" : "tolti"}` : "· tutti quelli dei prodotti"}
+        </span>
+        <span className="ml-auto text-slate-400">{aperto ? "chiudi" : "apri"}</span>
+      </button>
+      {aperto && (
+        <div className="space-y-2 border-t border-slate-100 px-3 py-2.5 text-slate-700">
+          <p className="leading-snug">
+            Togli la spunta agli step che per questo cliente non servono: spariscono
+            dai suoi progetti ancora aperti (solo dove nessuno li ha toccati; quelli
+            già lavorati restano). Rimettendo la spunta tornano da fare. Il prodotto e
+            gli altri preventivi non cambiano.
+          </p>
+          {esito && <p className="font-medium text-emerald-700">{esito}</p>}
+          {prodotti.map((x) => (
+            <details key={x.codice} className="rounded-md border border-slate-200">
+              <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-2.5 py-1.5 text-slate-800">
+                <span className="font-medium">{x.nome}</span>
+                <span className="text-[11px] text-slate-500">
+                  {x.quanti} step
+                  {(p.stepEsclusi?.[x.codice]?.length ?? 0) > 0 && (
+                    <span className="ml-1 font-semibold text-amber-800">
+                      · {p.stepEsclusi![x.codice].length}{" "}
+                      {p.stepEsclusi![x.codice].length === 1 ? "tolto" : "tolti"}
+                    </span>
+                  )}
+                </span>
+              </summary>
+              <div className="space-y-1.5 border-t border-slate-100 px-3 py-2">
+                {x.sezioni.map((sz) => (
+                  <div key={sz.id}>
+                    <div className="text-[11px] font-semibold text-slate-500">{sz.nome}</div>
+                    <ul className="space-y-0.5">
+                      {sz.step.map((t, i) => {
+                        const k = chiaveStep(sz.nome, t);
+                        const tolto = (p.stepEsclusi?.[x.codice] ?? []).includes(k);
+                        return (
+                          <li key={i}>
+                            <label className="flex cursor-pointer items-start gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={!tolto}
+                                onChange={(e) => cambia(x.codice, k, !e.target.checked, t)}
+                                className="mt-0.5"
+                              />
+                              <span className={cn(tolto && "text-slate-400 line-through")}>{t}</span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </details>
+          ))}
         </div>
       )}
     </div>

@@ -995,8 +995,11 @@ function RigaProgetto({
             const chiusa = !sez.bloccante && !avvio;
             // l'impegno «Piano approvato» sta in calendario, non qui; la sua
             // sezione si vede solo se ci sono copie (le modifiche dopo l'ok)
-            const visibili = sez.step.filter((s) => !eStepPianoOk(s));
-            if (visibili.length === 0 && sez.step.some(eStepPianoOk)) return null;
+            // NON PREVISTI PER QUESTO CLIENTE (10/11/2026): nella sveglia non
+            // si vedono proprio — si decidono e si riattivano dal preventivo
+            const visibili = sez.step.filter((s) => !eStepPianoOk(s) && !s.nonPrevisto);
+            if (visibili.length === 0 && sez.step.some((s) => eStepPianoOk(s) || s.nonPrevisto))
+              return null;
             return (
               <div key={sez.id}>
                 <div className="flex items-center gap-1.5">
@@ -1016,7 +1019,7 @@ function RigaProgetto({
                   {chiusa && <Lock className="h-3 w-3 text-slate-400" />}
                   {/* L'AVVIO FATTO IL PRIMO MESE (09/09/2026): qui le voci
                       sono saltate; se per questo mese serve rifarle, un click */}
-                  {sez.bloccante && sez.step.some((s) => s.saltato) && (
+                  {sez.bloccante && sez.step.some((s) => s.saltato && !s.nonPrevisto) && (
                     <>
                       <span className="rounded-full bg-slate-200 px-1.5 text-[10px] font-medium text-slate-600">
                         fatta il primo mese

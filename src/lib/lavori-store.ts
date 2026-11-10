@@ -130,6 +130,15 @@ export type StepProgetto = {
    * degli step fatti. Colonna `saltato` (blocco 30).
    */
   saltato?: boolean;
+  /**
+   * NON PREVISTO PER QUESTO CLIENTE (10/11/2026, richiesta dell'utente):
+   * lo step è nel prodotto ma per questo preventivo è stato tolto. Resta
+   * qui (grigio, in fondo alla sezione) e si riattiva con un clic; intanto
+   * non si lavora e non si conta: è anche «fatto» e «saltato», così ogni
+   * conto che salta i saltati lo salta, e `stepDi` non lo restituisce.
+   * Colonna `non_previsto` (blocco 127).
+   */
+  nonPrevisto?: boolean;
   /** LE NOTE DEGLI OPERATORI (09/10/2026, richiesta dell'utente): un
    *  piccolo diario sullo step, dalla sveglia e dal calendario. Ognuna con
    *  chi l'ha scritta e quando. Colonna `note` (blocco 79). */
@@ -259,9 +268,110 @@ export function statoDi(l: Lavoro): StatoLavoro {
 
 // ── PROGETTI: lettura degli step ────────────────────────────────────────
 
-/** Tutti gli step del progetto, nell'ordine delle sezioni. */
+/** Tutti gli step del progetto, nell'ordine delle sezioni (senza i «non
+ *  previsti» per questo cliente: non si lavorano e non si contano). */
 export function stepDi(l: Lavoro): StepProgetto[] {
-  return (l.sezioni ?? []).flatMap((s) => s.step);
+  return (l.sezioni ?? []).flatMap((s) => s.step).filter((x) => !x.nonPrevisto);
+}
+
+// ── GLI STEP NON PREVISTI PER QUEL CLIENTE (10/11/2026) ─────────────────
+/** Come si riconosce uno step del prodotto: sezione + testo, senza badare a
+ *  maiuscole e spazi (lo stesso abbinamento di «Aggiorna gli step»). */
+const normaStep = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+export const chiaveStep = (sezione: string, testo: string) =>
+  `${normaStep(sezione)}::${normaStep(testo)}`;
+
+// chi conosce i preventivi (archivio) dice quali step sono tolti: così
+// questo file non deve importarlo
+let leggiEsclusi: (preventivoId: string) => Record<string, string[]> | undefined = () =>
+  undefined;
+export function registraStepEsclusi(
+  fn: (preventivoId: string) => Record<string, string[]> | undefined,
+) {
+  leggiEsclusi = fn;
+}
+/** Le chiavi degli step tolti per quel preventivo e quel prodotto. */
+export function stepEsclusiDi(preventivoId?: string, codice?: string): Set<string> {
+  if (!preventivoId || !codice) return new Set();
+  return new Set(leggiEsclusi(preventivoId)?.[codice] ?? []);
+}
+/** Uno step nuovo copiato dal prodotto: da fare, o «non previsto». */
+function stepDalModello(sezione: string, testo: string, esclusi: Set<string>): StepProgetto {
+  return esclusi.has(chiaveStep(sezione, testo))
+    ? { id: crypto.randomUUID(), testo, fatto: true, saltato: true, nonPrevisto: true, minuti: 0 }
+    : { id: crypto.randomUUID(), testo, fatto: false };
+}
+/** Le sezioni del prodotto copiate NUOVE per un progetto (id nuovi ogni
+ *  volta: due giri non devono condividere uno step), con gli step tolti
+ *  per quel preventivo già «non previsti». */
+function sezioniDalModello(
+  servizio: Parameters<typeof sezioniDi>[0],
+  preventivoId?: string,
+): SezioneProgetto[] {
+  const esclusi = stepEsclusiDi(preventivoId, servizio.codice);
+  return sezioniDi(servizio).map((sez) => ({
+    id: crypto.randomUUID(),
+    nome: sez.nome,
+    bloccante: sez.bloccante,
+    step: sez.step.map((t) => stepDalModello(sez.nome, t, esclusi)),
+  }));
+}
+
+/**
+ * LA SCELTA DEL PREVENTIVO NEI SUOI PROGETTI APERTI (10/11/2026): dopo aver
+ * tolto o rimesso uno step nel preventivo accettato, i suoi progetti ancora
+ * aperti si adeguano. Uno step tolto diventa «non previsto» SOLO se nessuno
+ * l'ha toccato (non fatto, senza tempo, senza data, senza note): uno già
+ * lavorato resta com'è e si conta fra i «tenuti». Uno rimesso torna da
+ * fare. I progetti chiusi, i report e gli step nati da un piano o da un
+ * «Duplica» non si toccano. Con `prova` non scrive: dice solo cosa farebbe.
+ */
+export function applicaStepEsclusi(
+  preventivoId: string,
+  prova = false,
+): { tolti: number; riattivati: number; tenuti: number } {
+  const esito = { tolti: 0, riattivati: 0, tenuti: 0 };
+  const nuovi = new Map<string, Lavoro>();
+  for (const l of read()) {
+    if (l.preventivoId !== preventivoId || !l.servizioCodice) continue;
+    if (eProgettoReport(l) || progettoChiuso(l)) continue;
+    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice);
+    let cambiato = false;
+    const sezioni = (l.sezioni ?? []).map((sez) => ({
+      ...sez,
+      step: sez.step.map((st) => {
+        if (st.rigaPianoId || st.duplicatoDa) return st;
+        const tolto = esclusi.has(chiaveStep(sez.nome, st.testo));
+        if (tolto && !st.nonPrevisto) {
+          const toccato =
+            st.fatto || (st.minuti ?? 0) > 0 || !!st.quando || (st.note?.length ?? 0) > 0;
+          if (toccato) {
+            esito.tenuti += 1;
+            return st;
+          }
+          esito.tolti += 1;
+          cambiato = true;
+          return { ...st, fatto: true, saltato: true, nonPrevisto: true, minuti: 0 };
+        }
+        if (!tolto && st.nonPrevisto) {
+          esito.riattivati += 1;
+          cambiato = true;
+          return {
+            ...st,
+            fatto: false,
+            saltato: false,
+            nonPrevisto: false,
+            minuti: undefined,
+            fattoAt: undefined,
+          };
+        }
+        return st;
+      }),
+    }));
+    if (cambiato) nuovi.set(l.id, ricalcolaStato({ ...l, sezioni }));
+  }
+  if (!prova && nuovi.size) write(read().map((l) => nuovi.get(l.id) ?? l));
+  return esito;
 }
 
 /**
@@ -779,7 +889,7 @@ export function riapriAvvioDelMese(lavoroId: string) {
       const sezioni = (x.sezioni ?? []).map((s) => ({
         ...s,
         step: s.step.map((st) =>
-          st.saltato
+          st.saltato && !st.nonPrevisto
             ? { ...st, fatto: false, saltato: false, fattoAt: undefined, minuti: undefined }
             : st,
         ),
@@ -791,7 +901,7 @@ export function riapriAvvioDelMese(lavoroId: string) {
 
 /** Ha voci di avvio saltate (fatte il primo mese)? */
 export function haAvvioSaltato(l: Lavoro): boolean {
-  return (l.sezioni ?? []).some((s) => s.step.some((st) => st.saltato));
+  return (l.sezioni ?? []).some((s) => s.step.some((st) => st.saltato && !st.nonPrevisto));
 }
 
 /** Un progetto per id, letto fresco (per i moduli, non per i componenti). */
@@ -829,17 +939,7 @@ function riparaSezioni(elenco: Lavoro[]): boolean {
     if (!l.servizioCodice) continue; // task a mano: niente da ricostruire
     const servizio = getServizioByCodice(l.servizioCodice);
     if (!servizio) continue;
-    const base: SezioneProgetto[] = sezioniDi(servizio).map((sez) => ({
-      id: crypto.randomUUID(),
-      nome: sez.nome,
-      bloccante: sez.bloccante,
-      step: sez.step.map((t) => ({
-        id: crypto.randomUUID(),
-        testo: t,
-        fatto: false,
-      })),
-    }));
-    l.sezioni = base;
+    l.sezioni = sezioniDalModello(servizio, l.preventivoId);
     riparato = true;
   }
   return riparato;
@@ -1163,19 +1263,9 @@ export function generaTaskDaPreventivo(params: {
 
     // Le sezioni del servizio, copiate NUOVE ogni volta: due giri non devono
     // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.
+    // (10/11/2026: gli step tolti per questo cliente nascono «non previsti»)
     const sezioniServizio = (): SezioneProgetto[] | undefined =>
-      servizio
-        ? sezioniDi(servizio).map((sez) => ({
-            id: crypto.randomUUID(),
-            nome: sez.nome,
-            bloccante: sez.bloccante,
-            step: sez.step.map((t) => ({
-              id: crypto.randomUUID(),
-              testo: t,
-              fatto: false,
-            })),
-          }))
-        : undefined;
+      servizio ? sezioniDalModello(servizio, params.preventivoId) : undefined;
 
     // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
     // se ricorrente, per ogni mese venduto.
@@ -1724,16 +1814,7 @@ export function allineaDurata(
         // il promemoria unico del mese (09/10/2026)
         sezioni = sezioniReport();
       } else if (servizio) {
-        sezioni = sezioniDi(servizio).map((sez) => ({
-          id: crypto.randomUUID(),
-          nome: sez.nome,
-          bloccante: sez.bloccante,
-          step: sez.step.map((t) => ({
-            id: crypto.randomUUID(),
-            testo: t,
-            fatto: false,
-          })),
-        }));
+        sezioni = sezioniDalModello(servizio, preventivoId);
       } else {
         // servizio sparito dal catalogo: la stessa struttura del primo giro
         sezioni = (primo.sezioni ?? []).map((sez) => ({
@@ -1879,6 +1960,12 @@ export type CambioStep = {
   tolti: string[];
   /** step che il prodotto non ha più, ma che restano perché già lavorati */
   tenuti: string[];
+  /** il prodotto e, per ogni aggiunto, la sua chiave (sezione::step): serve
+   *  a scegliere nell'anteprima quali aggiungere (10/11/2026) */
+  servizioCodice?: string;
+  chiaviAggiunti?: string[];
+  /** quanti degli aggiunti nascono «non previsti» (tolti per questo cliente) */
+  nonPrevisti?: number;
 };
 
 /**
@@ -1900,7 +1987,7 @@ export function aggiornaStepDaiProdotti(
   preventivoId: string,
   prova = false,
 ): CambioStep[] {
-  const norm = (t: string) => t.trim().replace(/s+/g, " ").toLowerCase();
+  const norm = normaStep;
   const toccato = (s: StepProgetto) =>
     (s.fatto && !s.saltato) ||
     !!s.quando ||
@@ -1919,6 +2006,7 @@ export function aggiornaStepDaiProdotti(
     const modello = sezioniDi(servizio);
     if (modello.reduce((n, s) => n + s.step.length, 0) === 0) continue;
     const avvioSaltato = l.numeroGiro != null && l.numeroGiro > 1 && haAvvioSaltato(l);
+    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice);
     const adesso = new Date().toISOString();
     const cambio: CambioStep = {
       lavoroId: l.id,
@@ -1930,6 +2018,9 @@ export function aggiornaStepDaiProdotti(
       aggiunti: [],
       tolti: [],
       tenuti: [],
+      servizioCodice: l.servizioCodice,
+      chiaviAggiunti: [],
+      nonPrevisti: 0,
     };
     const vecchie = [...(l.sezioni ?? [])];
     const usate = new Set<string>();
@@ -1948,6 +2039,12 @@ export function aggiornaStepDaiProdotti(
           return c;
         }
         cambio.aggiunti.push(testo);
+        cambio.chiaviAggiunti!.push(chiaveStep(m.nome, testo));
+        // tolto per questo cliente: nasce «non previsto» (10/11/2026)
+        if (esclusi.has(chiaveStep(m.nome, testo))) {
+          cambio.nonPrevisti! += 1;
+          return stepDalModello(m.nome, testo, esclusi);
+        }
         return m.bloccante && avvioSaltato
           ? { id: crypto.randomUUID(), testo, fatto: true, saltato: true, fattoAt: adesso, minuti: 0 }
           : { id: crypto.randomUUID(), testo, fatto: false };

@@ -27,7 +27,7 @@ import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/s
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
 import { CostiCommessa } from "@/components/costi-commessa";
-import { AggiornaStepCommessa, ControlloStepProduzione } from "@/components/step-produzione";
+import { AggiornaStepCommessa, StepDelCliente, ControlloStepProduzione } from "@/components/step-produzione";
 import {
   cambiamentiDaSalvare,
   registraRevisione,
@@ -1492,6 +1492,10 @@ export function PreventivoBuilder() {
       {/* 🧰 gli step corretti dei prodotti nei progetti aperti (05/11/2026) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <AggiornaStepCommessa p={inArchivio} />
+      )}
+      {/* ✂️ gli step tolti per questo cliente, anche dopo la produzione (10/11/2026) */}
+      {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
+        <StepDelCliente p={inArchivio} />
       )}
     </section>
   );

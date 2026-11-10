@@ -991,8 +991,9 @@ export const FONTI: FonteReport[] = [
     righe: (d) => conUrgenza([
       ...d.lavori.flatMap((l) => {
         const { base, piano, conPed } = baseDiProgetto(d, l);
+        // (10/11/2026: i «non previsti» per questo cliente non sono righe)
         const step: Record<string, unknown>[] = (l.sezioni ?? []).flatMap((sez) =>
-          sez.step.map((s) => ({
+          sez.step.filter((s) => !s.nonPrevisto).map((s) => ({
             ...base,
             id: `${l.id}|${s.id}`,
             _conta: true,

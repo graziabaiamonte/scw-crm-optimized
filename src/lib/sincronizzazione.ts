@@ -779,6 +779,8 @@ const TABELLE: Tabella[] = [
       ["stepDaVerificare", "step_da_verificare"],
       ["produzioneAt", "produzione_at"],
       ["produzioneDaNome", "produzione_da_nome"],
+      // 10/11/2026: gli step tolti per questo cliente, per prodotto (blocco 127)
+      ["stepEsclusi", "step_esclusi"],
       ...FIRMA,
     ],
     figli: [
@@ -928,6 +930,8 @@ const TABELLE: Tabella[] = [
           ["motivo", "motivo"],
           // 09/09/2026: saltato perché fatto il primo mese (blocco 30)
           ["saltato", "saltato", false],
+          // 10/11/2026: non previsto per questo cliente (blocco 127)
+          ["nonPrevisto", "non_previsto", false],
           // 01/10/2026: il legame delle copie (blocco 63)
           ["duplicatoDa", "duplicato_da"],
           ["rigaPianoOrigine", "riga_piano_origine"],
