@@ -22,6 +22,8 @@ import {
   comprendeSeoBase,
 } from "@/lib/servizi-store";
 import { areaDiServizio } from "@/lib/roles";
+// (senso unico: tempi-step-store non importa questo file)
+import { elencoTempiStep, elencoTimerStep } from "@/lib/tempi-step-store";
 import type { DatiCampagna } from "@/lib/campagne";
 // per timbrare "pubblicato" sulla riga del piano quando lo step si spunta
 // (senso unico: piani-store non importa questo file, nessun giro)
@@ -274,6 +276,19 @@ export function stepDi(l: Lavoro): StepProgetto[] {
   return (l.sezioni ?? []).flatMap((s) => s.step).filter((x) => !x.nonPrevisto);
 }
 
+/**
+ * GLI STEP CON DEL LAVORO SOPRA (10/11/2026): un tempo salvato o un timer
+ * acceso contano come lavoro anche se lo step non è ancora spuntato e non ha
+ * minuti scritti. Prima uno step «in corso» col solo timer sembrava intatto
+ * e un aggiornamento poteva toglierlo, lasciando i suoi tempi senza step.
+ */
+function stepConTempi(): Set<string> {
+  const ids = new Set<string>();
+  for (const t of elencoTempiStep()) ids.add(t.stepId);
+  for (const t of elencoTimerStep()) ids.add(t.stepId);
+  return ids;
+}
+
 // ── GLI STEP NON PREVISTI PER QUEL CLIENTE (10/11/2026) ─────────────────
 /** Come si riconosce uno step del prodotto: sezione + testo, senza badare a
  *  maiuscole e spazi (lo stesso abbinamento di «Aggiorna gli step»). */
@@ -332,6 +347,7 @@ export function applicaStepEsclusi(
 ): { tolti: number; riattivati: number; tenuti: number } {
   const esito = { tolti: 0, riattivati: 0, tenuti: 0 };
   const nuovi = new Map<string, Lavoro>();
+  const conTempi = stepConTempi();
   for (const l of read()) {
     if (l.preventivoId !== preventivoId || !l.servizioCodice) continue;
     if (eProgettoReport(l) || progettoChiuso(l)) continue;
@@ -344,7 +360,11 @@ export function applicaStepEsclusi(
         const tolto = esclusi.has(chiaveStep(sez.nome, st.testo));
         if (tolto && !st.nonPrevisto) {
           const toccato =
-            st.fatto || (st.minuti ?? 0) > 0 || !!st.quando || (st.note?.length ?? 0) > 0;
+            st.fatto ||
+            (st.minuti ?? 0) > 0 ||
+            !!st.quando ||
+            (st.note?.length ?? 0) > 0 ||
+            conTempi.has(st.id);
           if (toccato) {
             esito.tenuti += 1;
             return st;
@@ -1598,6 +1618,9 @@ export function progettoIntatto(l: Lavoro): boolean {
     )
   )
     return false;
+  // tempi salvati o un timer acceso: c'è del lavoro (10/11/2026)
+  const conTempi = stepConTempi();
+  if ((l.sezioni ?? []).some((z) => z.step.some((s) => conTempi.has(s.id)))) return false;
   const piano = pianoDiLavoro(l.id);
   return !piano || piano.righe.length === 0;
 }
@@ -2022,11 +2045,13 @@ export function aggiornaStepDaiProdotti(
   rinomine: Record<string, string[]> = {},
 ): CambioStep[] {
   const norm = normaStep;
+  const conTempi = stepConTempi();
   const toccato = (s: StepProgetto) =>
     (s.fatto && !s.saltato) ||
     !!s.quando ||
     (s.minuti ?? 0) > 0 ||
-    (s.note?.length ?? 0) > 0;
+    (s.note?.length ?? 0) > 0 ||
+    conTempi.has(s.id);
   // gli step che non vengono dal prodotto: nati da un piano o da un Duplica
   const estraneo = (s: StepProgetto) => !!s.rigaPianoId || !!s.duplicatoDa;
   const cambi: CambioStep[] = [];

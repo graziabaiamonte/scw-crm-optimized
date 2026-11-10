@@ -118,32 +118,11 @@ export function applicaSpostamento(s: Spostamento): boolean {
 // ── 1b. AlGranaio ────────────────────────────────────────────────────────
 // Gli step di prima che restano nel prodotto per gli altri clienti, ma che
 // AlGranaio non fa: per lui «non previsti».
-const AVVIO = "Check-list di AVVIO";
-const LAV = "Lavorazione";
-const CHIU = "Check-list di CHIUSURA";
-const TOLTI_ALGRANAIO: Record<string, [string, string][]> = {
-  SWSITUS2: [
-    [AVVIO, "Contenuti grafici del cliente ricevuti (immagini e logo)"],
-    [AVVIO, "Contenuti testuali del cliente ricevuti"],
-    [AVVIO, "Struttura del sito confermata col cliente"],
-    [LAV, "Creazione hosting e dominio"],
-    [LAV, "Installazione e configurazione template"],
-    [CHIU, "Ok definitivo del cliente ricevuto"],
-  ],
-  SWECOUS1: [
-    [AVVIO, "Listino prodotti con prezzi e foto ricevuto"],
-    [AVVIO, "Metodi di pagamento e spedizione decisi col cliente"],
-    [LAV, "Creazione hosting e dominio"],
-    [LAV, "Test ordine completo di prova"],
-    [CHIU, "Ok definitivo del cliente ricevuto"],
-  ],
-  SWBIDS4: [
-    [LAV, "Ricerca e moodboard"],
-    [LAV, "Revisioni col cliente"],
-    [LAV, "Consegna file in tutti i formati"],
-    [CHIU, "Manuale del brand consegnato"],
-  ],
-};
+// 10/11/2026 sera: l'utente ha deciso che quegli step vecchi non servono a
+// NESSUNO: tolti dai prodotti col blocco 129, quindi qui non c'è più niente
+// da segnare «non previsto» per AlGranaio (si tolgono da soli con
+// «Aggiorna», tranne quelli già lavorati).
+const TOLTI_ALGRANAIO: Record<string, [string, string][]> = {};
 
 export type DaFareAlgranaio = { tolti: number; gadget: boolean };
 
