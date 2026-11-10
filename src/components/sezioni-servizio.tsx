@@ -5,7 +5,7 @@
 // AVVIO: è obbligatoria e bloccante — finché i suoi step non sono tutti
 // fatti, le altre sezioni restano chiuse. Le altre si spostano su e giù:
 // l'ordine è quello con cui il lavoro arriverà agli operativi.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowUp,
   ArrowDown,
@@ -25,12 +25,22 @@ import {
 export function EditorSezioni({
   servizio,
   onChange,
+  onInSospeso,
 }: {
   servizio: Servizio;
   onChange: (sezioni: SezioneServizio[]) => void;
+  /** SCRITTO = AGGIUNTO (10/11/2026): gli step scritti nelle caselle ma non
+   *  ancora aggiunti, per sezione — chi salva li aggiunge da sé, così uno
+   *  step scritto e lasciato lì non si perde più al Salva. */
+  onInSospeso?: (testi: Record<string, string>) => void;
 }) {
   const sezioni = sezioniDi(servizio);
   const [nuovaSezione, setNuovaSezione] = useState("");
+  const sospesi = useRef<Record<string, string>>({});
+  const scrive = (id: string, testo: string) => {
+    sospesi.current = { ...sospesi.current, [id]: testo };
+    onInSospeso?.(sospesi.current);
+  };
 
   const aggiorna = (i: number, patch: Partial<SezioneServizio>) =>
     onChange(sezioni.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -77,7 +87,11 @@ export function EditorSezioni({
           ultima={i === sezioni.length - 1}
           onPatch={(patch) => aggiorna(i, patch)}
           onSposta={(dir) => spostaSezione(i, dir)}
-          onElimina={() => onChange(sezioni.filter((_, j) => j !== i))}
+          onElimina={() => {
+            scrive(sez.id, "");
+            onChange(sezioni.filter((_, j) => j !== i));
+          }}
+          onScrive={(t) => scrive(sez.id, t)}
         />
       ))}
 
@@ -109,6 +123,7 @@ function BloccoSezione({
   onPatch,
   onSposta,
   onElimina,
+  onScrive,
 }: {
   sezione: SezioneServizio;
   posizione: number;
@@ -116,6 +131,7 @@ function BloccoSezione({
   onPatch: (patch: Partial<SezioneServizio>) => void;
   onSposta: (dir: -1 | 1) => void;
   onElimina: () => void;
+  onScrive: (testo: string) => void;
 }) {
   const [nuovoStep, setNuovoStep] = useState("");
 
@@ -124,6 +140,7 @@ function BloccoSezione({
     if (!nuovoStep.trim()) return;
     onPatch({ step: [...sezione.step, nuovoStep.trim()] });
     setNuovoStep("");
+    onScrive("");
   };
 
   const spostaStep = (i: number, dir: -1 | 1) => {
@@ -258,7 +275,10 @@ function BloccoSezione({
       <form onSubmit={aggiungiStep} className="mt-2 flex gap-2">
         <input
           value={nuovoStep}
-          onChange={(e) => setNuovoStep(e.target.value)}
+          onChange={(e) => {
+            setNuovoStep(e.target.value);
+            onScrive(e.target.value);
+          }}
           placeholder={
             sezione.bloccante
               ? "Punto da spuntare prima di partire…"

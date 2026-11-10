@@ -486,7 +486,12 @@ function SchedaServizio({
   const [salvatoOra, setSalvatoOra] = useState(false);
   // `s` è la scheda come la si vede: il salvato più le modifiche in corso.
   const s: Servizio = { ...salvato, ...bozza };
-  const daSalvare = Object.keys(bozza).length > 0;
+  // gli step scritti ma non ancora «Aggiunti» (10/11/2026): al Salva entrano
+  // da soli; `giro` rimonta l'editor per svuotare le caselle dopo
+  const [inSospeso, setInSospeso] = useState<Record<string, string>>({});
+  const [giro, setGiro] = useState(0);
+  const sospesi = Object.entries(inSospeso).filter(([, t]) => t.trim());
+  const daSalvare = Object.keys(bozza).length > 0 || sospesi.length > 0;
   // Le modifiche avvisano da sole gli assegnati (una notifica a fine modifica)
   const segnalaModifica = useNotificaModifiche({
     ids: s.assegnatiA,
@@ -511,19 +516,34 @@ function SchedaServizio({
   // Gli step inventati di fabbrica non ci sono più, quindi contare quello
   // che l'editor mostra è sia onesto sia comprensibile.
   const sezioniViste = sezioniDi(s);
-  const senzaStep = sezioniViste.reduce((n, x) => n + x.step.length, 0) === 0;
+  const senzaStep =
+    sezioniViste.reduce((n, x) => n + x.step.length, 0) === 0 &&
+    sospesi.length === 0;
   const avvisoStep = senzaStep
     ? sezioniViste.length === 0
       ? "Manca il lavoro da fare: aggiungi una sezione qui sotto e dentro almeno uno step. Senza, il progetto nasce vuoto e nella Sveglia non si capisce cosa fare."
-      : `La sezione «${sezioniViste[0].nome}» è ancora vuota: scrivi uno step e premi «Aggiungi». Scrivere e basta non lo registra.`
+      : `La sezione «${sezioniViste[0].nome}» è ancora vuota: scrivi uno step e premi «Aggiungi» (o direttamente Salva: lo aggiunge lui).`
     : "";
   const salva = () => {
     if (!daSalvare || senzaStep) return;
+    // scritto = aggiunto: gli step lasciati nelle caselle entrano ora
+    const mappa = new Map(sospesi);
+    const bozzaFinale: Partial<Servizio> =
+      mappa.size > 0
+        ? {
+            ...bozza,
+            sezioni: sezioniViste.map((x) =>
+              mappa.has(x.id)
+                ? { ...x, step: [...x.step, mappa.get(x.id)!.trim()] }
+                : x,
+            ),
+          }
+        : bozza;
     // chi entra in "Assegnato a" viene avvisato solo a salvataggio fatto
-    if (bozza.assegnatiA) {
+    if (bozzaFinale.assegnatiA) {
       avvisaCambioAssegnati({
         prima: salvato.assegnatiA ?? [],
-        dopo: bozza.assegnatiA,
+        dopo: bozzaFinale.assegnatiA,
         gruppi,
         tipo: "servizio",
         cosa: s.nome,
@@ -532,12 +552,16 @@ function SchedaServizio({
         daNome: chiSei?.nome,
       });
     }
-    updateServizio(salvato.id, bozza);
+    updateServizio(salvato.id, bozzaFinale);
     segnalaModifica();
     setBozza({});
+    if (mappa.size > 0) {
+      setInSospeso({});
+      setGiro((g) => g + 1);
+    }
     setSalvatoOra(true);
     window.setTimeout(() => setSalvatoOra(false), 2500);
-    onSalvato?.({ ...salvato, ...bozza });
+    onSalvato?.({ ...salvato, ...bozzaFinale });
   };
   const ore = oreStimate(s);
   const oreFormula =
@@ -982,8 +1006,10 @@ function SchedaServizio({
       {/* SEZIONI DI LAVORO: quante se ne vogliono, in ordine di priorità.
           La prima è la check-list di avvio ed è bloccante. */}
       <EditorSezioni
+        key={giro}
         servizio={s}
         onChange={(sezioni: SezioneServizio[]) => aggiorna({ sezioni })}
+        onInSospeso={(t) => setInSospeso(t)}
       />
 
       {/* Un pulsante solo per tutta la scheda, come nei Contatti */}
