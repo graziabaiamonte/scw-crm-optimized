@@ -141,6 +141,8 @@ function perInput(d: Date): string {
 // l'ha approvato (01/10/2026)
 const COLORE_PIANO_APERTO =
   "border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200";
+const COLORE_PIANO_INVIATO =
+  "border-sky-300 bg-sky-100 text-sky-800 hover:bg-sky-200";
 const COLORE_PIANO_OK =
   "border-emerald-300 bg-emerald-100 text-emerald-800 hover:bg-emerald-200";
 
@@ -774,6 +776,12 @@ function RigaProgetto({
   const piani = usePiani();
   const pianoDelGiro = piani.find((p) => p.lavoroId === l.id);
   const approvato = !!pianoDelGiro && pianoOk(pianoDelGiro);
+  // PED INVIATO (10/11/2026): il PED segna da solo l'invio al cliente, al
+  // posto di uno step «Invio PED»
+  const inviatoIl =
+    !approvato && pianoDelGiro?.stato === "inviato" && pianoDelGiro.inviatoAt
+      ? new Date(pianoDelGiro.inviatoAt).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })
+      : "";
   // quanto lavoro risulta fatto senza che nessuno abbia detto quanto è
   // costato: con tre o più step così vale la pena farlo notare
   const fattiSenzaTempo = step.filter(
@@ -956,7 +964,7 @@ function RigaProgetto({
               href={`/piani?lavoro=${l.id}`}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold",
-                approvato ? COLORE_PIANO_OK : COLORE_PIANO_APERTO,
+                approvato ? COLORE_PIANO_OK : inviatoIl ? COLORE_PIANO_INVIATO : COLORE_PIANO_APERTO,
               )}
             >
               {approvato ? <Check className="h-3.5 w-3.5" /> : <CalendarRange className="h-3.5 w-3.5" />}
@@ -972,7 +980,7 @@ function RigaProgetto({
               href={`/piani?lavoro=${l.id}`}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold",
-                approvato ? COLORE_PIANO_OK : COLORE_PIANO_APERTO,
+                approvato ? COLORE_PIANO_OK : inviatoIl ? COLORE_PIANO_INVIATO : COLORE_PIANO_APERTO,
               )}
             >
               {approvato ? <Check className="h-3.5 w-3.5" /> : <CalendarRange className="h-3.5 w-3.5" />}
@@ -983,7 +991,9 @@ function RigaProgetto({
                 ? progettoECampagna(l)
                   ? "Piano della campagna approvato"
                   : "Piano approvato"
-                : progettoECampagna(l)
+                : inviatoIl
+                  ? `PED inviato il ${inviatoIl}`
+                  : progettoECampagna(l)
                   ? "Apri il piano della campagna"
                   : "Apri il piano"}
             </Link>

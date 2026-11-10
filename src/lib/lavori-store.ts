@@ -1674,6 +1674,31 @@ export function togliVociTolte(
  * piano (un nome decide se è social, blog, email, campagna Google…).
  * Torna quanti progetti hanno cambiato nome.
  */
+/**
+ * LA VOCE SPOSTATA SU UN ALTRO PRODOTTO (10/11/2026): i «Meta e Linkedin»
+ * agganciati per errore al prodotto Meta. I progetti di quella voce passano
+ * al prodotto giusto: si cambia solo l'aggancio (servizioCodice), niente
+ * step, tempi o date. Va fatto PRIMA di cambiare la voce, così nessun
+ * «voci tolte» li scambia per orfani. Torna gli id dei progetti spostati.
+ */
+export function spostaProgettiSuServizio(
+  preventivoId: string,
+  vecchio: string,
+  nuovo: string,
+  rigaId?: string,
+): string[] {
+  const spostati: string[] = [];
+  const tutti = read();
+  const nuovi = tutti.map((l) => {
+    if (l.preventivoId !== preventivoId || l.servizioCodice !== vecchio) return l;
+    if (rigaId && l.rigaId && l.rigaId !== rigaId) return l;
+    spostati.push(l.id);
+    return { ...l, servizioCodice: nuovo };
+  });
+  if (spostati.length) write(nuovi);
+  return spostati;
+}
+
 export function allineaTitoli(
   preventivoId: string,
   righe: { codice: string; nome: string; quantita: number }[],
@@ -1966,6 +1991,11 @@ export type CambioStep = {
   chiaviAggiunti?: string[];
   /** quanti degli aggiunti nascono «non previsti» (tolti per questo cliente) */
   nonPrevisti?: number;
+  /** step di prima che prendono il nome nuovo («vecchio → nuovo»), con la
+   *  loro spunta, il tempo e le note (10/11/2026) */
+  rinominati?: string[];
+  /** step uguali passati a un'altra sezione del prodotto, con la spunta */
+  spostati?: number;
 };
 
 /**
@@ -1986,6 +2016,10 @@ export type CambioStep = {
 export function aggiornaStepDaiProdotti(
   preventivoId: string,
   prova = false,
+  /** I NOMI CAMBIATI (10/11/2026): testo nuovo → testi di prima che sono lo
+   *  stesso step. Uno step di prima con quel nome prende il nome nuovo e
+   *  tiene spunta, tempo e note (niente doppioni «fatto» + «da fare»). */
+  rinomine: Record<string, string[]> = {},
 ): CambioStep[] {
   const norm = normaStep;
   const toccato = (s: StepProgetto) =>
@@ -2021,22 +2055,78 @@ export function aggiornaStepDaiProdotti(
       servizioCodice: l.servizioCodice,
       chiaviAggiunti: [],
       nonPrevisti: 0,
+      rinominati: [],
+      spostati: 0,
     };
     const vecchie = [...(l.sezioni ?? [])];
+    // ogni sezione del prodotto con la sua sezione di prima (per nome)
     const usate = new Set<string>();
-    const sezioni: SezioneProgetto[] = modello.map((m) => {
+    const coppie = modello.map((m) => {
       const v = vecchie.find((x) => !usate.has(x.id) && norm(x.nome) === norm(m.nome));
       if (v) usate.add(v.id);
-      const prima = v?.step ?? [];
-      const presi = new Set<string>();
-      // gli step del prodotto, nell'ordine del prodotto
-      const daModello: StepProgetto[] = m.step.map((testo) => {
-        const c = prima.find(
-          (s) => !presi.has(s.id) && !estraneo(s) && norm(s.testo) === norm(testo),
+      return { m, v };
+    });
+    // L'ABBINAMENTO, IN TRE GIRI (10/11/2026), su tutto il progetto: ogni
+    // step di prima va a un solo passo del prodotto.
+    //  1. lo stesso step nella stessa sezione;
+    //  2. lo stesso step in un'altra sezione (si sposta, con la spunta);
+    //  3. lo step col nome di prima (prende il nome nuovo).
+    const tuttiVecchi = vecchie.flatMap((x) => x.step).filter((x) => !estraneo(x));
+    const presi = new Set<string>();
+    const scelto = new Map<string, { s: StepProgetto; come: 1 | 2 | 3 }>();
+    const chiave = (i: number, j: number) => `${i}|${j}`;
+    const libero = (x: StepProgetto) => !presi.has(x.id);
+    coppie.forEach(({ m, v }, i) =>
+      m.step.forEach((testo, j) => {
+        const c = (v?.step ?? []).find(
+          (x) => !estraneo(x) && libero(x) && norm(x.testo) === norm(testo),
         );
         if (c) {
           presi.add(c.id);
-          return c;
+          scelto.set(chiave(i, j), { s: c, come: 1 });
+        }
+      }),
+    );
+    coppie.forEach(({ m }, i) =>
+      m.step.forEach((testo, j) => {
+        if (scelto.has(chiave(i, j))) return;
+        const c = tuttiVecchi.find((x) => libero(x) && norm(x.testo) === norm(testo));
+        if (c) {
+          presi.add(c.id);
+          scelto.set(chiave(i, j), { s: c, come: 2 });
+        }
+      }),
+    );
+    coppie.forEach(({ m }, i) =>
+      m.step.forEach((testo, j) => {
+        if (scelto.has(chiave(i, j))) return;
+        const vecchiNomi = new Set((rinomine[norm(testo)] ?? []).map(norm));
+        if (!vecchiNomi.size) return;
+        const c = tuttiVecchi.find((x) => libero(x) && vecchiNomi.has(norm(x.testo)));
+        if (c) {
+          presi.add(c.id);
+          scelto.set(chiave(i, j), { s: c, come: 3 });
+        }
+      }),
+    );
+
+    const sezioni: SezioneProgetto[] = coppie.map(({ m, v }, i) => {
+      const prima = v?.step ?? [];
+      // LA CHECK-LIST DI AVVIO GIÀ FATTA (10/11/2026): in un progetto in
+      // corso gli step nuovi di avvio non la riaprono (non richiudono il
+      // resto): risultano fatti all'avvio, come nei mesi dopo il primo
+      const avvioGiaFatto = !!m.bloccante && prima.length > 0 && prima.every((x) => x.fatto);
+      // gli step del prodotto, nell'ordine del prodotto
+      const daModello: StepProgetto[] = m.step.map((testo, j) => {
+        const c = scelto.get(chiave(i, j));
+        if (c?.come === 1) return c.s;
+        if (c?.come === 2) {
+          cambio.spostati! += 1;
+          return c.s;
+        }
+        if (c?.come === 3) {
+          cambio.rinominati!.push(`${c.s.testo} → ${testo}`);
+          return { ...c.s, testo };
         }
         cambio.aggiunti.push(testo);
         cambio.chiaviAggiunti!.push(chiaveStep(m.nome, testo));
@@ -2045,7 +2135,7 @@ export function aggiornaStepDaiProdotti(
           cambio.nonPrevisti! += 1;
           return stepDalModello(m.nome, testo, esclusi);
         }
-        return m.bloccante && avvioSaltato
+        return m.bloccante && (avvioSaltato || avvioGiaFatto)
           ? { id: crypto.randomUUID(), testo, fatto: true, saltato: true, fattoAt: adesso, minuti: 0 }
           : { id: crypto.randomUUID(), testo, fatto: false };
       });
@@ -2054,12 +2144,12 @@ export function aggiornaStepDaiProdotti(
       const step = [...daModello];
       let dopo = -1;
       for (const s of prima) {
-        const qui = step.indexOf(s);
+        const qui = step.findIndex((x) => x.id === s.id);
         if (qui >= 0) {
           dopo = qui;
           continue;
         }
-        if (presi.has(s.id)) continue;
+        if (presi.has(s.id)) continue; // finito in un'altra sezione
         if (!estraneo(s) && !toccato(s)) {
           cambio.tolti.push(s.testo);
           continue;
@@ -2071,17 +2161,25 @@ export function aggiornaStepDaiProdotti(
       return { id: v?.id ?? crypto.randomUUID(), nome: m.nome, bloccante: m.bloccante, step };
     });
     // le sezioni che il prodotto non ha più: via se non c'è niente da tenere
+    // (gli step passati a un'altra sezione o rinominati sono già al loro posto)
     for (const v of vecchie) {
       if (usate.has(v.id)) continue;
-      const resta = v.step.filter((s) => estraneo(s) || toccato(s));
-      for (const s of v.step) {
+      const rimasti = v.step.filter((s) => !presi.has(s.id));
+      const resta = rimasti.filter((s) => estraneo(s) || toccato(s));
+      for (const s of rimasti) {
         if (resta.includes(s)) {
           if (!estraneo(s)) cambio.tenuti.push(s.testo);
         } else cambio.tolti.push(s.testo);
       }
       if (resta.length) sezioni.push({ ...v, step: resta });
     }
-    if (!cambio.aggiunti.length && !cambio.tolti.length) continue;
+    if (
+      !cambio.aggiunti.length &&
+      !cambio.tolti.length &&
+      !cambio.rinominati!.length &&
+      !cambio.spostati
+    )
+      continue;
     cambi.push(cambio);
     nuovi.set(l.id, { ...l, sezioni });
   }

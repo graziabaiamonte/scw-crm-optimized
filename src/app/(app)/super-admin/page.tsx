@@ -3,6 +3,7 @@
 // SUPER ADMIN — pagina di amministrazione del CRM, riservata al capo.
 // Per ora un solo pannello: Utenti e Gruppi (chi accede al CRM e come si
 // raggruppa). Gli altri pannelli si aggiungono all'elenco TAB qui sotto.
+import { PannelloStepPreventivi } from "@/components/pannello-step-preventivi";
 import { useEffect, useState } from "react";
 import {
   ShieldCheck,
@@ -126,6 +127,8 @@ const TABS: Tab[] = [
   { key: "parametri", label: "Parametri" },
   // I CONTRATTI (08/10/2026): scadenze, rinnovo automatico e giri a confronto
   { key: "contratti", label: "Contratti" },
+  // GLI STEP DEI PREVENTIVI (10/11/2026): aggiornarli tutti in una volta
+  { key: "step", label: "Step dei preventivi" },
   // I PERIODI DELLE VOCI (24/10/2026, fase 1): quelle da guardare una volta
   { key: "periodi", label: "Periodi delle voci" },
   // LE MODALITÀ DI PAGAMENTO (25/10/2026, fase 3): modelli a rate e metodi
@@ -202,6 +205,7 @@ export default function SuperAdminPage() {
       {tab === "obiettivi" && <PannelloObiettivi />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "contratti" && <PannelloScadenzeContratti />}
+      {tab === "step" && <PannelloStepPreventivi />}
       {tab === "periodi" && <PannelloPeriodi />}
       {tab === "pagamenti" && <PannelloModalitaPagamento />}
       {tab === "collegamenti" && <PannelloCollegamenti />}

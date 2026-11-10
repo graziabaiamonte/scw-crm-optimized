@@ -379,6 +379,18 @@ export function rinominaServizioNelPiano(lavoroId: string, nome: string) {
   write(tutti.map((x) => (x.id === p.id ? { ...x, servizioNome: nome } : x)));
 }
 
+/** I piani dei progetti spostati su un altro prodotto (10/11/2026). */
+export function spostaServizioNeiPiani(lavoroIds: string[], codice: string, nome?: string) {
+  const ids = new Set(lavoroIds);
+  const tutti = read();
+  if (!tutti.some((p) => ids.has(p.lavoroId) && p.servizioCodice !== codice)) return;
+  write(
+    tutti.map((p) =>
+      ids.has(p.lavoroId) ? { ...p, servizioCodice: codice, ...(nome ? { servizioNome: nome } : {}) } : p,
+    ),
+  );
+}
+
 export function rimuoviPianiDeiProgetti(lavoroIds: string[]): number {
   const morti = new Set(lavoroIds);
   const tutti = read();

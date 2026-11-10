@@ -1,0 +1,271 @@
+"use client";
+
+// 🧰 LA SISTEMAZIONE DEGLI STEP DEI PREVENTIVI ACCETTATI (10/11/2026,
+// richiesta dell'utente: «non potresti riaggiornare te i preventivi già
+// accettati senza che ci entriamo uno per uno?»).
+//
+// Due pezzi:
+//  1. le SISTEMAZIONI del 10/11 (una volta sola, dopo il blocco 128):
+//     · le voci «Meta e Linkedin» agganciate per errore al prodotto Meta
+//       passano al prodotto «Gestione Social Meta e Linkedin» dello stesso
+//       Stage; AlGranaio passa a «Meta e Tiktok Stage 2»;
+//     · AlGranaio: gli step di prima di Sito, E-commerce e Brand identity
+//       (rimasti nel prodotto per gli altri clienti) sono «non previsti»
+//       per lui; e nel suo preventivo entra la voce «Materiali e gadget».
+//  2. l'AGGIORNAMENTO DI TUTTI i preventivi in produzione: per ognuno lo
+//     stesso «Aggiorna gli step dai prodotti» del preventivo, più gli step
+//     tolti per quel cliente. Resta utile anche dopo (l'Excel degli step).
+//
+// Spostare una voce cambia solo l'aggancio: prezzo, incassi (legati alla
+// voce, non al prodotto), step fatti, tempi e note restano dove sono.
+import { getServizioByCodice } from "@/lib/servizi-store";
+import {
+  completaProgettiDiPreventivo,
+  getInviato,
+  inAttesaProduzione,
+  statoPreventivo,
+  updateInviato,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
+import {
+  aggiornaStepDaiProdotti,
+  allineaTitoli,
+  applicaStepEsclusi,
+  chiaveStep,
+  spostaProgettiSuServizio,
+  type CambioStep,
+} from "@/lib/lavori-store";
+import { spostaServizioNeiPiani } from "@/lib/piani-store";
+
+export const ID_ALGRANAIO = "3bdfaba7-6363-4e85-b3f2-696de6134b87";
+const CODICE_GADGET = "SWMATGAD1";
+
+// ── 1a. le voci da spostare su un altro prodotto ─────────────────────────
+export type Spostamento = {
+  preventivoId: string;
+  cliente: string;
+  stato: string;
+  rigaIndex: number;
+  nomeVoce: string;
+  vecchio: string;
+  nuovo: string;
+  nomeNuovo: string;
+};
+
+/** Dove va una voce, se va spostata (altrimenti undefined). */
+function destinazione(p: PreventivoInviato, codice: string, nome: string): string | undefined {
+  if (p.id === ID_ALGRANAIO && codice === "SWGSMS2") return "SWGSMTS2";
+  const m = /^SWGS([ML])S([123])$/.exec(codice);
+  if (!m) return undefined;
+  const stage = m[2];
+  // un Meta con scritto Linkedin, o un Linkedin con scritto Meta
+  if (m[1] === "M" && /linkedin/i.test(nome)) return `SWGSMLS${stage}`;
+  if (m[1] === "L" && /\bmeta\b/i.test(nome)) return `SWGSMLS${stage}`;
+  return undefined;
+}
+
+export function spostamentiDaFare(preventivi: PreventivoInviato[]): Spostamento[] {
+  const out: Spostamento[] = [];
+  for (const p of preventivi) {
+    const stato = statoPreventivo(p);
+    // i persi restano come sono: sono storia
+    if (stato === "non_accettato") continue;
+    p.righe.forEach((r, i) => {
+      const nuovo = destinazione(p, r.codice, r.nome);
+      const s = nuovo ? getServizioByCodice(nuovo) : undefined;
+      if (!nuovo || !s) return; // senza il blocco 128 il prodotto non c'è ancora
+      out.push({
+        preventivoId: p.id,
+        cliente: p.cliente,
+        stato,
+        rigaIndex: i,
+        nomeVoce: r.nome,
+        vecchio: r.codice,
+        nuovo,
+        nomeNuovo: s.nome,
+      });
+    });
+  }
+  return out;
+}
+
+/** Sposta UNA voce (e i suoi progetti e piani) sul prodotto giusto. */
+export function applicaSpostamento(s: Spostamento): boolean {
+  const p = getInviato(s.preventivoId);
+  const r = p?.righe[s.rigaIndex];
+  if (!p || !r || r.codice !== s.vecchio) return false;
+  // prima i progetti: così nessun «voci tolte» li prende per orfani
+  const spostati = spostaProgettiSuServizio(p.id, s.vecchio, s.nuovo, r.id);
+  spostaServizioNeiPiani(spostati, s.nuovo);
+  const righe = p.righe.map((x, i) =>
+    i === s.rigaIndex ? { ...x, codice: s.nuovo, nome: s.nomeNuovo } : x,
+  );
+  // gli step tolti per questo cliente seguono il prodotto
+  const esclusi = { ...(p.stepEsclusi ?? {}) };
+  if (esclusi[s.vecchio] && !righe.some((x) => x.codice === s.vecchio)) {
+    esclusi[s.nuovo] = [...(esclusi[s.nuovo] ?? []), ...esclusi[s.vecchio]];
+    delete esclusi[s.vecchio];
+  }
+  updateInviato(p.id, { righe, stepEsclusi: esclusi });
+  // i progetti prendono il nome della voce
+  allineaTitoli(
+    p.id,
+    righe.map((x) => ({ codice: x.codice, nome: x.nome, quantita: x.quantita })),
+  );
+  return true;
+}
+
+// ── 1b. AlGranaio ────────────────────────────────────────────────────────
+// Gli step di prima che restano nel prodotto per gli altri clienti, ma che
+// AlGranaio non fa: per lui «non previsti».
+const AVVIO = "Check-list di AVVIO";
+const LAV = "Lavorazione";
+const CHIU = "Check-list di CHIUSURA";
+const TOLTI_ALGRANAIO: Record<string, [string, string][]> = {
+  SWSITUS2: [
+    [AVVIO, "Contenuti grafici del cliente ricevuti (immagini e logo)"],
+    [AVVIO, "Contenuti testuali del cliente ricevuti"],
+    [AVVIO, "Struttura del sito confermata col cliente"],
+    [LAV, "Creazione hosting e dominio"],
+    [LAV, "Installazione e configurazione template"],
+    [CHIU, "Ok definitivo del cliente ricevuto"],
+  ],
+  SWECOUS1: [
+    [AVVIO, "Listino prodotti con prezzi e foto ricevuto"],
+    [AVVIO, "Metodi di pagamento e spedizione decisi col cliente"],
+    [LAV, "Creazione hosting e dominio"],
+    [LAV, "Test ordine completo di prova"],
+    [CHIU, "Ok definitivo del cliente ricevuto"],
+  ],
+  SWBIDS4: [
+    [LAV, "Ricerca e moodboard"],
+    [LAV, "Revisioni col cliente"],
+    [LAV, "Consegna file in tutti i formati"],
+    [CHIU, "Manuale del brand consegnato"],
+  ],
+};
+
+export type DaFareAlgranaio = { tolti: number; gadget: boolean };
+
+/** Cosa resta da fare su AlGranaio (niente = già fatto, o preventivo assente). */
+export function algranaioDaFare(p: PreventivoInviato | undefined): DaFareAlgranaio {
+  if (!p) return { tolti: 0, gadget: false };
+  let tolti = 0;
+  for (const [codice, elenco] of Object.entries(TOLTI_ALGRANAIO)) {
+    const gia = new Set(p.stepEsclusi?.[codice] ?? []);
+    tolti += elenco.filter(([sez, t]) => !gia.has(chiaveStep(sez, t))).length;
+  }
+  const gadget = !!getServizioByCodice(CODICE_GADGET) && !p.righe.some((r) => r.codice === CODICE_GADGET);
+  return { tolti, gadget };
+}
+
+export function applicaAlgranaio(): { tolti: number; gadget: boolean; ostacolo?: string } {
+  const p = getInviato(ID_ALGRANAIO);
+  if (!p) return { tolti: 0, gadget: false };
+  const esclusi = { ...(p.stepEsclusi ?? {}) };
+  let tolti = 0;
+  for (const [codice, elenco] of Object.entries(TOLTI_ALGRANAIO)) {
+    const qui = new Set(esclusi[codice] ?? []);
+    for (const [sez, t] of elenco) {
+      const k = chiaveStep(sez, t);
+      if (!qui.has(k)) {
+        qui.add(k);
+        tolti += 1;
+      }
+    }
+    esclusi[codice] = [...qui];
+  }
+  const s = getServizioByCodice(CODICE_GADGET);
+  const gadget = !!s && !p.righe.some((r) => r.codice === CODICE_GADGET);
+  const righe = gadget
+    ? [
+        ...p.righe,
+        {
+          id: crypto.randomUUID(),
+          codice: s!.codice,
+          nome: s!.nome,
+          ricorrenza: "una_tantum" as const,
+          prezzoNetto: null,
+          quantita: 1,
+          descrizione: s!.descrizione,
+        },
+      ]
+    : p.righe;
+  updateInviato(p.id, { stepEsclusi: esclusi, righe });
+  // la voce nuova: nasce il suo progetto (come una voce aggiunta dopo
+  // l'accettazione), poi gli step tolti si applicano ai progetti aperti
+  const e = gadget ? completaProgettiDiPreventivo(p.id) : undefined;
+  applicaStepEsclusi(p.id);
+  return { tolti, gadget, ostacolo: e?.ostacolo };
+}
+
+// ── I NOMI CAMBIATI (10/11/2026, confermati dall'utente: «tieni la
+// versione nuova») ─ testo nuovo → testi di prima che sono lo stesso step.
+// Nei progetti uno step di prima con quel nome prende il nome nuovo e tiene
+// la spunta, il tempo e le note.
+const norma = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+const NOMI_CAMBIATI: [string, string[]][] = [
+  ["Contenuti grafici", ["Creazione contenuti grafici"]],
+  ["Contenuti testuali", ["Creazione contenuti testuali"]],
+  ["Accessi hosting/dominio", ["Accessi hosting/dominio ricevuti"]],
+  ["Messa online", ["Messa online e test finale"]],
+  ["Backup fatto", ["Backup fatto e sito online", "Backup fatto e negozio online"]],
+  ["Ricezione e inserimento testi", ["Inserimento testi"]],
+  ["Ricezione e inserimento immagini e loghi", ["Inserimento immagini e loghi"]],
+  ["Creazione struttura", ["Struttura pagine e menu"]],
+  ["Moduli di contatto provati (e-mail in arrivo)", ["Moduli di contatto provati (email in arrivo)"]],
+  ["Ordine di prova completato (pagamento ed e-mail)", ["Ordine di prova completato (pagamento ed email ok)"]],
+  ["Configurazione metodi di pagamento e spedizione", ["Configurazione pagamenti e spedizioni"]],
+  ["Manuale del brand definitivo", ["Manuale del brand"]],
+  ["Identity approvata dal cliente", ["Logo approvato dal cliente"]],
+  ["Proposte logo", ["Proposte logo (2-3 varianti)"]],
+];
+export const RINOMINE_STEP: Record<string, string[]> = Object.fromEntries(
+  NOMI_CAMBIATI.map(([nuovo, vecchi]) => [norma(nuovo), vecchi.map(norma)]),
+);
+
+// ── 2. tutti i preventivi in produzione ──────────────────────────────────
+export type DaAggiornare = {
+  p: PreventivoInviato;
+  cambi: CambioStep[];
+  aggiunti: number;
+  tolti: number;
+  tenuti: number;
+  rinominati: number;
+  spostati: number;
+  /** step che diventano «non previsti» perché tolti per questo cliente */
+  nonPrevisti: number;
+  riattivati: number;
+};
+
+export function preventiviDaAggiornare(preventivi: PreventivoInviato[]): DaAggiornare[] {
+  const out: DaAggiornare[] = [];
+  for (const p of preventivi) {
+    if (statoPreventivo(p) !== "accettato" || inAttesaProduzione(p)) continue;
+    const cambi = aggiornaStepDaiProdotti(p.id, true, RINOMINE_STEP);
+    const esc = applicaStepEsclusi(p.id, true);
+    const somma = (k: "aggiunti" | "tolti" | "tenuti") =>
+      cambi.reduce((n, c) => n + c[k].length, 0);
+    const nonPrevisti =
+      cambi.reduce((n, c) => n + (c.nonPrevisti ?? 0), 0) + esc.tolti;
+    if (!cambi.length && !esc.tolti && !esc.riattivati) continue;
+    out.push({
+      p,
+      cambi,
+      aggiunti: somma("aggiunti"),
+      tolti: somma("tolti"),
+      tenuti: somma("tenuti") + esc.tenuti,
+      rinominati: cambi.reduce((n, c) => n + (c.rinominati?.length ?? 0), 0),
+      spostati: cambi.reduce((n, c) => n + (c.spostati ?? 0), 0),
+      nonPrevisti,
+      riattivati: esc.riattivati,
+    });
+  }
+  return out.sort((a, b) => a.p.cliente.localeCompare(b.p.cliente, "it"));
+}
+
+export function aggiornaPreventivo(id: string): number {
+  const fatti = aggiornaStepDaiProdotti(id, false, RINOMINE_STEP);
+  applicaStepEsclusi(id);
+  return fatti.length;
+}

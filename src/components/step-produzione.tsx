@@ -11,6 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
+import { RINOMINE_STEP } from "@/lib/sistemazione-step";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { getServizioByCodice, sezioniDi, useServizi } from "@/lib/servizi-store";
@@ -239,7 +240,7 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
   // gli step nuovi da NON aggiungere (nascono «non previsti»): codice|chiave
   const [togli, setTogli] = useState<Set<string>>(new Set());
   const apriAnteprima = () => {
-    const a = aggiornaStepDaiProdotti(p.id, true);
+    const a = aggiornaStepDaiProdotti(p.id, true, RINOMINE_STEP);
     const gia = new Set<string>();
     for (const c of a)
       for (const k of c.chiaviAggiunti ?? [])
@@ -338,6 +339,9 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
                         </label>
                       );
                     })}
+                    {(c.rinominati ?? []).map((t, i) => (
+                      <div key={`r${i}`} className="text-sky-700">~ {t} <span className="text-[10px]">(stesso step, nome nuovo)</span></div>
+                    ))}
                     {c.tolti.map((t, i) => (
                       <div key={`t${i}`} className="text-red-700 line-through">− {t}</div>
                     ))}
@@ -363,7 +367,7 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
                         viste.add(kk);
                         impostaStepEscluso(p.id, c.servizioCodice, k, togli.has(kk));
                       });
-                    const fatti = aggiornaStepDaiProdotti(p.id);
+                    const fatti = aggiornaStepDaiProdotti(p.id, false, RINOMINE_STEP);
                     setAnteprima(null);
                     setEsito(`✓ Step aggiornati in ${fatti.length} progetti.`);
                   }}
