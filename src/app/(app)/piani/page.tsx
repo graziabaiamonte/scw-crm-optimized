@@ -54,6 +54,7 @@ import {
   testoDelCanale,
   canaliInOrdine,
   CANALI,
+  CANALE_PARTENZA,
   STATI_RIGA,
   STATO_RIGA_LABELS,
   STATO_RIGA_BADGE,
@@ -967,7 +968,11 @@ function TabellaPiano({ piano: p }: { piano: Piano }) {
                                 varianti: { ...(r.varianti ?? {}), [c]: e.target.value },
                               })
                             }
-                            placeholder={`Il testo per ${c}…`}
+                            placeholder={
+                              c === CANALE_PARTENZA
+                                ? "Il testo base, da cui scrivere le versioni dei canali…"
+                                : `Il testo per ${c}…`
+                            }
                             className="input block min-h-[3.2em] w-full resize-y px-1 py-0.5 text-[10px] leading-snug [field-sizing:content]"
                           />
                         </div>

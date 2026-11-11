@@ -12,7 +12,14 @@ import { articoloFormattato, articoloInChiaro } from "@/lib/piano-blog";
 /** Lo stesso contenuto su Facebook e Instagram insieme. */
 export const CANALE_META = "Meta (FB + IG)";
 
+/** IL TESTO DI PARTENZA (11/11/2026, richiesta dell'utente): il testo base da
+ *  cui si scrivono le versioni dei canali. Si sceglie come un canale, ha la
+ *  sua casella e lo vede anche il cliente (PDF e link), ma non è un social:
+ *  nei report dei canali non si conta. */
+export const CANALE_PARTENZA = "Testo di partenza";
+
 export const CANALI = [
+  CANALE_PARTENZA,
   CANALE_META,
   "Facebook",
   "Instagram",
@@ -25,6 +32,7 @@ export const CANALI = [
 /** Il cartellino sopra al testo di ogni canale (classi Tailwind), per
  *  riconoscerli a colpo d'occhio nella pagina, nel PDF e nel modulo. */
 export const COLORE_CANALE: Record<string, string> = {
+  [CANALE_PARTENZA]: "bg-amber-100 text-amber-900",
   [CANALE_META]: "bg-indigo-100 text-indigo-800",
   Facebook: "bg-blue-100 text-blue-800",
   Instagram: "bg-pink-100 text-pink-800",

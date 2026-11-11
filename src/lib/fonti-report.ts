@@ -10,6 +10,7 @@
 //
 // I campi coi SOLDI dell'azienda sono marcati `gated`: chi non è
 // Proprietà/Amministrazione non li vede (stessa regola dei prezzi a video).
+import { CANALE_PARTENZA } from "@/lib/piano-canali";
 import { useContatti, type Contatto } from "@/lib/contatti-store";
 import { usePersone, type PersonaContatto, TIPO_RICORRENZA_LABELS } from "@/lib/persone-store";
 import { useTutteInterazioni, TIPO_INTERAZIONE_LABELS, ultimoStepFatto, type Interazione } from "@/lib/interazioni-store";
@@ -1327,7 +1328,7 @@ export const FONTI: FonteReport[] = [
           linkMedia: r.linkMedia ?? "",
           immagini: mediaDiRiga(r).length,
           tipologia: r.tipologia ?? "",
-          canali: (r.canali ?? []).join(" + "),
+          canali: (r.canali ?? []).filter((c) => c !== CANALE_PARTENZA).join(" + "),
           stato: STATO_RIGA_LABELS[r.stato],
           okCliente:
             r.approvataDalCliente === true

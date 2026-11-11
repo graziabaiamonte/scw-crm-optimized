@@ -69,6 +69,7 @@ export function pianoCampagnaPubblicitaria(
 export {
   CANALI,
   CANALE_META,
+  CANALE_PARTENZA,
   testoDelCanale,
   canaliInOrdine,
   testiPerCanale,
