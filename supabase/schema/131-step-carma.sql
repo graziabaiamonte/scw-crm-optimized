@@ -10,7 +10,9 @@
 -- Solo il CATALOGO. Scritto senza $$ e senza ; dentro i testi.
 
 -- 1. il prodotto nuovo (impostazioni dall Email Marketing Stage 2, senza prezzo)
-insert into public.servizi (id, codice, nome, categoria, ricorrenza, descrizione, prezzo_netto, custom, ricorrente_mensile, creato_da_nome) values ('SWAUTMC1', 'SWAUTMC1', 'Automazione e-mail Custom', 'Marketing Canone', 'annuale', 'Automazione e-mail su misura: obiettivo concordato col cliente, collegamento tra sito e piattaforma mail, template grafico, contenuti, liste contatti, prove di invio e pubblicazione dell''automazione.', null, true, false, 'CRM') on conflict (id) do nothing;
+insert into public.servizi (id, codice, nome, categoria, ricorrenza, descrizione, prezzo_netto, custom, ricorrente_mensile, creato_da_nome, step_rinnovo) values ('SWAUTMC1', 'SWAUTMC1', 'Automazione e-mail Custom', 'Marketing Canone', 'annuale', 'Automazione e-mail su misura: obiettivo concordato col cliente, collegamento tra sito e piattaforma mail, template grafico, contenuti, liste contatti, prove di invio e pubblicazione dell''automazione.', null, true, false, 'CRM', '["Controllo che l''automazione funzioni (invii, link e liste)","Verifica collegamenti API e accessi","Aggiornamento contenuti, se serve"]'::jsonb) on conflict (id) do nothing;
+-- il controllo di ogni anno (step del rinnovo), anche se il prodotto c'era già
+update public.servizi set step_rinnovo = '["Controllo che l''automazione funzioni (invii, link e liste)","Verifica collegamenti API e accessi","Aggiornamento contenuti, se serve"]'::jsonb where codice = 'SWAUTMC1';
 insert into public.servizio_specializzazioni (servizio_id, specializzazione_id) values ('SWAUTMC1', 'grafica'), ('SWAUTMC1', 'marketing') on conflict do nothing;
 
 -- 2. gli step: via le sezioni di prima (gli step cadono con loro), poi le nuove

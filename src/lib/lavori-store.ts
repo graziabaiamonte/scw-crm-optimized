@@ -1698,6 +1698,45 @@ export function togliVociTolte(
  * Torna quanti progetti hanno cambiato nome.
  */
 /**
+ * DA GIRI MENSILI A UN LAVORO SOLO (11/11/2026, Automazione e-mail di
+ * Carma): una voce nata coi giri di un prodotto mensile, spostata su un
+ * prodotto annuale. Resta UN progetto (il primo giro, o quello già
+ * lavorato), senza numero di giro; gli altri giri vanno via SOLO se intatti
+ * (uno lavorato resta). Il controllo di ogni anno lo fa nascere il giro
+ * dell'anno nuovo (giro-rinnovo.ts) con gli «step del rinnovo».
+ */
+export function riduciGiriAUnoSolo(
+  preventivoId: string,
+  codice: string,
+): { tenuto?: string; tolti: number; restano: number } {
+  const giri = read()
+    .filter(
+      (l) =>
+        l.preventivoId === preventivoId &&
+        l.servizioCodice === codice &&
+        l.numeroGiro != null &&
+        !l.rinnovoDel,
+    )
+    .sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
+  if (giri.length === 0) return { tolti: 0, restano: 0 };
+  // quello che resta: il primo già lavorato, se c'è, altrimenti il giro 1
+  const tenuto = giri.find((l) => !progettoIntatto(l)) ?? giri[0];
+  const via = new Set(giri.filter((l) => l.id !== tenuto.id && progettoIntatto(l)).map((l) => l.id));
+  const restano = giri.length - 1 - via.size;
+  write(
+    read()
+      .filter((l) => !via.has(l.id))
+      .map((l) =>
+        l.id === tenuto.id
+          ? { ...l, numeroGiro: undefined, giriTotali: undefined, mese: undefined }
+          : l,
+      ),
+  );
+  if (via.size) rimuoviPianiDeiProgetti([...via]);
+  return { tenuto: tenuto.id, tolti: via.size, restano };
+}
+
+/**
  * LA VOCE SPOSTATA SU UN ALTRO PRODOTTO (10/11/2026): i «Meta e Linkedin»
  * agganciati per errore al prodotto Meta. I progetti di quella voce passano
  * al prodotto giusto: si cambia solo l'aggancio (servizioCodice), niente

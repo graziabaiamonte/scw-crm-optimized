@@ -33,6 +33,7 @@ import {
   applicaStepEsclusi,
   chiaveStep,
   spostaProgettiSuServizio,
+  riduciGiriAUnoSolo,
   type CambioStep,
 } from "@/lib/lavori-store";
 import { spostaServizioNeiPiani } from "@/lib/piani-store";
@@ -50,7 +51,13 @@ export type Spostamento = {
   vecchio: string;
   nuovo: string;
   nomeNuovo: string;
+  /** cosa succede in più (es. i giri mensili che diventano un lavoro solo) */
+  nota?: string;
 };
+
+/** I prodotti ANNUALI su cui arrivano voci nate coi giri di un mensile:
+ *  dopo lo spostamento resta un lavoro solo (11/11/2026). */
+const ANNUALI_DA_GIRI = new Set(["SWAUTMC1"]);
 
 /** Dove va una voce, se va spostata (altrimenti undefined). */
 function destinazione(p: PreventivoInviato, codice: string, nome: string): string | undefined {
@@ -85,6 +92,9 @@ export function spostamentiDaFare(preventivi: PreventivoInviato[]): Spostamento[
         vecchio: r.codice,
         nuovo,
         nomeNuovo: s.nome,
+        nota: ANNUALI_DA_GIRI.has(nuovo)
+          ? "i giri mensili diventano un lavoro solo (via quelli mai toccati); il controllo torna ogni anno"
+          : undefined,
       });
     });
   }
@@ -109,6 +119,8 @@ export function applicaSpostamento(s: Spostamento): boolean {
     delete esclusi[s.vecchio];
   }
   updateInviato(p.id, { righe, stepEsclusi: esclusi });
+  // prodotto annuale nato coi giri di un mensile: un lavoro solo (11/11/2026)
+  if (ANNUALI_DA_GIRI.has(s.nuovo)) riduciGiriAUnoSolo(p.id, s.nuovo);
   // i progetti prendono il nome della voce
   allineaTitoli(
     p.id,

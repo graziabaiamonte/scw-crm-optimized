@@ -95,6 +95,7 @@ export function PannelloStepPreventivi() {
                     <strong>{s.cliente}</strong>
                     {s.stato !== "accettato" && <span className="text-violet-600"> (non ancora accettato)</span>}: «
                     {s.nomeVoce}» → <strong>{s.nomeNuovo}</strong>
+                    {s.nota && <span className="text-violet-700"> · {s.nota}</span>}
                   </li>
                 ))}
               </ul>
