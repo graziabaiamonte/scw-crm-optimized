@@ -55,6 +55,8 @@ export type Spostamento = {
 /** Dove va una voce, se va spostata (altrimenti undefined). */
 function destinazione(p: PreventivoInviato, codice: string, nome: string): string | undefined {
   if (p.id === ID_ALGRANAIO && codice === "SWGSMS2") return "SWGSMTS2";
+  // 11/11/2026: un'«Automazione e-mail» agganciata all'Email Marketing (Carma)
+  if (/^SWMMKS\d$/.test(codice) && /automazion/i.test(nome)) return "SWAUTMC1";
   const m = /^SWGS([ML])S([123])$/.exec(codice);
   if (!m) return undefined;
   const stage = m[2];
@@ -184,6 +186,19 @@ export function applicaAlgranaio(): { tolti: number; gadget: boolean; ostacolo?:
 // la spunta, il tempo e le note.
 const norma = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
 const NOMI_CAMBIATI: [string, string[]][] = [
+  // 11/11/2026 — i prodotti di Carma Italia (campagne Meta, SEO, Strategia, Automazione)
+  ["Budget, obiettivo e pubblico definiti col cliente", ["Budget confermato col cliente", "Obiettivo e pubblico definiti"]],
+  ["Creazione contenuti grafici", ["Creazione annunci: contenuti grafici"]],
+  ["Creazione contenuti testuali", ["Creazione annunci: contenuti testuali"]],
+  ["Impostazione tracciamenti", ["Impostazione budget e tracciamenti"]],
+  ["Monitoraggio e ottimizzazione", ["Monitoraggio e ottimizzazione prima settimana"]],
+  ["Definizione strategia (settaggio, budget e durata)", ["Definizione obiettivo e pubblico"]],
+  ["Accesso al sito", ["Accessi a sito e Search Console ricevuti"]],
+  ["Obiettivo concordato col cliente", ["Keyword obiettivo condivise col cliente"]],
+  ["Analisi situazione comunicativa", ["Analisi situazione e obiettivi"]],
+  ["Template grafico", ["Template grafico email"]],
+  ["Invio di prova e verifica (mail, indirizzi e link)", ["Invio di prova e verifica"]],
+  ["Configurazione liste contatti", ["Configurazione piattaforma e liste"]],
   ["Contenuti grafici", ["Creazione contenuti grafici"]],
   ["Contenuti testuali", ["Creazione contenuti testuali"]],
   ["Accessi hosting/dominio", ["Accessi hosting/dominio ricevuti"]],
