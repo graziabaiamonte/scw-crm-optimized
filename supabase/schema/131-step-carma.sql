@@ -40,7 +40,7 @@ insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWFORC
 insert into public.servizio_sezioni (id, servizio_id, nome, bloccante, ordine) values ('SWSEMS1§avvio', 'SWSEMS1', 'Check-list di AVVIO', true, 0);
 insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEMS1§avvio§0', 'SWSEMS1§avvio', 'Obiettivi e budget condivisi col cliente', 0), ('SWSEMS1§avvio§1', 'SWSEMS1§avvio', 'Materiali e dati ricevuti', 1);
 insert into public.servizio_sezioni (id, servizio_id, nome, bloccante, ordine) values ('SWSEMS1§lavorazione', 'SWSEMS1', 'Lavorazione', false, 1);
-insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEMS1§lavorazione§0', 'SWSEMS1§lavorazione', 'Analisi situazione comunicativa', 0), ('SWSEMS1§lavorazione§1', 'SWSEMS1§lavorazione', 'Analisi situazione di marketing', 1), ('SWSEMS1§lavorazione§2', 'SWSEMS1§lavorazione', 'Analisi situazione di vendita', 2), ('SWSEMS1§lavorazione§3', 'SWSEMS1§lavorazione', 'Analisi situazione privacy', 3), ('SWSEMS1§lavorazione§4', 'SWSEMS1§lavorazione', 'Ricerca e benchmark', 4), ('SWSEMS1§lavorazione§5', 'SWSEMS1§lavorazione', 'Stesura strategia/piano', 5), ('SWSEMS1§lavorazione§6', 'SWSEMS1§lavorazione', 'Revisioni col cliente', 6);
+insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEMS1§lavorazione§0', 'SWSEMS1§lavorazione', 'Analisi situazione comunicativa', 0), ('SWSEMS1§lavorazione§1', 'SWSEMS1§lavorazione', 'Analisi situazione di marketing', 1), ('SWSEMS1§lavorazione§2', 'SWSEMS1§lavorazione', 'Analisi situazione di vendita', 2), ('SWSEMS1§lavorazione§3', 'SWSEMS1§lavorazione', 'Analisi situazione privacy', 3), ('SWSEMS1§lavorazione§4', 'SWSEMS1§lavorazione', 'Ricerca e benchmark', 4), ('SWSEMS1§lavorazione§5', 'SWSEMS1§lavorazione', 'Stesura strategia/piano', 5);
 insert into public.servizio_sezioni (id, servizio_id, nome, bloccante, ordine) values ('SWSEMS1§chiusura', 'SWSEMS1', 'Check-list di CHIUSURA', false, 2);
 insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEMS1§chiusura§0', 'SWSEMS1§chiusura', 'Versione definitiva consegnata', 0);
 -- SWAUTMC1
@@ -61,5 +61,5 @@ insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEOS
 -- 3. il timbro: i CRM aperti rileggono questi prodotti
 update public.servizi set aggiornato_at = now() where codice in ('SWCPMS1', 'SWCPMS2', 'SWFORCAM', 'SWSEMS1', 'SWAUTMC1', 'SWSEOS1');
 
--- controllo: 6 righe, 3 sezioni ciascuna · step: SWCPMS1 10, SWCPMS2 10, SWFORCAM 5, SWSEMS1 10, SWAUTMC1 10, SWSEOS1 8
+-- controllo: 6 righe, 3 sezioni ciascuna · step: SWCPMS1 10, SWCPMS2 10, SWFORCAM 5, SWSEMS1 9, SWAUTMC1 10, SWSEOS1 8
 select s.codice, s.nome, count(distinct z.id) as sezioni, count(t.id) as step from public.servizi s left join public.servizio_sezioni z on z.servizio_id = s.id left join public.servizio_step t on t.sezione_id = z.id where s.codice in ('SWCPMS1', 'SWCPMS2', 'SWFORCAM', 'SWSEMS1', 'SWAUTMC1', 'SWSEOS1') group by s.codice, s.nome order by s.codice;
