@@ -62,15 +62,16 @@ insert into public.servizio_step (id, sezione_id, testo, ordine) values ('SWSEOS
 
 -- 2b. via da TUTTI i prodotti gli step «Revisione col cliente» / «Revisioni col cliente»
 -- (richiesta dell utente 11/11: non devono esserci da nessuna parte). Restano
--- «Revisione madrelingua» (Traduzione) e i due giri di revisione di Brevo.
+-- Via anche «Primo/Secondo giro di revisione» (Brand: evoluzione visiva). Resta solo
+-- «Revisione madrelingua» (Traduzioni): è il controllo di un madrelingua.
 -- Prima il timbro sui prodotti toccati, poi la cancellazione.
-update public.servizi set aggiornato_at = now() where id in (select z.servizio_id from public.servizio_sezioni z join public.servizio_step t on t.sezione_id = z.id where lower(trim(t.testo)) in ('revisione col cliente', 'revisioni col cliente'));
-delete from public.servizio_step where lower(trim(testo)) in ('revisione col cliente', 'revisioni col cliente');
+update public.servizi set aggiornato_at = now() where id in (select z.servizio_id from public.servizio_sezioni z join public.servizio_step t on t.sezione_id = z.id where lower(trim(t.testo)) in ('revisione col cliente', 'revisioni col cliente', 'primo giro di revisione', 'secondo giro di revisione'));
+delete from public.servizio_step where lower(trim(testo)) in ('revisione col cliente', 'revisioni col cliente', 'primo giro di revisione', 'secondo giro di revisione');
 
 -- 3. il timbro: i CRM aperti rileggono questi prodotti
 update public.servizi set aggiornato_at = now() where codice in ('SWCPMS1', 'SWCPMS2', 'SWFORCAM', 'SWSEMS1', 'SWAUTMC1', 'SWSEOS1');
 
 -- controllo: 6 righe, 3 sezioni ciascuna · step: SWCPMS1 10, SWCPMS2 10, SWFORCAM 5, SWSEMS1 9, SWAUTMC1 10, SWSEOS1 8
--- e questo deve dare 0 (nessuno step di revisione col cliente rimasto)
-select count(*) as revisioni_rimaste from public.servizio_step where lower(trim(testo)) in ('revisione col cliente', 'revisioni col cliente');
+-- e questo deve dare 0 (nessuno step di revisione col cliente o giro di revisione rimasto)
+select count(*) as revisioni_rimaste from public.servizio_step where lower(trim(testo)) in ('revisione col cliente', 'revisioni col cliente', 'primo giro di revisione', 'secondo giro di revisione');
 select s.codice, s.nome, count(distinct z.id) as sezioni, count(t.id) as step from public.servizi s left join public.servizio_sezioni z on z.servizio_id = s.id left join public.servizio_step t on t.sezione_id = z.id where s.codice in ('SWCPMS1', 'SWCPMS2', 'SWFORCAM', 'SWSEMS1', 'SWAUTMC1', 'SWSEOS1') group by s.codice, s.nome order by s.codice;
