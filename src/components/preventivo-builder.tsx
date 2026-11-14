@@ -27,6 +27,7 @@ import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/s
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
 import { CostiCommessa } from "@/components/costi-commessa";
+import { OrdiniDelPreventivo } from "@/components/ordini-del-preventivo";
 import { AggiornaStepCommessa, StepDelCliente, ControlloStepProduzione } from "@/components/step-produzione";
 import {
   cambiamentiDaSalvare,
@@ -1485,6 +1486,8 @@ export function PreventivoBuilder() {
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && role === "admin" && (
         <CostiCommessa p={inArchivio} />
       )}
+      {/* 📦 gli ordini ai fornitori legati a questo preventivo (14/11/2026) */}
+      {inArchivio && role === "admin" && <OrdiniDelPreventivo p={inArchivio} />}
       {/* 📸 la fotografia della commessa e le sue revisioni (24/10/2026) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <StoricoCommessa preventivoId={inArchivio.id} prezzi={vedePrezzi} />

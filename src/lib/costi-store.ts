@@ -54,6 +54,11 @@ export type Costo = {
   pagareEntro?: string;
   /** "YYYY-MM-DD": vuoto = non ancora pagato al fornitore */
   pagatoIl?: string;
+  /** L'ORDINE AL FORNITORE (14/11/2026, blocco 132): questo costo lo scrive
+   *  il CRM da un ordine «FSW» legato al preventivo, e lo tiene allineato a
+   *  ogni salvataggio dell'ordine (importo, data, voce). Si cambia
+   *  dall'ordine, non da qui; il pagamento al fornitore si segna come sempre. */
+  ordineId?: string;
   creatoDaId?: string;
   creatoDaNome?: string;
   createdAt: string;

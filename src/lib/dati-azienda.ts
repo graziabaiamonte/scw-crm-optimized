@@ -10,6 +10,10 @@ export const DATI_AZIENDA = {
   telefono: "+39 0131 1978137",
   email: "info@scalaweb.it",
   sito: "www.scalaweb.it",
+  // 14/11/2026: dal modello cartaceo dell'ordine ai fornitori (Ordine FSW)
+  pec: "Scalaweb@pec.it",
+  codiceUnivoco: "6JXPS2J",
+  cellulare: "+39 375 8023 226",
 };
 
 /** La riga da carta intestata: «Scalaweb SRL · P.IVA … · sede · tel …». */

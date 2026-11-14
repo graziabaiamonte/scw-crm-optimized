@@ -14,6 +14,7 @@ import {
   TrendingUp,
   ShieldCheck,
   Landmark,
+  ClipboardList,
   type LucideIcon,
 } from "lucide-react";
 
@@ -113,6 +114,10 @@ const VENDITE: NavItem = { href: "/vendite", label: "Vendite", icon: TrendingUp 
 // BANDI A FONDO PERDUTO (25/09/2026): i bandi aperti nelle nostre regioni,
 // letti dal registro del Ministero, per chi propone ai clienti.
 const BANDI: NavItem = { href: "/bandi", label: "Bandi", icon: Landmark };
+// ORDINI AI FORNITORI (14/11/2026, blocco 132): le richieste d'ordine «FSW»
+// ai fornitori, col PDF del modello cartaceo. Sono soldi: di partenza solo
+// nel menù della Proprietà, agli altri si accende dal gruppo.
+const ORDINI: NavItem = { href: "/ordini", label: "Ordini fornitori", icon: ClipboardList };
 // Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
 const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
 
@@ -130,7 +135,7 @@ const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
   ],
   admin: [
     OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, BANDI, REPORT,
-    NEWSLETTER, ASSISTENZA, SUPER_ADMIN,
+    NEWSLETTER, ORDINI, ASSISTENZA, SUPER_ADMIN,
   ],
 };
 
@@ -160,6 +165,7 @@ export type SezioneCrm =
   | "assistenza"
   | "vendite"
   | "bandi"
+  | "ordini"
   | "super-admin";
 
 export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
@@ -174,6 +180,7 @@ export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
   { key: "assistenza", nav: ASSISTENZA },
   { key: "vendite", nav: VENDITE },
   { key: "bandi", nav: BANDI },
+  { key: "ordini", nav: ORDINI },
   { key: "super-admin", nav: SUPER_ADMIN },
 ];
 

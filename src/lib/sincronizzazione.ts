@@ -1133,6 +1133,8 @@ const TABELLE: Tabella[] = [
       ["tariffa", "tariffa"],
       ["pagareEntro", "pagare_entro"],
       ["pagatoIl", "pagato_il"],
+      // 14/11/2026 (blocco 132): il costo scritto dal CRM per un ordine al fornitore
+      ["ordineId", "ordine_id"],
       ...FIRMA,
     ],
   },
@@ -1207,6 +1209,47 @@ const TABELLE: Tabella[] = [
       ["assegnazioni", "assegnazioni", []],
       ["aggiornatoAt", "aggiornato_at"],
       ...FIRMA,
+    ],
+  },
+  // ── GLI ORDINI AI FORNITORI (14/11/2026, blocco 132): le richieste
+  // d'ordine «FSW» con le loro voci. Sono soldi: solo la Proprietà.
+  {
+    chiave: "crm-ordini-fornitori",
+    tabella: "ordini_fornitori",
+    soloRuoli: ["admin"],
+    colonne: [
+      ...BASE,
+      ["numero", "numero"],
+      ["data", "data"],
+      ["fornitoreId", "fornitore_id"],
+      ["fornitoreNome", "fornitore_nome"],
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["preventivoId", "preventivo_id"],
+      ["rigaId", "riga_id"],
+      ["voci", "righe", []],
+      ["iva", "iva", 22],
+      ["pagamento", "pagamento", "unatantum"],
+      ["note", "note"],
+      ["proFast", "profast", true],
+      ["stato", "stato", "bozza"],
+      ["consegnatoIl", "consegnato_il"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+  // Il modello dell'ordine: testi fissi del PDF e timbro con la firma.
+  // Un oggetto {chiave: testo}, come le impostazioni, ma solo la Proprietà
+  // lo scarica (la firma non deve girare per tutti i browser).
+  {
+    chiave: "crm-ordini-modello",
+    tabella: "ordini_modello",
+    soloRuoli: ["admin"],
+    oggetto: true,
+    pkColonna: "chiave",
+    colonne: [
+      ["id", "chiave"],
+      ["valore", "valore"],
     ],
   },
 

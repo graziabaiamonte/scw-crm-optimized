@@ -4,6 +4,7 @@
 // Per ora un solo pannello: Utenti e Gruppi (chi accede al CRM e come si
 // raggruppa). Gli altri pannelli si aggiungono all'elenco TAB qui sotto.
 import { PannelloStepPreventivi } from "@/components/pannello-step-preventivi";
+import { PannelloModelloOrdine } from "@/components/modello-ordine";
 import { useEffect, useState } from "react";
 import {
   ShieldCheck,
@@ -133,6 +134,8 @@ const TABS: Tab[] = [
   { key: "periodi", label: "Periodi delle voci" },
   // LE MODALITÀ DI PAGAMENTO (25/10/2026, fase 3): modelli a rate e metodi
   { key: "pagamenti", label: "Modalità di pagamento" },
+  // GLI ORDINI AI FORNITORI (14/11/2026): testi fissi del PDF e timbro
+  { key: "ordini", label: "Ordini fornitori" },
   // LA SALUTE DEI COLLEGAMENTI (13/10/2026): doppioni, cartelle SharePoint
   // e nomi da sistemare (l'avviso arriva da solo ogni giorno)
   { key: "collegamenti", label: "Salute dei collegamenti" },
@@ -208,6 +211,7 @@ export default function SuperAdminPage() {
       {tab === "step" && <PannelloStepPreventivi />}
       {tab === "periodi" && <PannelloPeriodi />}
       {tab === "pagamenti" && <PannelloModalitaPagamento />}
+      {tab === "ordini" && <PannelloModelloOrdine />}
       {tab === "collegamenti" && <PannelloCollegamenti />}
       {tab === "sharepoint" && <PannelloSharePoint />}
       {tab === "meta" && <PannelloMeta />}

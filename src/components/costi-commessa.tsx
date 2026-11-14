@@ -7,6 +7,7 @@
 //  · i COSTI EXTRA si scrivono qui: fornitori, stampe, budget pubblicitario
 // Entrano nel report Redditività (margine per contratto, cliente, mese…).
 import { useState } from "react";
+import Link from "next/link";
 import { Receipt, Trash2 } from "lucide-react";
 import type { PreventivoInviato } from "@/lib/archivio-preventivi-store";
 import {
@@ -146,15 +147,26 @@ export function CostiCommessa({ p }: { p: PreventivoInviato }) {
                       {c.rigaId ? ` · ${p.righe.find((r) => r.id === c.rigaId)?.nome ?? ""}` : ""}
                       {c.descrizione ? ` · ${c.descrizione}` : ""}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => removeCosto(c.id)}
-                      className="text-slate-300 hover:text-red-600"
-                      aria-label="Togli il costo"
-                      title="Togli il costo"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {c.ordineId ? (
+                      // il costo di un ordine al fornitore si cambia dall'ordine
+                      <Link
+                        href={`/ordini?apri=${c.ordineId}`}
+                        className="text-blue-700 hover:underline"
+                        title="Questo costo arriva da un ordine al fornitore: si cambia dall'ordine"
+                      >
+                        apri l&apos;ordine
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => removeCosto(c.id)}
+                        className="text-slate-300 hover:text-red-600"
+                        aria-label="Togli il costo"
+                        title="Togli il costo"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

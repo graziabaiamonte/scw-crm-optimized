@@ -1,0 +1,893 @@
+"use client";
+
+// 📦 ORDINI FORNITORI (14/11/2026, richiesta dell'utente: «una zona che serve
+// a me per creare le richieste ordine del fornitore»).
+//
+// L'elenco degli ordini «FSW» e, entrando, la scheda dell'ordine: fornitore
+// (un'azienda dell'anagrafica), per quale cliente serve, le voci con data,
+// consegna e importo, IVA, pagamento, nota, ProFast, stato. «Scarica PDF»
+// lo impagina come il modello cartaceo, con timbro e firma di Scalaweb
+// (si caricano in Super Admin › Ordini fornitori, con i testi fissi).
+//
+// L'ORDINE NASCE DAL PREVENTIVO (stesso giorno): «Nuovo ordine» chiede
+// prima a quale preventivo mandato al cliente è legato (o «senza
+// preventivo»); la scheda mostra il preventivo, la sua voce e quanto resta
+// del preventivo tolti gli ordini ai fornitori. Il costo dell'ordine entra
+// da solo nei report economici (vedi `allineaCostoOrdine`).
+//
+// Regole di casa: scheda aperta = elenco nascosto; si salva col pulsante;
+// niente finestre di conferma del browser.
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  ClipboardList,
+  Download,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
+import { useRole } from "@/components/role-context";
+import { ListaTabella, type Colonna } from "@/components/lista-tabella";
+import { ComboAzienda } from "@/components/combo-azienda";
+import { ComboRicerca } from "@/components/combo-ricerca";
+import {
+  STATO_PREV_LABELS,
+  statoPreventivo,
+  useArchivioPreventivi,
+  type PreventivoInviato,
+} from "@/lib/archivio-preventivi-store";
+import { totaliPreventivo } from "@/lib/preventivo-store";
+import { formattaCodice, useNumeri } from "@/lib/progressivi-store";
+import { BottoneSalva } from "@/components/bottone-salva";
+import {
+  relazioneDi,
+  spostaInZona,
+  useContatti,
+  type Contatto,
+} from "@/lib/contatti-store";
+import {
+  PAGAMENTO_LABEL,
+  STATI_ORDINE,
+  STATO_ORDINE_COLORE,
+  STATO_ORDINE_LABEL,
+  codiceOrdine,
+  cosaOrdine,
+  creaOrdine,
+  imponibileOrdine,
+  ivaOrdine,
+  nuovaVoce,
+  ordineAttivo,
+  salvaOrdine,
+  testiModello,
+  togliOrdine,
+  totaleOrdine,
+  useModelloOrdine,
+  useOrdini,
+  type Ordine,
+  type Pagamento,
+  type StatoOrdine,
+  type VoceOrdine,
+} from "@/lib/ordini-store";
+import { cn } from "@/lib/utils";
+
+const eur = (n: number) =>
+  `${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+
+/** "2026-11-14" → "14/11/2026" */
+const dataIt = (g?: string) => (g ? g.split("-").reverse().join("/") : "");
+
+const nomeDi = (a?: Contatto) => (a ? a.azienda || a.nome : "");
+
+/** L'indirizzo di fatturazione: la sede legale, se no l'indirizzo operativo. */
+function indirizzoDi(a: Contatto): string {
+  const citta = [a.sedeCap, a.sedeCitta].filter(Boolean).join(" ");
+  const sede = [a.sedeVia, citta, a.sedeProvincia ? `(${a.sedeProvincia})` : ""]
+    .filter(Boolean)
+    .join(" ");
+  if (sede.trim()) return sede;
+  if (a.indirizzo?.trim()) return a.indirizzo;
+  return [a.via, [a.cap, a.citta].filter(Boolean).join(" "), a.provincia ? `(${a.provincia})` : ""]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Cosa manca sulla scheda del fornitore per un ordine completo. */
+function datiMancanti(a: Contatto): string[] {
+  const out: string[] = [];
+  if (!a.partitaIva && !a.codiceFiscale) out.push("partita IVA o codice fiscale");
+  if (!indirizzoDi(a)) out.push("indirizzo di fatturazione");
+  if (!a.pecFatturazione && !a.email) out.push("email o PEC");
+  if (!a.iban) out.push("IBAN");
+  return out;
+}
+
+const STATI_CONSEGNATI: StatoOrdine[] = ["consegnato", "fatturato", "pagato"];
+
+const imponibilePrev = (p: PreventivoInviato) => totaliPreventivo(p.righe, p.scontoPct ?? 0).imponibile;
+
+/** I preventivi a cui legare un ordine, col loro numero (PREV-0012). */
+function usePreventiviOrdine() {
+  const preventivi = useArchivioPreventivi();
+  const perNumeri = useMemo(
+    () => preventivi.map((p) => ({ id: p.id, createdAt: p.data })),
+    [preventivi],
+  );
+  const numeri = useNumeri("preventivi", perNumeri);
+  const codice = (p?: PreventivoInviato) =>
+    p ? formattaCodice("preventivi", numeri[p.id]) + (p.numeroVecchio ? ` (${p.numeroVecchio})` : "") : "";
+  // quelli ancora da finire non sono stati mandati: fuori
+  const opzioni = [...preventivi]
+    .filter((p) => statoPreventivo(p) !== "da_finire")
+    .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
+    .map((p) => ({
+      id: p.id,
+      label: `${codice(p)} · ${p.cliente || "senza cliente"} · ${eur(imponibilePrev(p))} · ${STATO_PREV_LABELS[statoPreventivo(p)]}`,
+    }));
+  const trova = (id?: string) => (id ? preventivi.find((p) => p.id === id) : undefined);
+  return { preventivi, opzioni, codice, trova };
+}
+type PreventiviOrdine = ReturnType<typeof usePreventiviOrdine>;
+
+export default function OrdiniPage() {
+  const { role } = useRole();
+  const ordini = useOrdini();
+  const contatti = useContatti();
+  const [apertoId, setApertoId] = useState<string | null>(null);
+  const aperto = ordini.find((o) => o.id === apertoId) ?? null;
+
+  const inFila = useMemo(() => [...ordini].sort((a, b) => b.numero - a.numero), [ordini]);
+  const azienda = (id?: string) => contatti.find((c) => c.id === id);
+  const prev = usePreventiviOrdine();
+  // la scelta del preventivo prima di creare l'ordine: null = chiusa
+  const [scelta, setScelta] = useState<string | null>(null);
+
+  // dal preventivo (?nuovo=<id>) si arriva con la scelta già fatta; dai
+  // costi della commessa (?apri=<id>) si apre l'ordine
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const q = new URLSearchParams(window.location.search);
+      const apri = q.get("apri");
+      const nuovoPer = q.get("nuovo");
+      if (apri) setApertoId(apri);
+      else if (nuovoPer) setScelta(nuovoPer);
+      if (apri || nuovoPer) window.history.replaceState(null, "", "/ordini");
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  if (role !== "admin") {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-200 px-4 py-12 text-center text-sm text-slate-400">
+        Gli ordini ai fornitori li vede solo la Proprietà.
+      </div>
+    );
+  }
+
+  const nuovo = () => setScelta("");
+
+  /** Crea l'ordine legato al preventivo scelto (o a nessuno). */
+  const creaDa = (preventivoId?: string) => {
+    const p = prev.trova(preventivoId);
+    const o = creaOrdine(
+      p ? { preventivoId: p.id, aziendaId: p.contattoId, aziendaNome: p.cliente } : {},
+    );
+    setScelta(null);
+    setApertoId(o.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const colonne: Colonna<Ordine>[] = [
+    {
+      key: "numero",
+      label: "N.",
+      larghezza: "w-28",
+      filtro: (o) => codiceOrdine(o.numero),
+      ordina: (o) => o.numero,
+      render: (o) => (
+        <button
+          type="button"
+          onClick={() => setApertoId(o.id)}
+          className="font-medium text-blue-700 hover:underline"
+        >
+          {codiceOrdine(o.numero)}
+        </button>
+      ),
+    },
+    {
+      key: "data",
+      label: "Data",
+      larghezza: "w-28",
+      ordina: (o) => o.data,
+      render: (o) => dataIt(o.data),
+    },
+    {
+      key: "fornitore",
+      label: "Fornitore",
+      filtro: (o) => nomeDi(azienda(o.fornitoreId)) || o.fornitoreNome || "",
+      render: (o) => nomeDi(azienda(o.fornitoreId)) || o.fornitoreNome || <span className="text-slate-400">—</span>,
+    },
+    {
+      key: "cosa",
+      label: "Cosa",
+      filtro: (o) => cosaOrdine(o),
+      render: (o) => <span className="line-clamp-1 text-slate-600">{cosaOrdine(o) || "—"}</span>,
+    },
+    {
+      key: "preventivo",
+      label: "Preventivo",
+      larghezza: "w-28",
+      filtro: (o) => prev.codice(prev.trova(o.preventivoId)),
+      render: (o) => prev.codice(prev.trova(o.preventivoId)) || <span className="text-slate-400">—</span>,
+    },
+    {
+      key: "cliente",
+      label: "Per il cliente",
+      filtro: (o) => nomeDi(azienda(o.aziendaId)) || o.aziendaNome || "",
+      render: (o) => nomeDi(azienda(o.aziendaId)) || o.aziendaNome || <span className="text-slate-400">—</span>,
+    },
+    {
+      key: "importo",
+      label: "Importo + IVA",
+      larghezza: "w-32",
+      ordina: (o) => imponibileOrdine(o),
+      render: (o) => <span className="tabular-nums">{eur(imponibileOrdine(o))}</span>,
+    },
+    {
+      key: "stato",
+      label: "Stato",
+      larghezza: "w-28",
+      filtro: (o) => STATO_ORDINE_LABEL[o.stato],
+      render: (o) => (
+        <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STATO_ORDINE_COLORE[o.stato])}>
+          {STATO_ORDINE_LABEL[o.stato]}
+        </span>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold text-slate-900">
+            <ClipboardList className="h-6 w-6" /> Ordini fornitori
+          </h1>
+          <p className="text-sm text-slate-500">
+            {aperto
+              ? `Ordine ${codiceOrdine(aperto.numero)}`
+              : "Le richieste d'ordine ai fornitori, col PDF da firmare e mandare."}
+          </p>
+        </div>
+        {!aperto && scelta === null && (
+          <button
+            type="button"
+            onClick={nuovo}
+            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700"
+          >
+            <Plus className="h-4 w-4" /> Nuovo ordine
+          </button>
+        )}
+      </div>
+
+      {aperto ? (
+        <SchedaOrdine
+          key={aperto.id}
+          ordine={aperto}
+          ordini={ordini}
+          contatti={contatti}
+          prev={prev}
+          onChiudi={() => setApertoId(null)}
+        />
+      ) : scelta !== null ? (
+        <SceltaPreventivo
+          prev={prev}
+          iniziale={scelta}
+          onCrea={creaDa}
+          onAnnulla={() => setScelta(null)}
+        />
+      ) : (
+        <ListaTabella
+          righe={inFila}
+          colonne={colonne}
+          onApri={(o) => setApertoId(o.id)}
+          vuoto="Nessun ordine ancora: «Nuovo ordine» crea il FSW 0035."
+        />
+      )}
+    </div>
+  );
+}
+
+/** «A quale preventivo è legato?»: la domanda prima di creare l'ordine. */
+function SceltaPreventivo({
+  prev,
+  iniziale,
+  onCrea,
+  onAnnulla,
+}: {
+  prev: PreventiviOrdine;
+  iniziale: string;
+  onCrea: (preventivoId?: string) => void;
+  onAnnulla: () => void;
+}) {
+  const [id, setId] = useState(iniziale);
+  const p = prev.trova(id);
+  return (
+    <div className="max-w-2xl space-y-3 rounded-lg border border-slate-200 bg-white p-4">
+      <div>
+        <h2 className="text-base font-semibold text-slate-900">A quale preventivo è legato questo ordine?</h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Scegli il preventivo mandato al cliente per cui serve il lavoro del fornitore. Così
+          ordine e preventivo restano collegati e l&apos;importo dell&apos;ordine entra da solo fra i
+          costi di quel preventivo (margine della commessa, Redditività, conto del cliente).
+        </p>
+      </div>
+      <ComboRicerca
+        ariaLabel="Preventivo"
+        valore={id}
+        opzioni={prev.opzioni}
+        onChange={setId}
+        placeholder="Scrivi il numero o il cliente…"
+        etichettaVuoto="— scegli il preventivo —"
+      />
+      {p && (
+        <p className="text-xs text-slate-600">
+          Cliente: <b>{p.cliente || "—"}</b> · imponibile del preventivo <b>{eur(imponibilePrev(p))}</b>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={!p}
+          onClick={() => onCrea(id)}
+          className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+        >
+          Crea l&apos;ordine per questo preventivo
+        </button>
+        <button
+          type="button"
+          onClick={() => onCrea(undefined)}
+          className="rounded-md border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+        >
+          Senza preventivo
+        </button>
+        <button type="button" onClick={onAnnulla} className="text-sm text-slate-500 hover:underline">
+          Annulla
+        </button>
+      </div>
+      <p className="text-xs text-slate-400">
+        «Senza preventivo»: per un acquisto interno di Scalaweb. Il preventivo si può sempre
+        aggiungere o cambiare dalla scheda dell&apos;ordine.
+      </p>
+    </div>
+  );
+}
+
+/** Il preventivo e quanto ne resta tolti gli ordini ai fornitori legati. */
+function RiepilogoPreventivo({
+  p,
+  codice,
+  ordini,
+  questo,
+}: {
+  p: PreventivoInviato;
+  codice: string;
+  ordini: Ordine[];
+  questo: Ordine;
+}) {
+  // l'ordine aperto conta con le modifiche non ancora salvate
+  const legati = ordini
+    .filter((o) => o.id !== questo.id)
+    .concat(questo)
+    .filter((o) => o.preventivoId === p.id && ordineAttivo(o));
+  const venduto = imponibilePrev(p);
+  const ordinato = legati.reduce((t, o) => t + imponibileOrdine(o), 0);
+  const resta = venduto - ordinato;
+  const pct = venduto > 0 ? Math.round((resta / venduto) * 100) : null;
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-slate-800">
+          {codice} · {p.cliente} · {STATO_PREV_LABELS[statoPreventivo(p)]}
+        </span>
+        <Link href={`/preventivi?apri=${p.id}`} className="text-xs text-blue-700 hover:underline">
+          Apri il preventivo
+        </Link>
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        <div>
+          <p className="text-[10px] uppercase tracking-wide text-slate-500">Preventivo (netto)</p>
+          <p className="font-semibold tabular-nums">{eur(venduto)}</p>
+        </div>
+        <div>
+          <p className="text-[10px] uppercase tracking-wide text-slate-500">
+            Ordini ai fornitori ({legati.length})
+          </p>
+          <p className="font-semibold tabular-nums text-amber-800">− {eur(ordinato)}</p>
+        </div>
+        <div>
+          <p className="text-[10px] uppercase tracking-wide text-slate-500">Resta, prima delle ore</p>
+          <p className={cn("font-semibold tabular-nums", resta < 0 ? "text-red-700" : "text-emerald-800")}>
+            {eur(resta)}
+            {pct != null ? ` (${pct}%)` : ""}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SchedaOrdine({
+  ordine,
+  ordini,
+  contatti,
+  prev,
+  onChiudi,
+}: {
+  ordine: Ordine;
+  ordini: Ordine[];
+  contatti: Contatto[];
+  prev: PreventiviOrdine;
+  onChiudi: () => void;
+}) {
+  const modello = useModelloOrdine();
+  const [bozza, setBozza] = useState<Partial<Ordine>>({});
+  const [fatto, setFatto] = useState(false);
+  const [pdf, setPdf] = useState<"fermo" | "lavoro" | "errore">("fermo");
+  const [eliminando, setEliminando] = useState(false);
+  const c: Ordine = { ...ordine, ...bozza };
+  const cambiato = Object.keys(bozza).length > 0;
+  const set = <K extends keyof Ordine>(k: K, v: Ordine[K]) => setBozza((b) => ({ ...b, [k]: v }));
+  const setVoce = (id: string, patch: Partial<VoceOrdine>) =>
+    set("voci", c.voci.map((v) => (v.id === id ? { ...v, ...patch } : v)));
+
+  const fornitore = contatti.find((x) => x.id === c.fornitoreId);
+  const preventivo = prev.trova(c.preventivoId);
+  const mancano = fornitore ? datiMancanti(fornitore) : [];
+  const testi = testiModello(modello);
+
+  // i fornitori in cima alla tendina, poi tutte le altre aziende
+  const opzioniFornitori = useMemo(
+    () =>
+      [...contatti]
+        .sort((a, b) => {
+          const fa = relazioneDi(a) === "fornitore" ? 0 : 1;
+          const fb = relazioneDi(b) === "fornitore" ? 0 : 1;
+          return fa - fb || nomeDi(a).localeCompare(nomeDi(b));
+        })
+        .map((a) => ({
+          id: a.id,
+          label: relazioneDi(a) === "fornitore" ? `${nomeDi(a)} · fornitore` : nomeDi(a),
+        })),
+    [contatti],
+  );
+
+  const salva = () => {
+    salvaOrdine(c);
+    setBozza({});
+    setFatto(true);
+    window.setTimeout(() => setFatto(false), 1800);
+  };
+
+  const scaricaPdf = async () => {
+    if (!fornitore) return;
+    setPdf("lavoro");
+    try {
+      const { generaOrdinePdf, nomeFileOrdine } = await import("@/lib/ordine-pdf");
+      const codice = codiceOrdine(c.numero);
+      const byte = await generaOrdinePdf({
+        codice,
+        dataTxt: dataIt(c.data),
+        fornitore: {
+          ragioneSociale: nomeDi(fornitore),
+          piva: fornitore.partitaIva || fornitore.codiceFiscale,
+          emailPec: fornitore.pecFatturazione || fornitore.email,
+          indirizzo: indirizzoDi(fornitore),
+          iban: fornitore.iban,
+        },
+        voci: c.voci.map((v) => ({
+          data: dataIt(v.data) || "—",
+          descrizione: v.descrizione,
+          consegna: v.consegna ? `Entro il ${dataIt(v.consegna)}` : "—",
+          importo: eur(Number(v.importo) || 0),
+        })),
+        nota: c.note?.trim() || testi.nota,
+        pagamentoTxt: PAGAMENTO_LABEL[c.pagamento],
+        imponibileTxt: eur(imponibileOrdine(c)),
+        ivaEtichetta: `IVA ${c.iva}%`,
+        ivaTxt: eur(ivaOrdine(c)),
+        totaleTxt: eur(totaleOrdine(c)),
+        termini: testi.termini,
+        proFast: c.proFast ? testi.proFast : undefined,
+        timbro: modello.timbro,
+      });
+      const blob = new Blob([byte as BlobPart], { type: "application/pdf" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nomeFileOrdine(codice, nomeDi(fornitore));
+      a.click();
+      URL.revokeObjectURL(url);
+      setPdf("fermo");
+    } catch {
+      setPdf("errore");
+    }
+  };
+
+  const campo = "w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  const etichetta = "block text-xs font-medium text-slate-600";
+
+  return (
+    <div className="space-y-4">
+      <button
+        type="button"
+        onClick={onChiudi}
+        className="inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+      </button>
+
+      <div className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div>
+            <span className={etichetta}>Numero</span>
+            <div className="mt-1 rounded-md bg-slate-50 px-2 py-1.5 text-sm font-semibold text-slate-900">
+              {codiceOrdine(c.numero)}
+            </div>
+          </div>
+          <label className="block">
+            <span className={etichetta}>Data dell&apos;ordine</span>
+            <input
+              type="date"
+              value={c.data}
+              onChange={(e) => e.target.value && set("data", e.target.value)}
+              className={cn(campo, "mt-1")}
+            />
+          </label>
+          <label className="block">
+            <span className={etichetta}>Stato</span>
+            <select
+              value={c.stato}
+              onChange={(e) => {
+                const s = e.target.value as StatoOrdine;
+                setBozza((b) => ({
+                  ...b,
+                  stato: s,
+                  // consegnato: di partenza oggi, si corregge a mano
+                  ...(STATI_CONSEGNATI.includes(s) && !c.consegnatoIl
+                    ? { consegnatoIl: new Date().toISOString().slice(0, 10) }
+                    : {}),
+                }));
+              }}
+              className={cn(campo, "mt-1")}
+            >
+              {STATI_ORDINE.map((s) => (
+                <option key={s} value={s}>
+                  {STATO_ORDINE_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {STATI_CONSEGNATI.includes(c.stato) && (
+            <label className="block">
+              <span className={etichetta}>Consegnato il</span>
+              <input
+                type="date"
+                value={c.consegnatoIl ?? ""}
+                onChange={(e) => set("consegnatoIl", e.target.value || undefined)}
+                className={cn(campo, "mt-1")}
+              />
+            </label>
+          )}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <span className={etichetta}>Fornitore</span>
+            <ComboAzienda
+              ariaLabel="Fornitore"
+              valore={c.fornitoreId ?? ""}
+              opzioni={opzioniFornitori}
+              dove="nell'ordine"
+              onChange={(id, nome) =>
+                setBozza((b) => ({
+                  ...b,
+                  fornitoreId: id || undefined,
+                  fornitoreNome: nome.replace(/ · fornitore$/, "") || undefined,
+                }))
+              }
+            />
+            {fornitore && relazioneDi(fornitore) === "contatto" && (
+              <button
+                type="button"
+                onClick={() => spostaInZona(fornitore.id, "fornitore")}
+                className="text-xs text-blue-700 hover:underline"
+              >
+                Segna {nomeDi(fornitore)} come fornitore in anagrafica
+              </button>
+            )}
+            {fornitore && mancano.length > 0 && (
+              <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Sulla scheda di {nomeDi(fornitore)} mancano: {mancano.join(", ")}. Nel PDF
+                  quei campi restano vuoti.{" "}
+                  <Link
+                    href={`/vendita/${fornitore.id}?ritorno=/ordini`}
+                    className="font-medium underline"
+                  >
+                    Completa la scheda
+                  </Link>
+                </span>
+              </p>
+            )}
+          </div>
+          <div className="space-y-1">
+            <span className={etichetta}>Preventivo del cliente</span>
+            <ComboRicerca
+              ariaLabel="Preventivo del cliente"
+              valore={c.preventivoId ?? ""}
+              opzioni={prev.opzioni}
+              onChange={(id) => {
+                const p = prev.trova(id);
+                setBozza((b) => ({
+                  ...b,
+                  preventivoId: p?.id,
+                  rigaId: undefined,
+                  // il cliente è quello del preventivo
+                  ...(p ? { aziendaId: p.contattoId, aziendaNome: p.cliente } : {}),
+                }));
+              }}
+              placeholder="Scrivi il numero o il cliente…"
+              etichettaVuoto="— nessun preventivo —"
+            />
+            {preventivo ? (
+              <label className="block">
+                <span className="text-xs text-slate-500">Per quale voce del preventivo</span>
+                <select
+                  value={c.rigaId ?? ""}
+                  onChange={(e) => set("rigaId", e.target.value || undefined)}
+                  className={cn(campo, "mt-0.5")}
+                >
+                  <option value="">tutta la commessa</option>
+                  {preventivo.righe
+                    .filter((r) => r.id)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.nome}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ) : (
+              <div className="space-y-1">
+                <span className="text-xs text-slate-500">Per il cliente (facoltativo)</span>
+                <ComboAzienda
+                  ariaLabel="Per il cliente"
+                  valore={c.aziendaId ?? ""}
+                  dove="nell'ordine"
+                  onChange={(id, nome) =>
+                    setBozza((b) => ({ ...b, aziendaId: id || undefined, aziendaNome: nome || undefined }))
+                  }
+                />
+              </div>
+            )}
+            <p className="text-xs text-slate-400">
+              {c.aziendaId
+                ? "L'importo dell'ordine entra da solo fra i costi del cliente e del preventivo. Nel PDF non compare."
+                : "Senza preventivo né cliente l'ordine non entra nei report economici."}
+            </p>
+          </div>
+        </div>
+
+        {preventivo && (
+          <RiepilogoPreventivo p={preventivo} codice={prev.codice(preventivo)} ordini={ordini} questo={c} />
+        )}
+
+        {/* LE VOCI */}
+        <div className="space-y-2">
+          <h2 className="text-sm font-semibold text-slate-800">Cosa si ordina</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="text-left text-xs text-slate-500">
+                  <th className="w-36 pb-1 font-medium">Data</th>
+                  <th className="pb-1 font-medium">Tipo (cosa si chiede)</th>
+                  <th className="w-36 pb-1 font-medium">Consegna entro</th>
+                  <th className="w-32 pb-1 text-right font-medium">Importo (netto)</th>
+                  <th className="w-8" />
+                </tr>
+              </thead>
+              <tbody>
+                {c.voci.map((v) => (
+                  <tr key={v.id} className="align-top">
+                    <td className="py-1 pr-2">
+                      <input
+                        type="date"
+                        value={v.data ?? ""}
+                        onChange={(e) => setVoce(v.id, { data: e.target.value || undefined })}
+                        className={campo}
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <textarea
+                        rows={2}
+                        value={v.descrizione}
+                        placeholder="Es. Servizio Foto + Video (Quattordio)"
+                        onChange={(e) => setVoce(v.id, { descrizione: e.target.value })}
+                        className={campo}
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <input
+                        type="date"
+                        value={v.consegna ?? ""}
+                        onChange={(e) => setVoce(v.id, { consegna: e.target.value || undefined })}
+                        className={campo}
+                      />
+                    </td>
+                    <td className="py-1 pr-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={Number.isFinite(v.importo) ? v.importo : 0}
+                        onChange={(e) => setVoce(v.id, { importo: Number(e.target.value) || 0 })}
+                        className={cn(campo, "text-right tabular-nums")}
+                      />
+                    </td>
+                    <td className="py-1">
+                      {c.voci.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => set("voci", c.voci.filter((x) => x.id !== v.id))}
+                          title="Togli questa voce"
+                          className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button
+            type="button"
+            onClick={() => set("voci", [...c.voci, nuovaVoce()])}
+            className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
+          >
+            <Plus className="h-4 w-4" /> Aggiungi una voce
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className={etichetta}>Pagamento</span>
+              <select
+                value={c.pagamento}
+                onChange={(e) => set("pagamento", e.target.value as Pagamento)}
+                className={cn(campo, "mt-1")}
+              >
+                {(Object.keys(PAGAMENTO_LABEL) as Pagamento[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PAGAMENTO_LABEL[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className={etichetta}>IVA %</span>
+              <input
+                type="number"
+                min={0}
+                step="1"
+                value={c.iva}
+                onChange={(e) => set("iva", Number(e.target.value) || 0)}
+                className={cn(campo, "mt-1")}
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={etichetta}>Nota sotto le voci</span>
+              <textarea
+                rows={2}
+                value={c.note ?? ""}
+                placeholder={testi.nota}
+                onChange={(e) => set("note", e.target.value || undefined)}
+                className={cn(campo, "mt-1")}
+              />
+              <span className="text-xs text-slate-400">Vuota = quella del modello (Super Admin › Ordini fornitori).</span>
+            </label>
+            <label className="flex items-start gap-2 sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={c.proFast}
+                onChange={(e) => set("proFast", e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="text-sm text-slate-700">
+                Allega il programma <b>ProFast</b> (premio per le consegne in anticipo, pagina 2 del PDF)
+              </span>
+            </label>
+          </div>
+          <div className="min-w-56 space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <div className="flex justify-between gap-6">
+              <span>Imponibile</span>
+              <span className="tabular-nums">{eur(imponibileOrdine(c))}</span>
+            </div>
+            <div className="flex justify-between gap-6">
+              <span>IVA {c.iva}%</span>
+              <span className="tabular-nums">{eur(ivaOrdine(c))}</span>
+            </div>
+            <div className="flex justify-between gap-6 border-t border-emerald-200 pt-1 font-semibold">
+              <span>Totale</span>
+              <span className="tabular-nums">{eur(totaleOrdine(c))}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+          <BottoneSalva onSalva={salva} disabled={!cambiato}>
+            Salva l&apos;ordine
+          </BottoneSalva>
+          <span className="text-xs text-slate-500">
+            {fatto ? "Salvato." : cambiato ? "Ci sono modifiche da salvare" : "Nessuna modifica in sospeso"}
+          </span>
+          <button
+            type="button"
+            onClick={scaricaPdf}
+            disabled={!fornitore || pdf === "lavoro"}
+            title={fornitore ? "Scarica il PDF da firmare e mandare" : "Scegli prima il fornitore"}
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" /> {pdf === "lavoro" ? "Preparo il PDF…" : "Scarica PDF"}
+          </button>
+          {!fornitore && <span className="text-xs text-slate-400">Per il PDF serve il fornitore.</span>}
+          {pdf === "errore" && <span className="text-xs text-red-600">Il PDF non è riuscito: riprova.</span>}
+          {!modello.timbro && (
+            <span className="text-xs text-amber-700">
+              Timbro e firma non ancora caricati:{" "}
+              <Link href="/super-admin?tab=ordini" className="underline">
+                Super Admin › Ordini fornitori
+              </Link>
+            </span>
+          )}
+          <span className="flex-1" />
+          {eliminando ? (
+            <span className="flex items-center gap-2 text-xs">
+              <span className="text-red-700">Eliminare {codiceOrdine(c.numero)}? Non si torna indietro.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  togliOrdine(ordine.id);
+                  onChiudi();
+                }}
+                className="rounded-md bg-red-600 px-2 py-1 font-medium text-white hover:bg-red-700"
+              >
+                Sì, elimina
+              </button>
+              <button type="button" onClick={() => setEliminando(false)} className="text-slate-500 hover:underline">
+                No
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setEliminando(true)}
+              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-red-600"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Elimina l&apos;ordine
+            </button>
+          )}
+        </div>
+        {cambiato && (
+          <p className="text-xs text-slate-400">
+            Il PDF usa quello che vedi, anche le modifiche non ancora salvate: ricordati di salvare.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
