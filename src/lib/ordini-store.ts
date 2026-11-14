@@ -9,8 +9,10 @@
 // si paga, e i testi fissi del modello (termini e condizioni, programma
 // ProFast). Il PDF lo disegna `ordine-pdf.ts`.
 //
-// LA NUMERAZIONE riparte da FSW 0035 (l'ultimo fatto a mano è il 0034) e
-// non si azzera a inizio anno. Il numero si prende quando l'ordine nasce;
+// LA NUMERAZIONE riparte da FSW 0045/2026 (14/11/2026, decisione dell'utente:
+// fra i fogli fatti a mano c'è già il FSW 0044 del 21/07/2026). Il numero
+// non si azzera a inizio anno (i fogli del 2025 e del 2026 vanno di
+// seguito); dopo la barra si scrive l'anno della data dell'ordine. Il numero si prende quando l'ordine nasce;
 // il database rifiuta due ordini con lo stesso numero.
 //
 // L'ORDINE È LEGATO AL PREVENTIVO mandato al cliente (richiesta dell'utente,
@@ -91,7 +93,7 @@ export type VoceOrdine = {
 
 export type Ordine = {
   id: string;
-  /** 35 → «FSW 0035» */
+  /** 45 → «FSW 0045/2026» (l'anno è quello della data) */
   numero: number;
   /** "YYYY-MM-DD" */
   data: string;
@@ -122,10 +124,12 @@ export type Ordine = {
   aggiornatoAt?: string;
 };
 
-/** L'ultimo ordine fatto a mano è il FSW 0034: si riparte dal 35. */
-export const PRIMO_NUMERO = 35;
+/** L'ultimo ordine fatto a mano è il FSW 0044: si riparte dal 45. */
+export const PRIMO_NUMERO = 45;
 
-export const codiceOrdine = (n: number) => `FSW ${String(n).padStart(4, "0")}`;
+/** «FSW 0045/2026»: il numero e l'anno della data dell'ordine. */
+export const codiceOrdine = (o: Pick<Ordine, "numero" | "data">) =>
+  `FSW ${String(o.numero).padStart(4, "0")}/${(o.data || new Date().toISOString()).slice(0, 4)}`;
 
 const tondo = (n: number) => Math.round(n * 100) / 100;
 
@@ -260,7 +264,7 @@ export function allineaCostoOrdine(o: Ordine) {
     preventivoId: o.preventivoId,
     rigaId: o.preventivoId ? o.rigaId : undefined,
     fornitore: o.fornitoreNome,
-    descrizione: `Ordine ${codiceOrdine(o.numero)}${cosa ? ` · ${cosa}` : ""}`,
+    descrizione: `Ordine ${codiceOrdine(o)}${cosa ? ` · ${cosa}` : ""}`,
     ordineId: o.id,
   };
   const [primo, ...doppi] = esistenti;

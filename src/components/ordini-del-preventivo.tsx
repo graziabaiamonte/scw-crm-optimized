@@ -62,7 +62,7 @@ export function OrdiniDelPreventivo({ p }: { p: PreventivoInviato }) {
             {legati.map((o) => (
               <li key={o.id} className={cn("flex flex-wrap items-center gap-2", !ordineAttivo(o) && "opacity-50")}>
                 <Link href={`/ordini?apri=${o.id}`} className="font-medium text-blue-700 hover:underline">
-                  {codiceOrdine(o.numero)}
+                  {codiceOrdine(o)}
                 </Link>
                 <span className="text-slate-600">{nome(o.fornitoreId, o.fornitoreNome)}</span>
                 <span className="text-slate-500">{cosaOrdine(o) || "—"}</span>

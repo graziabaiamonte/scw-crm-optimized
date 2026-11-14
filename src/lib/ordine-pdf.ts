@@ -26,7 +26,7 @@ export type VoceOrdinePdf = {
 };
 
 export type OrdinePdfDati = {
-  codice: string; // "FSW 0035"
+  codice: string; // "FSW 0045/2026"
   dataTxt: string; // "14/11/2026"
   fornitore: {
     ragioneSociale: string;
@@ -362,8 +362,8 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   return await doc.save();
 }
 
-/** «Ordine FSW 0035 - Doc Servizi Soc Coop.pdf» */
+/** «Ordine FSW 0045-2026 - Doc Servizi Soc Coop.pdf» (la barra non può stare nel nome del file) */
 export function nomeFileOrdine(codice: string, fornitore: string): string {
   const pulito = san(fornitore).replace(/[\\/:*?"<>|.]+/g, " ").replace(/\s+/g, " ").trim();
-  return `Ordine ${codice}${pulito ? ` - ${pulito}` : ""}.pdf`;
+  return `Ordine ${codice.replace(/\//g, "-")}${pulito ? ` - ${pulito}` : ""}.pdf`;
 }

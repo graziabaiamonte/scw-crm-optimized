@@ -182,7 +182,7 @@ export default function OrdiniPage() {
       key: "numero",
       label: "N.",
       larghezza: "w-28",
-      filtro: (o) => codiceOrdine(o.numero),
+      filtro: (o) => codiceOrdine(o),
       ordina: (o) => o.numero,
       render: (o) => (
         <button
@@ -190,7 +190,7 @@ export default function OrdiniPage() {
           onClick={() => setApertoId(o.id)}
           className="font-medium text-blue-700 hover:underline"
         >
-          {codiceOrdine(o.numero)}
+          {codiceOrdine(o)}
         </button>
       ),
     },
@@ -255,7 +255,7 @@ export default function OrdiniPage() {
           </h1>
           <p className="text-sm text-slate-500">
             {aperto
-              ? `Ordine ${codiceOrdine(aperto.numero)}`
+              ? `Ordine ${codiceOrdine(aperto)}`
               : "Le richieste d'ordine ai fornitori, col PDF da firmare e mandare."}
           </p>
         </div>
@@ -291,7 +291,7 @@ export default function OrdiniPage() {
           righe={inFila}
           colonne={colonne}
           onApri={(o) => setApertoId(o.id)}
-          vuoto="Nessun ordine ancora: «Nuovo ordine» crea il FSW 0035."
+          vuoto="Nessun ordine ancora: «Nuovo ordine» crea il FSW 0045/2026."
         />
       )}
     </div>
@@ -474,7 +474,7 @@ function SchedaOrdine({
     setPdf("lavoro");
     try {
       const { generaOrdinePdf, nomeFileOrdine } = await import("@/lib/ordine-pdf");
-      const codice = codiceOrdine(c.numero);
+      const codice = codiceOrdine(c);
       const byte = await generaOrdinePdf({
         codice,
         dataTxt: dataIt(c.data),
@@ -532,7 +532,7 @@ function SchedaOrdine({
           <div>
             <span className={etichetta}>Numero</span>
             <div className="mt-1 rounded-md bg-slate-50 px-2 py-1.5 text-sm font-semibold text-slate-900">
-              {codiceOrdine(c.numero)}
+              {codiceOrdine(c)}
             </div>
           </div>
           <label className="block">
@@ -857,7 +857,7 @@ function SchedaOrdine({
           <span className="flex-1" />
           {eliminando ? (
             <span className="flex items-center gap-2 text-xs">
-              <span className="text-red-700">Eliminare {codiceOrdine(c.numero)}? Non si torna indietro.</span>
+              <span className="text-red-700">Eliminare {codiceOrdine(c)}? Non si torna indietro.</span>
               <button
                 type="button"
                 onClick={() => {
