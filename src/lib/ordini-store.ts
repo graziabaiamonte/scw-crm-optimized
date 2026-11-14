@@ -43,44 +43,65 @@ import { firma } from "@/lib/team-store";
 import { addCosto, costiDi, removeCosto, updateCosto, type Costo } from "@/lib/costi-store";
 import { getInviato, statoPreventivo } from "@/lib/archivio-preventivi-store";
 
+// GLI STATI SEGUONO IL GIRO (14/11/2026, blocco 134): prima si chiede
+// l'offerta al fornitore, poi la si riceve, poi si conferma l'ordine.
+// «inviato» e «accettato» sono i nomi di prima: valgono come «confermato».
 export type StatoOrdine =
   | "bozza"
-  | "inviato"
-  | "accettato"
+  | "offerta_richiesta"
+  | "offerta_ricevuta"
+  | "confermato"
   | "consegnato"
   | "fatturato"
   | "pagato"
-  | "annullato";
+  | "annullato"
+  | "inviato"
+  | "accettato";
 
+/** Gli stati che si scelgono dalla tendina, in ordine di giro. */
 export const STATI_ORDINE: StatoOrdine[] = [
   "bozza",
-  "inviato",
-  "accettato",
+  "offerta_richiesta",
+  "offerta_ricevuta",
+  "confermato",
   "consegnato",
   "fatturato",
   "pagato",
   "annullato",
 ];
 
+/** I nomi di prima diventano «confermato». */
+export const statoDi = (o: Pick<Ordine, "stato">): StatoOrdine =>
+  o.stato === "inviato" || o.stato === "accettato" ? "confermato" : o.stato;
+
 export const STATO_ORDINE_LABEL: Record<StatoOrdine, string> = {
   bozza: "Bozza",
-  inviato: "Inviato",
-  accettato: "Accettato",
+  offerta_richiesta: "Offerta richiesta",
+  offerta_ricevuta: "Offerta ricevuta",
+  confermato: "Confermato",
   consegnato: "Consegnato",
   fatturato: "Fatturato",
   pagato: "Pagato",
   annullato: "Annullato",
+  inviato: "Confermato",
+  accettato: "Confermato",
 };
 
 export const STATO_ORDINE_COLORE: Record<StatoOrdine, string> = {
   bozza: "bg-slate-100 text-slate-700",
-  inviato: "bg-sky-100 text-sky-800",
-  accettato: "bg-indigo-100 text-indigo-800",
+  offerta_richiesta: "bg-sky-100 text-sky-800",
+  offerta_ricevuta: "bg-cyan-100 text-cyan-800",
+  confermato: "bg-indigo-100 text-indigo-800",
   consegnato: "bg-amber-100 text-amber-800",
   fatturato: "bg-violet-100 text-violet-800",
   pagato: "bg-emerald-100 text-emerald-800",
   annullato: "bg-red-100 text-red-700",
+  inviato: "bg-indigo-100 text-indigo-800",
+  accettato: "bg-indigo-100 text-indigo-800",
 };
+
+/** Quale documento si manda al fornitore: la richiesta o la conferma. */
+export type DocumentoOrdine = "richiesta" | "conferma";
 
 export type Pagamento = "unatantum" | "periodico";
 
@@ -126,6 +147,12 @@ export type Ordine = {
   note?: string;
   /** stampa la pagina del programma ProFast */
   proFast: boolean;
+  /** RICHIESTA D'OFFERTA (blocco 134): vero = gli importi delle voci si
+   *  stampano come «prezzo proposto» da Scalaweb (il fornitore lo accetta
+   *  firmando); falso = colonna in bianco, la compila il fornitore */
+  rdoConPrezzi?: boolean;
+  /** "YYYY-MM-DD": entro quando il fornitore manda l'offerta */
+  offertaEntro?: string;
   stato: StatoOrdine;
   /** "YYYY-MM-DD": quando il fornitore ha consegnato davvero */
   consegnatoIl?: string;
@@ -328,7 +355,12 @@ export type ModelloOrdine = {
   timbro?: string;
   /** la clausola degli ordini legati a un preventivo non ancora accettato */
   condizione?: string;
+  /** il riquadro della richiesta d'offerta («non è un ordine…») */
+  richiesta?: string;
 };
+
+export const RICHIESTA_DEFAULT =
+  "RICHIESTA D'OFFERTA - NON È UN ORDINE. Con il presente documento SCALAWEB srl chiede al fornitore la sua migliore offerta per quanto descritto sopra. L'offerta, firmata, va inviata a info@scalaweb.it. L'eventuale ordine sarà confermato da SCALAWEB srl con la Conferma d'ordine, di norma dopo l'accettazione da parte del cliente finale: fino ad allora il fornitore non deve iniziare il lavoro. In caso di conferma varranno i Termini e Condizioni riportati qui sotto.";
 
 export const CONDIZIONE_DEFAULT =
   "ORDINE SUBORDINATO ALL'ACCETTAZIONE DEL CLIENTE FINALE. Il presente ordine sarà accettato da SCALAWEB srl e messo in produzione solo nel caso in cui il cliente finale accetti il relativo preventivo. Fino a quel momento vale come richiesta di offerta e non impegna SCALAWEB srl: il fornitore non deve iniziare il lavoro prima della conferma scritta di SCALAWEB srl.";
@@ -431,5 +463,6 @@ export function testiModello(m: ModelloOrdine) {
     termini: m.termini?.trim() || TERMINI_DEFAULT,
     proFast: m.proFast?.trim() || PROFAST_DEFAULT,
     condizione: m.condizione?.trim() || CONDIZIONE_DEFAULT,
+    richiesta: m.richiesta?.trim() || RICHIESTA_DEFAULT,
   };
 }

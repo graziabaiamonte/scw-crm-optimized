@@ -5,7 +5,10 @@
 //
 // L'elenco degli ordini «FSW» e, entrando, la scheda dell'ordine: fornitore
 // (un'azienda dell'anagrafica), per quale cliente serve, le voci con data,
-// consegna e importo, IVA, pagamento, nota, ProFast, stato. «Scarica PDF»
+// consegna e importo, IVA, pagamento, nota, ProFast, stato. Il PDF esce in
+// due vesti (blocco 134): «Richiesta d'offerta» (prezzi in bianco o proposti
+// da Scalaweb) e «Conferma d'ordine»; quella giusta per il momento è già
+// evidenziata. «Scarica PDF»
 // lo impagina come il modello cartaceo, con timbro e firma di Scalaweb
 // (si caricano in Super Admin › Ordini fornitori, con i testi fissi).
 //
@@ -51,6 +54,7 @@ import {
   STATI_ORDINE,
   STATO_ORDINE_COLORE,
   STATO_ORDINE_LABEL,
+  statoDi,
   codiceOrdine,
   condizionato,
   cosaOrdine,
@@ -69,6 +73,7 @@ import {
   type Ordine,
   type Pagamento,
   type StatoOrdine,
+  type DocumentoOrdine,
   type VoceOrdine,
 } from "@/lib/ordini-store";
 import { cn } from "@/lib/utils";
@@ -239,7 +244,7 @@ export default function OrdiniPage() {
       key: "stato",
       label: "Stato",
       larghezza: "w-28",
-      filtro: (o) => STATO_ORDINE_LABEL[o.stato],
+      filtro: (o) => STATO_ORDINE_LABEL[statoDi(o)],
       render: (o) => (
         <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STATO_ORDINE_COLORE[o.stato])}>
           {STATO_ORDINE_LABEL[o.stato]}
@@ -437,6 +442,120 @@ function RiepilogoPreventivo({
   );
 }
 
+/**
+ * I DUE DOCUMENTI DA MANDARE AL FORNITORE: la richiesta d'offerta (prezzi in
+ * bianco o proposti) e la conferma d'ordine. Quello giusto per il momento è
+ * già evidenziato: si chiede l'offerta finché l'ordine è in bozza o in
+ * attesa dell'offerta, o finché il cliente non ha accettato il preventivo;
+ * poi si conferma. Scaricato un documento, si propone di far avanzare lo
+ * stato con un clic.
+ */
+function DocumentiDaMandare({
+  c,
+  haFornitore,
+  inCorso,
+  scaricato,
+  onScarica,
+  onPrezzi,
+  onEntro,
+  onAvanza,
+}: {
+  c: Ordine;
+  haFornitore: boolean;
+  inCorso: boolean;
+  scaricato: DocumentoOrdine | null;
+  onScarica: (tipo: DocumentoOrdine) => void;
+  onPrezzi: (con: boolean) => void;
+  onEntro: (data: string) => void;
+  onAvanza: (stato: StatoOrdine) => void;
+}) {
+  const stato = statoDi(c);
+  const prima = stato === "bozza" || stato === "offerta_richiesta";
+  const consigliato: DocumentoOrdine = prima || condizionato(c) ? "richiesta" : "conferma";
+  const pulsante = (tipo: DocumentoOrdine, testo: string) => (
+    <button
+      type="button"
+      onClick={() => onScarica(tipo)}
+      disabled={!haFornitore || inCorso}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50",
+        consigliato === tipo
+          ? "bg-slate-900 text-white hover:bg-slate-700"
+          : "border border-slate-300 text-slate-800 hover:bg-slate-50",
+      )}
+    >
+      <Download className="h-4 w-4" /> {testo}
+    </button>
+  );
+  // dopo lo scarico: lo stato che viene dopo, se è ancora indietro
+  const avanti: StatoOrdine | null =
+    scaricato === "richiesta" && stato === "bozza"
+      ? "offerta_richiesta"
+      : scaricato === "conferma" && ["bozza", "offerta_richiesta", "offerta_ricevuta"].includes(stato)
+        ? "confermato"
+        : null;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold text-slate-800">Documenti da mandare al fornitore</span>
+        <span className="text-xs text-slate-500">
+          {inCorso ? "Preparo il PDF…" : `consigliato ora: ${consigliato === "richiesta" ? "la richiesta d'offerta" : "la conferma d'ordine"}`}
+        </span>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-2 rounded-md border border-slate-200 bg-white p-2.5">
+          {pulsante("richiesta", "Richiesta d'offerta")}
+          <div className="space-y-1 text-xs text-slate-700">
+            <label className="flex items-center gap-1.5">
+              <input type="radio" checked={!c.rdoConPrezzi} onChange={() => onPrezzi(false)} />
+              Prezzi in bianco: li scrive il fornitore
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input type="radio" checked={!!c.rdoConPrezzi} onChange={() => onPrezzi(true)} />
+              Con i miei prezzi: «prezzo proposto», il fornitore lo accetta firmando
+            </label>
+            <label className="flex flex-wrap items-center gap-1.5 pt-1">
+              Offerta da mandare entro il
+              <input
+                type="date"
+                value={c.offertaEntro ?? ""}
+                onChange={(e) => onEntro(e.target.value)}
+                className="rounded border border-slate-300 px-1.5 py-0.5"
+              />
+            </label>
+          </div>
+        </div>
+        <div className="space-y-2 rounded-md border border-slate-200 bg-white p-2.5">
+          {pulsante("conferma", "Conferma d'ordine")}
+          <p className="text-xs text-slate-600">
+            Con prezzo, termini{c.proFast ? ", ProFast" : ""}, timbro e firma: dà il via alla produzione.
+          </p>
+          {condizionato(c) && (
+            <p className="text-xs text-amber-700">
+              Il cliente non ha ancora accettato il preventivo: la conferma uscirebbe con la
+              clausola «solo se il cliente finale accetta».
+            </p>
+          )}
+        </div>
+      </div>
+      {!haFornitore && <p className="text-xs text-slate-400">Per i documenti serve il fornitore.</p>}
+      {avanti && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+          Scaricato. Quando l&apos;hai mandato al fornitore:
+          <button
+            type="button"
+            onClick={() => onAvanza(avanti)}
+            className="rounded-md bg-sky-700 px-2 py-1 font-medium text-white hover:bg-sky-800"
+          >
+            Segna «{STATO_ORDINE_LABEL[avanti]}»
+          </button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function SchedaOrdine({
   ordine,
   ordini,
@@ -454,6 +573,8 @@ function SchedaOrdine({
   const [bozza, setBozza] = useState<Partial<Ordine>>({});
   const [fatto, setFatto] = useState(false);
   const [pdf, setPdf] = useState<"fermo" | "lavoro" | "errore">("fermo");
+  // il documento appena scaricato: propone di far avanzare lo stato
+  const [scaricato, setScaricato] = useState<DocumentoOrdine | null>(null);
   const [eliminando, setEliminando] = useState(false);
   const c: Ordine = { ...ordine, ...bozza };
   const cambiato = Object.keys(bozza).length > 0;
@@ -489,13 +610,18 @@ function SchedaOrdine({
     window.setTimeout(() => setFatto(false), 1800);
   };
 
-  const scaricaPdf = async () => {
+  const scaricaPdf = async (tipo: DocumentoOrdine) => {
     if (!fornitore) return;
     setPdf("lavoro");
+    setScaricato(null);
     try {
       const { generaOrdinePdf, nomeFileOrdine } = await import("@/lib/ordine-pdf");
       const codice = codiceOrdine(c);
       const byte = await generaOrdinePdf({
+        tipo,
+        prezziInBianco: !c.rdoConPrezzi,
+        richiesta: testi.richiesta,
+        offertaEntroTxt: c.offertaEntro ? dataIt(c.offertaEntro) : undefined,
         codice,
         dataTxt: dataIt(c.data),
         fornitore: {
@@ -526,10 +652,11 @@ function SchedaOrdine({
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = nomeFileOrdine(codice, nomeDi(fornitore));
+      a.download = nomeFileOrdine(codice, nomeDi(fornitore), tipo);
       a.click();
       URL.revokeObjectURL(url);
       setPdf("fermo");
+      setScaricato(tipo);
     } catch {
       setPdf("errore");
     }
@@ -568,7 +695,7 @@ function SchedaOrdine({
           <label className="block">
             <span className={etichetta}>Stato</span>
             <select
-              value={c.stato}
+              value={statoDi(c)}
               onChange={(e) => {
                 const s = e.target.value as StatoOrdine;
                 setBozza((b) => ({
@@ -870,6 +997,21 @@ function SchedaOrdine({
           </div>
         </div>
 
+        <DocumentiDaMandare
+          c={c}
+          haFornitore={!!fornitore}
+          inCorso={pdf === "lavoro"}
+          scaricato={scaricato}
+          onScarica={scaricaPdf}
+          onPrezzi={(con) => set("rdoConPrezzi", con)}
+          onEntro={(d) => set("offertaEntro", d || undefined)}
+          onAvanza={(stato) => {
+            salvaOrdine({ ...c, stato });
+            setBozza({});
+            setScaricato(null);
+          }}
+        />
+
         <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
           <BottoneSalva onSalva={salva} disabled={!cambiato}>
             Salva l&apos;ordine
@@ -877,16 +1019,6 @@ function SchedaOrdine({
           <span className="text-xs text-slate-500">
             {fatto ? "Salvato." : cambiato ? "Ci sono modifiche da salvare" : "Nessuna modifica in sospeso"}
           </span>
-          <button
-            type="button"
-            onClick={scaricaPdf}
-            disabled={!fornitore || pdf === "lavoro"}
-            title={fornitore ? "Scarica il PDF da firmare e mandare" : "Scegli prima il fornitore"}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-          >
-            <Download className="h-4 w-4" /> {pdf === "lavoro" ? "Preparo il PDF…" : "Scarica PDF"}
-          </button>
-          {!fornitore && <span className="text-xs text-slate-400">Per il PDF serve il fornitore.</span>}
           {pdf === "errore" && <span className="text-xs text-red-600">Il PDF non è riuscito: riprova.</span>}
           {!modello.timbro && (
             <span className="text-xs text-amber-700">

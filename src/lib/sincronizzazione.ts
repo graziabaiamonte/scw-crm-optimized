@@ -1232,6 +1232,9 @@ const TABELLE: Tabella[] = [
       ["pagamento", "pagamento", "unatantum"],
       ["note", "note"],
       ["proFast", "profast", true],
+      // blocco 134: la richiesta d'offerta (prezzi proposti o in bianco, entro quando)
+      ["rdoConPrezzi", "rdo_con_prezzi", false],
+      ["offertaEntro", "offerta_entro"],
       ["stato", "stato", "bozza"],
       ["consegnatoIl", "consegnato_il"],
       ["aggiornatoAt", "aggiornato_at"],

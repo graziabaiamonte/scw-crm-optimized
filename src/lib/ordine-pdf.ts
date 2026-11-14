@@ -6,6 +6,11 @@
 // (se scelto) la pagina del programma ProFast e in fondo le due firme, con
 // timbro e firma di Scalaweb già stampati.
 //
+// DUE VESTI (14/11/2026, blocco 134): lo stesso ordine si stampa come
+// RICHIESTA D'OFFERTA (prezzi in bianco da compilare dal fornitore, oppure
+// «prezzo proposto» da Scalaweb; riquadro «non è un ordine») o come
+// CONFERMA D'ORDINE (il documento che dà il via alla produzione).
+//
 // Corretto rispetto al cartaceo: sotto la firma di Scalaweb c'era scritto
 // «Firma e Timbro Cliente» — in un ordine al fornitore il cliente è
 // Scalaweb, quindi ora c'è «Firma e timbro Scalaweb».
@@ -26,6 +31,14 @@ export type VoceOrdinePdf = {
 };
 
 export type OrdinePdfDati = {
+  /** quale documento: la richiesta d'offerta o la conferma d'ordine */
+  tipo?: "richiesta" | "conferma";
+  /** solo nella richiesta: vero = la colonna dei prezzi resta in bianco */
+  prezziInBianco?: boolean;
+  /** solo nella richiesta: il riquadro «non è un ordine…» */
+  richiesta?: string;
+  /** solo nella richiesta: «entro il 21/11/2026» */
+  offertaEntroTxt?: string;
   codice: string; // "FSW 0045/2026"
   dataTxt: string; // "14/11/2026"
   fornitore: {
@@ -189,7 +202,7 @@ class Foglio {
     // ── la fascia col numero dell'ordine
     const yf = top - hAlto - 18;
     this.riquadro(M, yf, L, 18);
-    this.centrato(`Ordine ${this.d.codice} del ${this.d.dataTxt}`, M, L, yf + 5.5, 10.5);
+    this.centrato(`${titoloDi(this.d)} ${this.d.codice} del ${this.d.dataTxt}`, M, L, yf + 5.5, 10.5, this.bold);
 
     // ── i dati del fornitore
     const hF = 52;
@@ -235,6 +248,32 @@ class Foglio {
   }
 }
 
+/** «Richiesta d'offerta» o «Conferma d'ordine». */
+function titoloDi(d: Pick<OrdinePdfDati, "tipo">): string {
+  return d.tipo === "richiesta" ? "Richiesta d'offerta" : "Conferma d'ordine";
+}
+
+/** Un riquadro colorato di testo in grassetto (le clausole in evidenza). */
+async function riquadroEvidenza(
+  f: Foglio,
+  testo: string,
+  fondo: ReturnType<typeof rgb>,
+  bordo: ReturnType<typeof rgb>,
+  inchiostro: ReturnType<typeof rgb>,
+) {
+  const corpo = 8.6;
+  const righe = spezza(testo.trim(), f.bold, corpo, L - 20);
+  const h = righe.length * (corpo + 2.4) + 12;
+  await f.serve(h + 8);
+  f.p.drawRectangle({ x: M, y: f.y - h + 6, width: L, height: h, color: fondo, borderColor: bordo, borderWidth: 1.2 });
+  let yy = f.y - 6;
+  for (const r of righe) {
+    f.testo(r, M + 10, yy, corpo, f.bold, inchiostro);
+    yy -= corpo + 2.4;
+  }
+  f.y = f.y - h - 8;
+}
+
 function tipoImmagine(dataUrl: string): "png" | "jpg" | null {
   if (/^data:image\/png;base64,/.test(dataUrl)) return "png";
   if (/^data:image\/jpe?g;base64,/.test(dataUrl)) return "jpg";
@@ -243,7 +282,9 @@ function tipoImmagine(dataUrl: string): "png" | "jpg" | null {
 
 export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`Ordine ${d.codice} - ${d.fornitore.ragioneSociale}`);
+  doc.setTitle(`${titoloDi(d)} ${d.codice} - ${d.fornitore.ragioneSociale}`);
+  const richiesta = d.tipo === "richiesta";
+  const bianco = richiesta && !!d.prezziInBianco;
   doc.setAuthor("Scalaweb srl");
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -255,7 +296,7 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
     { nome: "Data:", l: 86 },
     { nome: "Tipo:", l: 222 },
     { nome: "Data di consegna:", l: 108 },
-    { nome: "Importo:", l: L - 86 - 222 - 108 },
+    { nome: richiesta ? (bianco ? "Prezzo offerto:" : "Prezzo proposto:") : "Importo:", l: L - 86 - 222 - 108 },
   ];
   const xs = C.map((_, i) => M + C.slice(0, i).reduce((t, c) => t + c.l, 0));
   const hTesta = 24;
@@ -276,14 +317,15 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
     f.riquadro(xs[0], y0, C[0].l, h);
     f.riquadro(xs[1], y0, C[1].l, h);
     f.riquadro(xs[2], y0, C[2].l, h);
-    f.riquadro(xs[3], y0, C[3].l, h, SCURO);
+    // in bianco: la casella la compila il fornitore
+    f.riquadro(xs[3], y0, C[3].l, h, bianco ? undefined : SCURO);
     const mezzo = y0 + h / 2;
     f.centrato(v.data, xs[0], C[0].l, mezzo - 3.5, 9.5);
     const yDesc = mezzo + ((righeDesc.length - 1) * 12) / 2 - 3.5;
     righeDesc.forEach((r, i) => f.centrato(r, xs[1], C[1].l, yDesc - i * 12, 9.5));
     const yCons = mezzo + ((righeCons.length - 1) * 12) / 2 - 3.5;
     righeCons.forEach((r, i) => f.centrato(r, xs[2], C[2].l, yCons - i * 12, 9.5));
-    f.centrato(v.importo, xs[3], C[3].l, mezzo - 3.5, 10, bold, BIANCO);
+    if (!bianco) f.centrato(v.importo, xs[3], C[3].l, mezzo - 3.5, 10, bold, BIANCO);
     f.y = y0;
   }
 
@@ -296,42 +338,39 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   f.riquadro(xs[0], yT, lNota, hTot);
   const yN = yT + hTot / 2 + ((righeNota.length - 1) * 12) / 2 - 3.5;
   righeNota.forEach((r, i) => f.centrato(r, xs[0], lNota, yN - i * 12, 9.5));
-  f.riquadro(xs[2], yT, C[2].l, hTot, SCURO);
-  f.riquadro(xs[3], yT, C[3].l, hTot, SCURO);
+  f.riquadro(xs[2], yT, C[2].l, hTot, bianco ? undefined : SCURO);
+  f.riquadro(xs[3], yT, C[3].l, hTot, bianco ? undefined : SCURO);
   const rT = hTot / 4;
+  const vuoto = "................ €";
   const etichette: [string, string, boolean][] = [
-    ["Imponibile", d.imponibileTxt, false],
-    [d.ivaEtichetta, d.ivaTxt, false],
-    ["Totale", d.totaleTxt, true],
+    ["Imponibile", bianco ? vuoto : d.imponibileTxt, false],
+    [d.ivaEtichetta, bianco ? vuoto : d.ivaTxt, false],
+    ["Totale", bianco ? vuoto : d.totaleTxt, true],
   ];
+  const inchiostro = bianco ? NERO : BIANCO;
   etichette.forEach(([e, v, forte], i) => {
     const y = yT + hTot - rT * (i + 1) - 3;
-    f.centrato(e, xs[2], C[2].l, y, forte ? 10.5 : 9, forte ? bold : font, BIANCO);
-    f.centrato(v, xs[3], C[3].l, y, forte ? 10.5 : 9, forte ? bold : font, BIANCO);
+    f.centrato(e, xs[2], C[2].l, y, forte ? 10.5 : 9, forte ? bold : font, inchiostro);
+    f.centrato(v, xs[3], C[3].l, y, forte ? 10.5 : 9, forte ? bold : font, bianco ? GRIGIO : inchiostro);
   });
   f.y = yT - 14;
 
-  // ── LA CLAUSOLA DELL'ORDINE CONDIZIONATO: riquadro in evidenza ─────────
-  if (d.condizione?.trim()) {
-    const corpo = 8.6;
-    const righe = spezza(d.condizione.trim(), bold, corpo, L - 20);
-    const h = righe.length * (corpo + 2.4) + 14;
-    await f.serve(h + 8);
-    f.p.drawRectangle({
-      x: M,
-      y: f.y - h + 6,
-      width: L,
-      height: h,
-      color: rgb(1, 0.97, 0.88),
-      borderColor: rgb(0.85, 0.55, 0.05),
-      borderWidth: 1.2,
-    });
-    let yy = f.y - 6;
-    for (const r of righe) {
-      f.testo(r, M + 10, yy, corpo, bold, rgb(0.45, 0.25, 0));
-      yy -= corpo + 2.4;
-    }
-    f.y = f.y - h - 8;
+  // ── LA RICHIESTA D'OFFERTA: «non è un ordine», riquadro azzurro ─────────
+  if (richiesta) {
+    const termine = d.offertaEntroTxt ? ` Termine per l'invio dell'offerta: entro il ${d.offertaEntroTxt}.` : "";
+    const prezzo = bianco
+      ? " Il fornitore indichi nella colonna «Prezzo offerto» il prezzo netto di ogni voce."
+      : " Il prezzo indicato è quello proposto da SCALAWEB srl: firmando, il fornitore lo accetta.";
+    await riquadroEvidenza(
+      f,
+      (d.richiesta ?? "") + prezzo + termine,
+      rgb(0.92, 0.96, 1),
+      rgb(0.15, 0.4, 0.75),
+      rgb(0.05, 0.2, 0.45),
+    );
+  } else if (d.condizione?.trim()) {
+    // ── LA CLAUSOLA DELL'ORDINE CONDIZIONATO: riquadro arancione ──────────
+    await riquadroEvidenza(f, d.condizione, rgb(1, 0.97, 0.88), rgb(0.85, 0.55, 0.05), rgb(0.45, 0.25, 0));
   }
 
   f.testo("Modalità di pagamento: ", M, f.y, 8.5, bold);
@@ -357,7 +396,7 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   const lFirma = 200;
   const yLinea = f.y - hFirme + 22;
   // Scalaweb a sinistra, col timbro e la firma già stampati
-  f.centrato("Firma e timbro Scalaweb", M, lFirma, f.y - 10, 9.5);
+  f.centrato(richiesta ? "Timbro e firma Scalaweb (richiedente)" : "Firma e timbro Scalaweb", M, lFirma, f.y - 10, 9.5);
   if (d.timbro) {
     const tipo = tipoImmagine(d.timbro);
     if (tipo) {
@@ -374,7 +413,17 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   f.p.drawLine({ start: { x: M, y: yLinea }, end: { x: M + lFirma, y: yLinea }, thickness: 0.8, color: BORDO });
   // il fornitore a destra, da firmare
   const xF = M + L - lFirma;
-  f.centrato("Firma fornitore", xF, lFirma, f.y - 10, 9.5);
+  f.centrato(
+    richiesta
+      ? bianco
+        ? "Firma del fornitore per offerta"
+        : "Firma del fornitore per accettazione del prezzo"
+      : "Firma del fornitore per accettazione",
+    xF,
+    lFirma,
+    f.y - 10,
+    9.5,
+  );
   f.p.drawLine({ start: { x: xF, y: yLinea }, end: { x: xF + lFirma, y: yLinea }, thickness: 0.8, color: BORDO });
   f.y = yLinea - 10;
 
@@ -389,8 +438,14 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   return await doc.save();
 }
 
-/** «Ordine FSW 0045-2026 - Doc Servizi Soc Coop.pdf» (la barra non può stare nel nome del file) */
-export function nomeFileOrdine(codice: string, fornitore: string): string {
+/** «Conferma ordine FSW 0045-2026 - Doc Servizi Soc Coop.pdf» o «Richiesta
+ *  offerta …» (la barra non può stare nel nome del file) */
+export function nomeFileOrdine(
+  codice: string,
+  fornitore: string,
+  tipo: "richiesta" | "conferma" = "conferma",
+): string {
   const pulito = san(fornitore).replace(/[\\/:*?"<>|.]+/g, " ").replace(/\s+/g, " ").trim();
-  return `Ordine ${codice.replace(/\//g, "-")}${pulito ? ` - ${pulito}` : ""}.pdf`;
+  const prima = tipo === "richiesta" ? "Richiesta offerta" : "Conferma ordine";
+  return `${prima} ${codice.replace(/\//g, "-")}${pulito ? ` - ${pulito}` : ""}.pdf`;
 }
