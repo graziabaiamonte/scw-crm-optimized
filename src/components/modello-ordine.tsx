@@ -9,6 +9,7 @@
 import { useState } from "react";
 import { BottoneSalva } from "@/components/bottone-salva";
 import {
+  CONDIZIONE_DEFAULT,
   NOTA_DEFAULT,
   PROFAST_DEFAULT,
   TERMINI_DEFAULT,
@@ -20,7 +21,7 @@ import {
 /** L'immagine del timbro non deve pesare troppo: viaggia col database. */
 const MAX_BYTE = 600 * 1024;
 
-type Testi = Pick<ModelloOrdine, "nota" | "termini" | "proFast">;
+type Testi = Pick<ModelloOrdine, "nota" | "termini" | "proFast" | "condizione">;
 
 export function PannelloModelloOrdine() {
   const salvato = useModelloOrdine();
@@ -31,6 +32,7 @@ export function PannelloModelloOrdine() {
     nota: salvato.nota,
     termini: salvato.termini,
     proFast: salvato.proFast,
+    condizione: salvato.condizione,
     ...bozza,
   };
   const cambiato = Object.keys(bozza).length > 0;
@@ -144,6 +146,7 @@ export function PannelloModelloOrdine() {
           </p>
         </div>
         {area("nota", "Nota sotto le voci", "Il riquadro accanto al totale. Su ogni ordine si può scriverne una diversa.", NOTA_DEFAULT, 3)}
+        {area("condizione", "Clausola dell'ordine condizionato", "In evidenza sotto i totali, solo negli ordini legati a un preventivo che il cliente non ha ancora accettato.", CONDIZIONE_DEFAULT, 4)}
         {area("termini", "Termini e Condizioni generali", "Pagina 1, sotto la tabella.", TERMINI_DEFAULT, 14)}
         {area("proFast", "Programma ProFast", "Pagina 2: si stampa solo negli ordini dove il ProFast è acceso.", PROFAST_DEFAULT, 14)}
         <div className="flex items-center gap-3">

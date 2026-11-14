@@ -10,7 +10,7 @@
 // soli fra i costi della commessa (vedi `allineaCostoOrdine`).
 import Link from "next/link";
 import { ClipboardList, Plus } from "lucide-react";
-import type { PreventivoInviato } from "@/lib/archivio-preventivi-store";
+import { statoPreventivo, type PreventivoInviato } from "@/lib/archivio-preventivi-store";
 import { totaliPreventivo } from "@/lib/preventivo-store";
 import { useContatti } from "@/lib/contatti-store";
 import {
@@ -36,6 +36,7 @@ export function OrdiniDelPreventivo({ p }: { p: PreventivoInviato }) {
   const ordinato = attivi.reduce((t, o) => t + imponibileOrdine(o), 0);
   const resta = venduto - ordinato;
   const pct = venduto > 0 ? Math.round((resta / venduto) * 100) : null;
+  const accettato = statoPreventivo(p) === "accettato";
   const nome = (id?: string, riserva?: string) => {
     const a = contatti.find((c) => c.id === id);
     return (a ? a.azienda || a.nome : riserva) || "—";
@@ -83,7 +84,9 @@ export function OrdiniDelPreventivo({ p }: { p: PreventivoInviato }) {
               <p className="text-sm font-semibold tabular-nums text-amber-800">− {eur(ordinato)}</p>
             </div>
             <div className="rounded-lg bg-slate-50 px-2 py-1.5">
-              <p className="text-[10px] uppercase tracking-wide text-slate-500">Resta, prima delle ore</p>
+              <p className="text-[10px] uppercase tracking-wide text-slate-500">
+                {accettato ? "Resta, prima delle ore" : "Margine previsto"}
+              </p>
               <p className={cn("text-sm font-semibold tabular-nums", resta < 0 ? "text-red-700" : "text-emerald-800")}>
                 {eur(resta)}
                 {pct != null ? ` (${pct}%)` : ""}
@@ -91,8 +94,9 @@ export function OrdiniDelPreventivo({ p }: { p: PreventivoInviato }) {
             </div>
           </div>
           <p className="text-[11px] text-slate-400">
-            Gli ordini annullati non contano. Gli importi entrano da soli fra i costi della commessa
-            e nei report economici; le ore lavorate si aggiungono nel margine della commessa.
+            {accettato
+              ? "Gli ordini annullati non contano. Gli importi entrano da soli fra i costi della commessa e nei report economici; le ore lavorate si aggiungono nel margine della commessa."
+              : "Preventivo non ancora accettato: gli ordini sono condizionati (nel PDF c'è la clausola) e i loro importi entrano fra i costi solo quando il cliente accetta. Se cambi le cifre del preventivo, il margine previsto si aggiorna."}
           </p>
         </div>
       )}

@@ -52,12 +52,14 @@ import {
   STATO_ORDINE_COLORE,
   STATO_ORDINE_LABEL,
   codiceOrdine,
+  condizionato,
   cosaOrdine,
   creaOrdine,
   imponibileOrdine,
   ivaOrdine,
   nuovaVoce,
   ordineAttivo,
+  preventivoRifiutato,
   salvaOrdine,
   testiModello,
   togliOrdine,
@@ -116,9 +118,9 @@ function usePreventiviOrdine() {
   const numeri = useNumeri("preventivi", perNumeri);
   const codice = (p?: PreventivoInviato) =>
     p ? formattaCodice("preventivi", numeri[p.id]) + (p.numeroVecchio ? ` (${p.numeroVecchio})` : "") : "";
-  // quelli ancora da finire non sono stati mandati: fuori
+  // anche quelli da finire: l'offerta del fornitore serve proprio a
+  // sistemare le cifre prima di mandare il preventivo (14/11/2026)
   const opzioni = [...preventivi]
-    .filter((p) => statoPreventivo(p) !== "da_finire")
     .sort((a, b) => (b.data || "").localeCompare(a.data || ""))
     .map((p) => ({
       id: p.id,
@@ -317,9 +319,10 @@ function SceltaPreventivo({
       <div>
         <h2 className="text-base font-semibold text-slate-900">A quale preventivo è legato questo ordine?</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Scegli il preventivo mandato al cliente per cui serve il lavoro del fornitore. Così
-          ordine e preventivo restano collegati e l&apos;importo dell&apos;ordine entra da solo fra i
-          costi di quel preventivo (margine della commessa, Redditività, conto del cliente).
+          Scegli il preventivo del cliente per cui serve il lavoro del fornitore, anche se non è
+          ancora accettato o è ancora da finire. Così ordine e preventivo restano collegati e,
+          quando il cliente accetta, l&apos;importo dell&apos;ordine entra da solo fra i costi di quel
+          preventivo (margine della commessa, Redditività, conto del cliente).
         </p>
       </div>
       <ComboRicerca
@@ -333,6 +336,13 @@ function SceltaPreventivo({
       {p && (
         <p className="text-xs text-slate-600">
           Cliente: <b>{p.cliente || "—"}</b> · imponibile del preventivo <b>{eur(imponibilePrev(p))}</b>
+        </p>
+      )}
+      {p && statoPreventivo(p) !== "accettato" && (
+        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+          Il preventivo non è ancora accettato: l&apos;ordine sarà <b>condizionato</b>. Nel PDF
+          comparirà che Scalaweb lo accetta e lo mette in produzione solo se il cliente accetta il
+          preventivo, e il costo entrerà nei report solo dopo l&apos;accettazione.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -384,6 +394,7 @@ function RiepilogoPreventivo({
   const ordinato = legati.reduce((t, o) => t + imponibileOrdine(o), 0);
   const resta = venduto - ordinato;
   const pct = venduto > 0 ? Math.round((resta / venduto) * 100) : null;
+  const accettato = statoPreventivo(p) === "accettato";
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -406,13 +417,22 @@ function RiepilogoPreventivo({
           <p className="font-semibold tabular-nums text-amber-800">− {eur(ordinato)}</p>
         </div>
         <div>
-          <p className="text-[10px] uppercase tracking-wide text-slate-500">Resta, prima delle ore</p>
+          <p className="text-[10px] uppercase tracking-wide text-slate-500">
+            {accettato ? "Resta, prima delle ore" : "Margine previsto"}
+          </p>
           <p className={cn("font-semibold tabular-nums", resta < 0 ? "text-red-700" : "text-emerald-800")}>
             {eur(resta)}
             {pct != null ? ` (${pct}%)` : ""}
           </p>
         </div>
       </div>
+      {!accettato && (
+        <p className="mt-2 text-[11px] text-slate-500">
+          Preventivo non ancora accettato: gli ordini sono condizionati e il loro costo entra nei
+          report solo quando il cliente accetta. Se cambi le cifre del preventivo, il margine qui
+          si aggiorna.
+        </p>
+      )}
     </div>
   );
 }
@@ -498,6 +518,7 @@ function SchedaOrdine({
         ivaTxt: eur(ivaOrdine(c)),
         totaleTxt: eur(totaleOrdine(c)),
         termini: testi.termini,
+        condizione: condizionato(c) ? testi.condizione : undefined,
         proFast: c.proFast ? testi.proFast : undefined,
         timbro: modello.timbro,
       });
@@ -682,6 +703,27 @@ function SchedaOrdine({
 
         {preventivo && (
           <RiepilogoPreventivo p={preventivo} codice={prev.codice(preventivo)} ordini={ordini} questo={c} />
+        )}
+        {preventivoRifiutato(c) && ordineAttivo(c) ? (
+          <p className="flex items-start gap-1.5 rounded-md bg-red-50 px-2 py-1.5 text-xs text-red-800">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              Il cliente ha <b>rifiutato</b> il preventivo: questo ordine non va in produzione. Se
+              l&apos;avevi già mandato al fornitore, avvisalo e metti lo stato «Annullato».
+            </span>
+          </p>
+        ) : (
+          condizionato(c) && (
+            <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+              <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                <b>Ordine condizionato</b>: il preventivo del cliente non è ancora accettato. Nel PDF
+                c&apos;è la clausola «sarà accettato da Scalaweb e messo in produzione solo se il
+                cliente finale accetta il preventivo»; il costo entra nei report quando il cliente
+                accetta. Il testo si cambia in Super Admin › Ordini fornitori.
+              </span>
+            </p>
+          )
         )}
 
         {/* LE VOCI */}

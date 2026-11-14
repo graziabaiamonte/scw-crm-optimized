@@ -24,13 +24,24 @@
 // lo contano margine della commessa, Redditività, Control Room e conto del
 // cliente. Un ordine annullato o eliminato toglie il suo costo.
 //
+// L'ORDINE CONDIZIONATO (stesso giorno, richiesta dell'utente): si può fare
+// un ordine anche per un preventivo NON ancora accettato (da finire, pronto,
+// inviato) — serve a farsi fare l'offerta dal collaboratore e sistemare le
+// cifre del preventivo prima di mandarlo. Finché il cliente non accetta:
+//  · nel PDF c'è la clausola «sarà accettato da Scalaweb e messo in
+//    produzione solo se il cliente finale accetta il preventivo»;
+//  · il costo NON entra nei report (lo scrive il motore degli ordini appena
+//    il preventivo passa ad «Accettato SÌ»). Nel preventivo e nell'ordine si
+//    vede comunque il margine previsto.
+//
 // Nel database: `ordini_fornitori` (blocco 132), solo la Proprietà.
 // I testi fissi e il timbro con la firma: `ordini_modello`, solo la Proprietà.
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { timbra } from "@/lib/timbro";
 import { firma } from "@/lib/team-store";
-import { addCosto, costiDi, removeCosto, updateCosto } from "@/lib/costi-store";
+import { addCosto, costiDi, removeCosto, updateCosto, type Costo } from "@/lib/costi-store";
+import { getInviato, statoPreventivo } from "@/lib/archivio-preventivi-store";
 
 export type StatoOrdine =
   | "bozza"
@@ -233,6 +244,23 @@ export function togliOrdine(id: string) {
 /** Gli ordini che pesano sui costi: tutti tranne gli annullati. */
 export const ordineAttivo = (o: Pick<Ordine, "stato">) => o.stato !== "annullato";
 
+/**
+ * L'ORDINE È CONDIZIONATO? Sì se è legato a un preventivo che il cliente non
+ * ha ancora accettato (da finire, pronto, inviato, o rifiutato). Un ordine
+ * senza preventivo, o col preventivo sparito, non lo è.
+ */
+export function condizionato(o: Pick<Ordine, "preventivoId">): boolean {
+  if (!o.preventivoId) return false;
+  const p = getInviato(o.preventivoId);
+  return !!p && statoPreventivo(p) !== "accettato";
+}
+
+/** Il preventivo legato è stato rifiutato dal cliente («Accettato NO»)? */
+export function preventivoRifiutato(o: Pick<Ordine, "preventivoId">): boolean {
+  const p = o.preventivoId ? getInviato(o.preventivoId) : undefined;
+  return !!p && statoPreventivo(p) === "non_accettato";
+}
+
 /** La riga «cosa» dell'ordine, per il costo e per gli elenchi. */
 export const cosaOrdine = (o: Pick<Ordine, "voci">) =>
   o.voci.map((v) => v.descrizione.trim()).filter(Boolean).join(" · ");
@@ -246,11 +274,14 @@ export const cosaOrdine = (o: Pick<Ordine, "voci">) =>
  * entro, pagato il). Annullato, a zero o senza cliente: il costo si toglie.
  * L'id del costo è nuovo ogni volta che nasce: un id cancellato non può
  * tornare (il registro delle cancellazioni lo terrebbe fuori per sempre).
+ * Un ordine CONDIZIONATO (preventivo non ancora accettato) non ha costo:
+ * nasce quando il cliente accetta (ci pensa il motore degli ordini).
+ * Se il costo è già giusto non si scrive niente.
  */
 export function allineaCostoOrdine(o: Ordine) {
   const esistenti = costiDi().filter((c) => c.ordineId === o.id);
   const importo = imponibileOrdine(o);
-  if (!ordineAttivo(o) || importo <= 0 || !o.aziendaId) {
+  if (!ordineAttivo(o) || importo <= 0 || !o.aziendaId || condizionato(o)) {
     for (const c of esistenti) removeCosto(c.id);
     return;
   }
@@ -268,9 +299,21 @@ export function allineaCostoOrdine(o: Ordine) {
     ordineId: o.id,
   };
   const [primo, ...doppi] = esistenti;
-  if (primo) updateCosto(primo.id, dati);
-  else addCosto(dati);
+  if (!primo) addCosto(dati);
+  else if (diverso(primo, dati)) updateCosto(primo.id, dati);
   for (const c of doppi) removeCosto(c.id);
+}
+
+/** Il costo scritto è diverso da quello che l'ordine vorrebbe? */
+function diverso(c: Costo, dati: Partial<Costo>): boolean {
+  return (Object.keys(dati) as (keyof Costo)[]).some((k) => (c[k] ?? undefined) !== (dati[k] ?? undefined));
+}
+
+/** Riallinea i costi di tutti gli ordini (il motore lo chiama quando
+ *  cambiano ordini o preventivi: un preventivo appena accettato fa nascere
+ *  il costo dei suoi ordini, uno tornato indietro lo toglie). */
+export function allineaCostiOrdini() {
+  for (const o of read()) allineaCostoOrdine(o);
 }
 
 // ── IL MODELLO: testi fissi del PDF + timbro e firma ────────────────────
@@ -283,7 +326,12 @@ export type ModelloOrdine = {
   proFast?: string;
   /** l'immagine di timbro e firma Scalaweb: data URL PNG o JPG */
   timbro?: string;
+  /** la clausola degli ordini legati a un preventivo non ancora accettato */
+  condizione?: string;
 };
+
+export const CONDIZIONE_DEFAULT =
+  "ORDINE SUBORDINATO ALL'ACCETTAZIONE DEL CLIENTE FINALE. Il presente ordine sarà accettato da SCALAWEB srl e messo in produzione solo nel caso in cui il cliente finale accetti il relativo preventivo. Fino a quel momento vale come richiesta di offerta e non impegna SCALAWEB srl: il fornitore non deve iniziare il lavoro prima della conferma scritta di SCALAWEB srl.";
 
 export const NOTA_DEFAULT =
   "L'ordine sarà allegato alla Descrizione del progetto.\nLa gestione del progetto potrà essere seguita tramite CRM Scalaweb - Call - Email - Riunioni.";
@@ -382,5 +430,6 @@ export function testiModello(m: ModelloOrdine) {
     nota: m.nota?.trim() || NOTA_DEFAULT,
     termini: m.termini?.trim() || TERMINI_DEFAULT,
     proFast: m.proFast?.trim() || PROFAST_DEFAULT,
+    condizione: m.condizione?.trim() || CONDIZIONE_DEFAULT,
   };
 }

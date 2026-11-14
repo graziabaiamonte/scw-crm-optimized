@@ -43,6 +43,9 @@ export type OrdinePdfDati = {
   ivaTxt: string;
   totaleTxt: string;
   termini: string;
+  /** LA CLAUSOLA dell'ordine condizionato (preventivo del cliente non
+   *  ancora accettato): si stampa in evidenza sotto i totali */
+  condizione?: string;
   /** il testo ProFast: assente = la pagina non si stampa */
   proFast?: string;
   /** data URL PNG/JPG di timbro e firma Scalaweb */
@@ -307,6 +310,30 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
     f.centrato(v, xs[3], C[3].l, y, forte ? 10.5 : 9, forte ? bold : font, BIANCO);
   });
   f.y = yT - 14;
+
+  // ── LA CLAUSOLA DELL'ORDINE CONDIZIONATO: riquadro in evidenza ─────────
+  if (d.condizione?.trim()) {
+    const corpo = 8.6;
+    const righe = spezza(d.condizione.trim(), bold, corpo, L - 20);
+    const h = righe.length * (corpo + 2.4) + 14;
+    await f.serve(h + 8);
+    f.p.drawRectangle({
+      x: M,
+      y: f.y - h + 6,
+      width: L,
+      height: h,
+      color: rgb(1, 0.97, 0.88),
+      borderColor: rgb(0.85, 0.55, 0.05),
+      borderWidth: 1.2,
+    });
+    let yy = f.y - 6;
+    for (const r of righe) {
+      f.testo(r, M + 10, yy, corpo, bold, rgb(0.45, 0.25, 0));
+      yy -= corpo + 2.4;
+    }
+    f.y = f.y - h - 8;
+  }
+
   f.testo("Modalità di pagamento: ", M, f.y, 8.5, bold);
   f.testo(d.pagamentoTxt, M + bold.widthOfTextAtSize("Modalità di pagamento: ", 8.5), f.y, 8.5);
   f.y -= 20;

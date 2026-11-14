@@ -12,6 +12,7 @@ import { ContattoAlVolo } from "@/components/contatto-al-volo";
 import { PannelloRelazioni } from "@/components/pannello-relazioni";
 import { AvvisiScadenzaContratti } from "@/components/avvisi-scadenza-contratti";
 import { MotoreScadenziario } from "@/components/motore-scadenziario";
+import { MotoreOrdini } from "@/components/motore-ordini";
 import { AvvisoAttesaCliente } from "@/components/avviso-attesa-cliente";
 import { AvvisoDecisioni } from "@/components/coda-decisioni";
 import { MotoreRinnovi } from "@/components/motore-rinnovi";
@@ -367,6 +368,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* lo scadenziario tiene allineati i compiti nei calendari (solo
           nel CRM di Stefano) */}
       <MotoreScadenziario />
+      {/* 📦 i costi degli ordini ai fornitori seguono i preventivi accettati */}
+      <MotoreOrdini />
       {/* ⏳ i progetti in attesa del cliente da 7 giorni (24/10/2026) */}
       <AvvisoAttesaCliente />
       {/* ✋ le decisioni nuove della coda, nella campana della Proprietà */}
