@@ -65,6 +65,10 @@ import {
 } from "@/components/risultato-report";
 import { addWidget, FORME_WIDGET, FORMA_WIDGET_LABELS, type FormaWidget } from "@/lib/widget-store";
 import { MODELLI_REPORT, type ModelloReport } from "@/lib/modelli-report";
+import { RoadmapProgetti, type VistaRoadmap } from "@/components/roadmap-progetti";
+
+/** la vista scelta per ogni report «Progetti e step» (in questo browser) */
+const CHIAVE_VISTE = "crm-report-viste";
 
 export default function PaginaReport() {
   return (
@@ -496,6 +500,33 @@ function SchedaReport({
     () => eseguiReport(bozza, dati, vedeSoldi),
     [bozza, dati, vedeSoldi],
   );
+
+  // LA VISTA DEL REPORT «Progetti e step» (16/11/2026, richiesta di Simone):
+  // l'elenco di sempre o la roadmap orizzontale in tre forme. Si ricorda per
+  // ogni report, in questo browser (è una comodità di chi guarda).
+  const chiaveVista = report?.id ?? "nuovo";
+  const [vista, setVista] = useState<"elenco" | VistaRoadmap>("elenco");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const v = JSON.parse(localStorage.getItem(CHIAVE_VISTE) || "{}")[chiaveVista];
+        setVista(v === "mesi" || v === "prodotti" || v === "clienti" ? v : "elenco");
+      } catch {
+        setVista("elenco");
+      }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [chiaveVista]);
+  const cambiaVista = (v: "elenco" | VistaRoadmap) => {
+    setVista(v);
+    try {
+      const tutte = JSON.parse(localStorage.getItem(CHIAVE_VISTE) || "{}");
+      localStorage.setItem(CHIAVE_VISTE, JSON.stringify({ ...tutte, [chiaveVista]: v }));
+    } catch {
+      // senza memoria del browser la vista vale solo adesso
+    }
+  };
+  const conRoadmap = bozza.fonte === "progetti_step";
 
   const salva = () => {
     if (!bozza.nome.trim() || !chiSei) return;
@@ -1122,6 +1153,44 @@ function SchedaReport({
             </p>
           ) : (
             <>
+              {conRoadmap && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2">
+                  <span className="text-xs font-medium text-slate-600">Come vederlo:</span>
+                  <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Come vedere il report">
+                    {([
+                      ["elenco", "Elenco", "com'era"],
+                      ["mesi", "Colonne per mese", "i progetti di ogni mese"],
+                      ["prodotti", "Per prodotto", "un servizio nel tempo"],
+                      ["clienti", "Per cliente", "il quadro di tutti"],
+                    ] as const).map(([v, t, s]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => cambiaVista(v)}
+                        aria-pressed={vista === v}
+                        className={cn(
+                          "rounded-md px-3 py-1 text-left text-xs font-medium",
+                          vista === v ? "bg-teal-800 text-white" : "text-slate-600 hover:bg-white",
+                        )}
+                      >
+                        {t}
+                        <span className={cn("block text-[10px] font-normal", vista === v ? "text-teal-100" : "text-slate-400")}>{s}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {conRoadmap && vista !== "elenco" ? (
+                <Riquadro titolo="Roadmap — i progetti mese per mese">
+                  <RoadmapProgetti
+                    // raggruppando, le righe filtrate stanno dentro i gruppi
+                    righe={risultato.righe.length ? risultato.righe : (risultato.gruppi ?? []).flatMap((g) => g.righe ?? [])}
+                    dati={dati}
+                    vista={vista}
+                  />
+                </Riquadro>
+              ) : (
+              <>
               {bozza.forme.includes("grafico") && (
                 <Riquadro titolo={`Grafico — ${risultato.conteggio} ${risultato.fonte.unita}`}>
                   <GraficoReport
@@ -1144,6 +1213,8 @@ function SchedaReport({
                 <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-400">
                   Scegli almeno una forma (grafico, tabella o lista).
                 </p>
+              )}
+              </>
               )}
             </>
           )}
