@@ -56,7 +56,23 @@ export type DatiSituazione = {
   ultimoReport?: string;
   /** "2026-12-05": entro quando arriva il prossimo report */
   prossimoReport?: string;
+  /** i file di «Brief e Report» già letti: un file che non è qui è NUOVO */
+  reportLetti?: string[];
+  /** quando sono stati letti i numeri (ISO) */
+  lettoIl?: string;
 };
+
+/** I report nella cartella del cliente che la situazione non ha ancora letto. */
+export function reportDaLeggere(
+  s: Pick<Situazione, "dati" | "aggiornatoAt" | "createdAt">,
+  file: { nome: string; modificato?: string; link?: string }[],
+): { nome: string; modificato?: string; link?: string }[] {
+  const letti = new Set(s.dati.reportLetti ?? []);
+  if (letti.size) return file.filter((f) => !letti.has(f.nome));
+  // senza elenco dei letti: conta la data
+  const da = s.dati.lettoIl ?? s.aggiornatoAt ?? s.createdAt;
+  return file.filter((f) => f.modificato && f.modificato > da);
+}
 
 export type AnalisiSituazione = {
   titolo?: string;

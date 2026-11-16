@@ -149,7 +149,7 @@ export function SituazioneCliente({ s, stampa }: { s: Situazione; stampa?: boole
       ) : null}
 
       {/* CANALE PER CANALE */}
-      <Riquadro>
+      <Riquadro className={d.canali.length ? undefined : "hidden"}>
         <Titolo>Canale per canale</Titolo>
         <div className={cn("grid gap-2.5", stampa ? "grid-cols-2" : "grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]")}>
           {Object.entries(a.canali ?? {}).map(([id, t]) => {
@@ -242,7 +242,7 @@ export function SituazioneCliente({ s, stampa }: { s: Situazione; stampa?: boole
       ) : null}
 
       {/* TUTTI I NUMERI */}
-      <Riquadro className={stampa ? "break-before-page" : undefined}>
+      <Riquadro className={!d.canali.length ? "hidden" : stampa ? "break-before-page" : undefined}>
         <Titolo>Tutti i numeri</Titolo>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[46rem] border-collapse text-[12.5px] tabular-nums">

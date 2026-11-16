@@ -509,6 +509,42 @@ export async function rinominaCartellaCliente(
 }
 
 /** Per «Cambia cartella» nella scheda: l'elenco completo da cui scegliere. */
+/** Un report mensile nella cartella «Brief e Report» del cliente. */
+export type ReportCliente = { nome: string; modificato?: string; link?: string };
+
+/**
+ * I REPORT DEI CLIENTI (16/11/2026, la «Situazione del cliente»): per ogni
+ * cartella cliente l'elenco dei file in Condivisa/Brief e Report — solo
+ * nomi e date, SOLA LETTURA. Serve ad accorgersi che è arrivato un report
+ * nuovo da leggere. Una cartella senza «Brief e Report» torna vuota.
+ */
+export async function reportDeiClienti(
+  cartellaIds: string[],
+): Promise<EsitoSharePoint<Record<string, ReportCliente[]>>> {
+  const t = await gettone("archivio");
+  if (!t.ok) return t;
+  const drive = await raccoltaClienti(t.dati);
+  if (!drive.ok) return drive;
+  const out: Record<string, ReportCliente[]> = {};
+  // 8 cartelle alla volta: con 30 clienti risponde in pochi secondi
+  for (let k = 0; k < cartellaIds.length; k += 8) {
+    await Promise.all(
+      cartellaIds.slice(k, k + 8).map(async (id) => {
+        const r = await chiedi<{ value: VoceGraph[] }>(
+          t.dati,
+          `/drives/${drive.dati}/items/${encodeURIComponent(id)}:/Condivisa/${encodeURIComponent("Brief e Report")}:/children?$select=name,lastModifiedDateTime,webUrl,folder&$top=500`,
+        );
+        out[id] = r.ok
+          ? r.dati.value
+              .filter((x) => !x.folder && /\.pdf$/i.test(x.name))
+              .map((x) => ({ nome: x.name, modificato: x.lastModifiedDateTime, link: x.webUrl }))
+          : [];
+      }),
+    );
+  }
+  return { ok: true, dati: out };
+}
+
 export async function elencoCartelleClienti(): Promise<
   EsitoSharePoint<CartellaCliente[]>
 > {
