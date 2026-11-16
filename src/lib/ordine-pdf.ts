@@ -51,6 +51,8 @@ export type OrdinePdfDati = {
   voci: VoceOrdinePdf[];
   nota: string;
   pagamentoTxt: string; // "Una tantum (pagamento unico)"
+  /** pagamento mensile: importi e totali sono al mese (16/11/2026) */
+  mensile?: boolean;
   imponibileTxt: string;
   ivaEtichetta: string; // "IVA 22%"
   ivaTxt: string;
@@ -296,7 +298,10 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
     { nome: "Data:", l: 86 },
     { nome: "Tipo:", l: 222 },
     { nome: "Data di consegna:", l: 108 },
-    { nome: richiesta ? (bianco ? "Prezzo offerto:" : "Prezzo proposto:") : "Importo:", l: L - 86 - 222 - 108 },
+    {
+      nome: (richiesta ? (bianco ? "Prezzo offerto" : "Prezzo proposto") : "Importo") + (d.mensile ? " al mese:" : ":"),
+      l: L - 86 - 222 - 108,
+    },
   ];
   const xs = C.map((_, i) => M + C.slice(0, i).reduce((t, c) => t + c.l, 0));
   const hTesta = 24;
@@ -343,9 +348,9 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
   const rT = hTot / 4;
   const vuoto = "................ €";
   const etichette: [string, string, boolean][] = [
-    ["Imponibile", bianco ? vuoto : d.imponibileTxt, false],
+    [d.mensile ? "Imponibile mese" : "Imponibile", bianco ? vuoto : d.imponibileTxt, false],
     [d.ivaEtichetta, bianco ? vuoto : d.ivaTxt, false],
-    ["Totale", bianco ? vuoto : d.totaleTxt, true],
+    [d.mensile ? "Totale al mese" : "Totale", bianco ? vuoto : d.totaleTxt, true],
   ];
   const inchiostro = bianco ? NERO : BIANCO;
   etichette.forEach(([e, v, forte], i) => {
@@ -373,9 +378,13 @@ export async function generaOrdinePdf(d: OrdinePdfDati): Promise<Uint8Array> {
     await riquadroEvidenza(f, d.condizione, rgb(1, 0.97, 0.88), rgb(0.85, 0.55, 0.05), rgb(0.45, 0.25, 0));
   }
 
+  // a rate o mensile la riga è lunga: va a capo sotto il testo, non sotto l'etichetta
+  const lEtichetta = bold.widthOfTextAtSize("Modalità di pagamento: ", 8.5);
+  const righePag = spezza(d.pagamentoTxt, font, 8.5, L - lEtichetta);
+  await f.serve(righePag.length * 11 + 12);
   f.testo("Modalità di pagamento: ", M, f.y, 8.5, bold);
-  f.testo(d.pagamentoTxt, M + bold.widthOfTextAtSize("Modalità di pagamento: ", 8.5), f.y, 8.5);
-  f.y -= 20;
+  righePag.forEach((r, i) => f.testo(r, M + lEtichetta, f.y - i * 11, 8.5));
+  f.y -= (righePag.length - 1) * 11 + 20;
 
   // ── TERMINI E CONDIZIONI ──────────────────────────────────────────────
   await f.serve(30);

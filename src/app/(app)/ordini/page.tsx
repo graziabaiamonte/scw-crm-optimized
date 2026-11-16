@@ -40,7 +40,7 @@ import {
   useArchivioPreventivi,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
-import { totaliPreventivo } from "@/lib/preventivo-store";
+import { imponibileRiga, totaliPreventivo } from "@/lib/preventivo-store";
 import { formattaCodice, useNumeri } from "@/lib/progressivi-store";
 import { BottoneSalva } from "@/components/bottone-salva";
 import {
@@ -50,7 +50,14 @@ import {
   type Contatto,
 } from "@/lib/contatti-store";
 import {
+  MAX_RATE,
+  PAGAMENTI,
   PAGAMENTO_LABEL,
+  numeroRate,
+  pianoPagamenti,
+  testoPagamento,
+  valoreOrdine,
+  vociDelPreventivo,
   STATI_ORDINE,
   STATO_ORDINE_COLORE,
   STATO_ORDINE_LABEL,
@@ -236,9 +243,18 @@ export default function OrdiniPage() {
     {
       key: "importo",
       label: "Importo + IVA",
-      larghezza: "w-32",
+      larghezza: "w-44",
       ordina: (o) => imponibileOrdine(o),
-      render: (o) => <span className="tabular-nums">{eur(imponibileOrdine(o))}</span>,
+      render: (o) => (
+        <span className="tabular-nums">
+          {eur(imponibileOrdine(o))}
+          {o.pagamento === "mensile" ? (
+            <span className="text-xs text-slate-500"> al mese × {numeroRate(o)}</span>
+          ) : o.pagamento === "rate" ? (
+            <span className="text-xs text-slate-500"> in {numeroRate(o)} rate</span>
+          ) : null}
+        </span>
+      ),
     },
     {
       key: "stato",
@@ -437,6 +453,226 @@ function RiepilogoPreventivo({
           report solo quando il cliente accetta. Se cambi le cifre del preventivo, il margine qui
           si aggiorna.
         </p>
+      )}
+      {legati.some((o) => o.pagamento === "mensile") && (
+        <p className="mt-1 text-[11px] text-slate-500">
+          Gli ordini a pagamento mensile contano qui per un mese, come i prezzi mensili del
+          preventivo. Nei report entrano mese per mese.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * LE VOCI DEL PREVENTIVO CHE FA IL FORNITORE (16/11/2026, richiesta
+ * dell'utente: «una selezione multipla di voci sul preventivo in modo che un
+ * fornitore possa fare tutto o solo alcuni servizi»). Una casella per voce:
+ * spuntarla porta la voce fra «Cosa si ordina» (col nome, l'importo lo si
+ * scrive: è il prezzo del fornitore, non quello del cliente); toglierla la
+ * leva da lì se l'importo è ancora a zero. Accanto a ogni voce il suo prezzo
+ * nel preventivo e gli altri ordini che già la coprono.
+ */
+function VociDelPreventivoScelte({
+  p,
+  c,
+  ordini,
+  onCambia,
+}: {
+  p: PreventivoInviato;
+  c: Ordine;
+  ordini: Ordine[];
+  onCambia: (rigaIds: string[], voci: VoceOrdine[]) => void;
+}) {
+  const righe = p.righe.filter((r): r is typeof r & { id: string } => !!r.id);
+  const scelte = new Set(vociDelPreventivo(c));
+  const fattore = 1 - (p.scontoPct ?? 0) / 100;
+  const prezzo = (r: (typeof righe)[number]) => imponibileRiga(r) * fattore;
+  // gli altri ordini attivi su questo preventivo, voce per voce
+  const altri = ordini.filter((o) => o.id !== c.id && o.preventivoId === p.id && ordineAttivo(o));
+  const giaIn = (id: string) => altri.filter((o) => vociDelPreventivo(o).includes(id)).map(codiceOrdine);
+
+  const cambia = (nuove: Set<string>) => {
+    let voci = [...c.voci];
+    for (const r of righe) {
+      const dentro = voci.some((v) => v.rigaId === r.id);
+      if (nuove.has(r.id) && !dentro) {
+        const nuova: VoceOrdine = { ...nuovaVoce(), descrizione: r.nome, rigaId: r.id };
+        // la voce vuota di partenza si riusa
+        const vuota = voci.findIndex((v) => !v.rigaId && !v.descrizione.trim() && !v.importo);
+        if (vuota >= 0) voci[vuota] = { ...nuova, data: voci[vuota].data };
+        else voci.push(nuova);
+      } else if (!nuove.has(r.id) && dentro) {
+        // a zero si toglie, con un importo resta (si stacca solo dalla voce)
+        voci = voci.flatMap((v) =>
+          v.rigaId !== r.id ? [v] : v.importo ? [{ ...v, rigaId: undefined }] : [],
+        );
+      }
+    }
+    if (voci.length === 0) voci = [nuovaVoce()];
+    onCambia(
+      righe.filter((r) => nuove.has(r.id)).map((r) => r.id),
+      voci,
+    );
+  };
+  const tocca = (id: string) => {
+    const n = new Set(scelte);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    cambia(n);
+  };
+
+  const venduto = righe.filter((r) => scelte.has(r.id)).reduce((t, r) => t + prezzo(r), 0);
+  const questo = imponibileOrdine(c);
+
+  return (
+    <div className="space-y-1 rounded-md border border-slate-200 p-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-slate-600">Quali voci del preventivo fa il fornitore</span>
+        <span className="flex-1" />
+        <button
+          type="button"
+          onClick={() => cambia(new Set(righe.map((r) => r.id)))}
+          className="text-xs text-blue-700 hover:underline"
+        >
+          Tutte
+        </button>
+        <button type="button" onClick={() => cambia(new Set())} className="text-xs text-slate-500 hover:underline">
+          Nessuna
+        </button>
+      </div>
+      {righe.length === 0 ? (
+        <p className="text-xs text-slate-400">Il preventivo non ha voci.</p>
+      ) : (
+        <ul className="max-h-56 space-y-0.5 overflow-y-auto">
+          {righe.map((r) => {
+            const gia = giaIn(r.id);
+            return (
+              <li key={r.id}>
+                <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-0.5 text-sm hover:bg-slate-50">
+                  <input type="checkbox" checked={scelte.has(r.id)} onChange={() => tocca(r.id)} className="mt-1" />
+                  <span className="min-w-0 flex-1">
+                    <span className="text-slate-800">{r.nome}</span>
+                    {gia.length > 0 && (
+                      <span className="ml-1.5 rounded bg-amber-50 px-1 text-[11px] text-amber-800">
+                        già in {gia.join(", ")}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-xs tabular-nums text-slate-500">{eur(prezzo(r))}</span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="text-xs text-slate-500">
+        {scelte.size === 0 ? (
+          "Nessuna voce spuntata: l'ordine vale per tutta la commessa."
+        ) : (
+          <>
+            {scelte.size === righe.length ? "Tutte le voci" : `${scelte.size} ${scelte.size === 1 ? "voce" : "voci"} su ${righe.length}`}
+            : <b>{eur(venduto)}</b> nel preventivo · questo ordine <b>{eur(questo)}</b>
+            {c.pagamento === "mensile" ? " al mese" : ""} ·{" "}
+            <span className={venduto - questo < 0 ? "text-red-700" : "text-emerald-800"}>
+              resta {eur(venduto - questo)}
+            </span>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** IL PAGAMENTO: una tantum, a rate (2–24) o mensile rinnovabile (1–24
+ *  mesi), da quando, e il piano che ne esce. */
+function PagamentoOrdine({
+  c,
+  set,
+  campo,
+  etichetta,
+}: {
+  c: Ordine;
+  set: <K extends keyof Ordine>(k: K, v: Ordine[K]) => void;
+  campo: string;
+  etichetta: string;
+}) {
+  const aRate = c.pagamento === "rate" || c.pagamento === "mensile";
+  const n = numeroRate(c);
+  const piano = pianoPagamenti(c);
+  const scelte = PAGAMENTI.includes(c.pagamento) ? PAGAMENTI : [...PAGAMENTI, c.pagamento];
+  const [aperto, setAperto] = useState(false);
+  return (
+    <div className="space-y-2 sm:col-span-2">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="block">
+          <span className={etichetta}>Pagamento</span>
+          <select
+            value={c.pagamento}
+            onChange={(e) => set("pagamento", e.target.value as Pagamento)}
+            className={cn(campo, "mt-1")}
+          >
+            {scelte.map((p) => (
+              <option key={p} value={p}>
+                {PAGAMENTO_LABEL[p]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {aRate && (
+          <label className="block">
+            <span className={etichetta}>{c.pagamento === "rate" ? "Quante rate (una al mese)" : "Per quanti mesi"}</span>
+            <select
+              value={n}
+              onChange={(e) => set("rate", Number(e.target.value))}
+              className={cn(campo, "mt-1")}
+            >
+              {Array.from({ length: MAX_RATE }, (_, i) => i + 1)
+                .filter((k) => c.pagamento === "mensile" || k >= 2)
+                .map((k) => (
+                  <option key={k} value={k}>
+                    {c.pagamento === "rate" ? `${k} rate` : `${k} ${k === 1 ? "mese" : "mesi"}`}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {aRate && (
+          <label className="block">
+            <span className={etichetta}>{c.pagamento === "rate" ? "Prima rata il" : "Primo mese dal"}</span>
+            <input
+              type="date"
+              value={c.pagamentoDal ?? c.data}
+              onChange={(e) => set("pagamentoDal", e.target.value || undefined)}
+              className={cn(campo, "mt-1")}
+            />
+          </label>
+        )}
+      </div>
+      {aRate && (
+        <div className="rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-700">
+          <p>{testoPagamento(c)}</p>
+          {c.pagamento === "mensile" && (
+            <p className="mt-0.5 text-slate-500">
+              Con «Mensile» gli importi delle voci sono <b>al mese</b>.
+            </p>
+          )}
+          <button type="button" onClick={() => setAperto((x) => !x)} className="mt-0.5 text-blue-700 hover:underline">
+            {aperto ? "Nascondi le scadenze" : `Vedi le ${piano.length} scadenze`}
+          </button>
+          {aperto && (
+            <ul className="mt-1 grid gap-x-4 sm:grid-cols-3">
+              {piano.map((r, i) => (
+                <li key={i} className="flex justify-between gap-2 tabular-nums">
+                  <span>
+                    {i + 1}. {dataIt(r.data)}
+                  </span>
+                  <span>{eur(r.importo)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
@@ -638,7 +874,8 @@ function SchedaOrdine({
           importo: eur(Number(v.importo) || 0),
         })),
         nota: c.note?.trim() || testi.nota,
-        pagamentoTxt: PAGAMENTO_LABEL[c.pagamento],
+        pagamentoTxt: testoPagamento(c, !(tipo === "richiesta" && !c.rdoConPrezzi)),
+        mensile: c.pagamento === "mensile",
         imponibileTxt: eur(imponibileOrdine(c)),
         ivaEtichetta: `IVA ${c.iva}%`,
         ivaTxt: eur(ivaOrdine(c)),
@@ -782,6 +1019,9 @@ function SchedaOrdine({
                   ...b,
                   preventivoId: p?.id,
                   rigaId: undefined,
+                  rigaIds: [],
+                  // le voci venute dal preventivo di prima non sono più sue
+                  voci: c.voci.map((v) => (v.rigaId ? { ...v, rigaId: undefined } : v)),
                   // il cliente è quello del preventivo
                   ...(p ? { aziendaId: p.contattoId, aziendaNome: p.cliente } : {}),
                 }));
@@ -790,23 +1030,14 @@ function SchedaOrdine({
               etichettaVuoto="— nessun preventivo —"
             />
             {preventivo ? (
-              <label className="block">
-                <span className="text-xs text-slate-500">Per quale voce del preventivo</span>
-                <select
-                  value={c.rigaId ?? ""}
-                  onChange={(e) => set("rigaId", e.target.value || undefined)}
-                  className={cn(campo, "mt-0.5")}
-                >
-                  <option value="">tutta la commessa</option>
-                  {preventivo.righe
-                    .filter((r) => r.id)
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.nome}
-                      </option>
-                    ))}
-                </select>
-              </label>
+              <VociDelPreventivoScelte
+                p={preventivo}
+                c={c}
+                ordini={ordini}
+                onCambia={(rigaIds, voci) =>
+                  setBozza((b) => ({ ...b, rigaIds, rigaId: undefined, voci }))
+                }
+              />
             ) : (
               <div className="space-y-1">
                 <span className="text-xs text-slate-500">Per il cliente (facoltativo)</span>
@@ -863,7 +1094,9 @@ function SchedaOrdine({
                   <th className="w-36 pb-1 font-medium">Data</th>
                   <th className="pb-1 font-medium">Tipo (cosa si chiede)</th>
                   <th className="w-36 pb-1 font-medium">Consegna entro</th>
-                  <th className="w-32 pb-1 text-right font-medium">Importo (netto)</th>
+                  <th className="w-32 pb-1 text-right font-medium">
+                    {c.pagamento === "mensile" ? "Importo al mese (netto)" : "Importo (netto)"}
+                  </th>
                   <th className="w-8" />
                 </tr>
               </thead>
@@ -886,6 +1119,11 @@ function SchedaOrdine({
                         onChange={(e) => setVoce(v.id, { descrizione: e.target.value })}
                         className={campo}
                       />
+                      {v.rigaId && preventivo && (
+                        <span className="text-[11px] text-slate-400">
+                          dalla voce del preventivo «{preventivo.righe.find((r) => r.id === v.rigaId)?.nome ?? "—"}»
+                        </span>
+                      )}
                     </td>
                     <td className="py-1 pr-2">
                       <input
@@ -909,7 +1147,18 @@ function SchedaOrdine({
                       {c.voci.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => set("voci", c.voci.filter((x) => x.id !== v.id))}
+                          onClick={() => {
+                            const voci = c.voci.filter((x) => x.id !== v.id);
+                            // tolta l'ultima voce venuta da una voce del preventivo: si toglie anche la spunta
+                            const resta = v.rigaId && voci.some((x) => x.rigaId === v.rigaId);
+                            setBozza((b) => ({
+                              ...b,
+                              voci,
+                              ...(v.rigaId && !resta
+                                ? { rigaIds: vociDelPreventivo(c).filter((id) => id !== v.rigaId), rigaId: undefined }
+                                : {}),
+                            }));
+                          }}
                           title="Togli questa voce"
                           className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         >
@@ -933,20 +1182,7 @@ function SchedaOrdine({
 
         <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block">
-              <span className={etichetta}>Pagamento</span>
-              <select
-                value={c.pagamento}
-                onChange={(e) => set("pagamento", e.target.value as Pagamento)}
-                className={cn(campo, "mt-1")}
-              >
-                {(Object.keys(PAGAMENTO_LABEL) as Pagamento[]).map((p) => (
-                  <option key={p} value={p}>
-                    {PAGAMENTO_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <PagamentoOrdine c={c} set={set} campo={campo} etichetta={etichetta} />
             <label className="block">
               <span className={etichetta}>IVA %</span>
               <input
@@ -981,7 +1217,10 @@ function SchedaOrdine({
               </span>
             </label>
           </div>
-          <div className="min-w-56 space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+          <div className="min-w-56 space-y-1 self-start rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            {c.pagamento === "mensile" && (
+              <p className="text-[11px] font-medium uppercase tracking-wide text-emerald-700">Al mese</p>
+            )}
             <div className="flex justify-between gap-6">
               <span>Imponibile</span>
               <span className="tabular-nums">{eur(imponibileOrdine(c))}</span>
@@ -994,6 +1233,20 @@ function SchedaOrdine({
               <span>Totale</span>
               <span className="tabular-nums">{eur(totaleOrdine(c))}</span>
             </div>
+            {c.pagamento === "mensile" && (
+              <div className="flex justify-between gap-6 border-t border-emerald-200 pt-1 text-xs">
+                <span>
+                  Per {numeroRate(c)} {numeroRate(c) === 1 ? "mese" : "mesi"} (netto)
+                </span>
+                <span className="tabular-nums">{eur(valoreOrdine(c))}</span>
+              </div>
+            )}
+            {c.pagamento === "rate" && (
+              <div className="flex justify-between gap-6 border-t border-emerald-200 pt-1 text-xs">
+                <span>{numeroRate(c)} rate da (netto)</span>
+                <span className="tabular-nums">{eur(pianoPagamenti(c)[0]?.importo ?? 0)}</span>
+              </div>
+            )}
           </div>
         </div>
 

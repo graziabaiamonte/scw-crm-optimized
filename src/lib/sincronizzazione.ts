@@ -1227,9 +1227,13 @@ const TABELLE: Tabella[] = [
       ["aziendaNome", "azienda_nome"],
       ["preventivoId", "preventivo_id"],
       ["rigaId", "riga_id"],
+      // blocco 138: più voci del preventivo, rate o mensilità e da quando
+      ["rigaIds", "riga_ids", []],
       ["voci", "righe", []],
       ["iva", "iva", 22],
       ["pagamento", "pagamento", "unatantum"],
+      ["rate", "rate"],
+      ["pagamentoDal", "pagamento_dal"],
       ["note", "note"],
       ["proFast", "profast", true],
       // blocco 134: la richiesta d'offerta (prezzi proposti o in bianco, entro quando)

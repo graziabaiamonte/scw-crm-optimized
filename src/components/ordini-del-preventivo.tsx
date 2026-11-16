@@ -19,6 +19,7 @@ import {
   codiceOrdine,
   cosaOrdine,
   imponibileOrdine,
+  numeroRate,
   ordineAttivo,
   useOrdini,
 } from "@/lib/ordini-store";
@@ -67,7 +68,10 @@ export function OrdiniDelPreventivo({ p }: { p: PreventivoInviato }) {
                 </Link>
                 <span className="text-slate-600">{nome(o.fornitoreId, o.fornitoreNome)}</span>
                 <span className="text-slate-500">{cosaOrdine(o) || "—"}</span>
-                <span className="font-medium tabular-nums">{eur(imponibileOrdine(o))}</span>
+                <span className="font-medium tabular-nums">
+                  {eur(imponibileOrdine(o))}
+                  {o.pagamento === "mensile" ? ` al mese × ${numeroRate(o)}` : o.pagamento === "rate" ? ` in ${numeroRate(o)} rate` : ""}
+                </span>
                 <span className={cn("rounded-full px-1.5 py-0.5 text-[10px] font-medium", STATO_ORDINE_COLORE[o.stato])}>
                   {STATO_ORDINE_LABEL[o.stato]}
                 </span>

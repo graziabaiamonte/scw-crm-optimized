@@ -103,12 +103,28 @@ export const STATO_ORDINE_COLORE: Record<StatoOrdine, string> = {
 /** Quale documento si manda al fornitore: la richiesta o la conferma. */
 export type DocumentoOrdine = "richiesta" | "conferma";
 
-export type Pagamento = "unatantum" | "periodico";
+// IL PAGAMENTO (16/11/2026, blocco 138, richiesta dell'utente: «che il
+// pagamento si possa dividere in più rate / una tantum o mensilità
+// rinnovabile per 1 mese, 2 mesi, 3 mesi… fino a 24»):
+//  · una tantum: un pagamento solo
+//  · a rate: il totale diviso in rate mensili uguali (2–24)
+//  · mensile rinnovabile: gli importi delle voci sono il CANONE DEL MESE,
+//    pagato ogni mese per 1–24 mesi, poi si può rinnovare
+// «periodico» è il nome di prima: resta leggibile, non si sceglie più.
+export type Pagamento = "unatantum" | "rate" | "mensile" | "periodico";
+
+/** I pagamenti che si scelgono dalla tendina. */
+export const PAGAMENTI: Pagamento[] = ["unatantum", "rate", "mensile"];
 
 export const PAGAMENTO_LABEL: Record<Pagamento, string> = {
   unatantum: "Una tantum (pagamento unico)",
+  rate: "A rate",
+  mensile: "Mensile rinnovabile",
   periodico: "Periodico",
 };
+
+/** Fino a quante rate o mensilità. */
+export const MAX_RATE = 24;
 
 /** Una voce dell'ordine: una riga della tabella del PDF. */
 export type VoceOrdine = {
@@ -119,8 +135,10 @@ export type VoceOrdine = {
   data?: string;
   /** "YYYY-MM-DD": entro quando va consegnato */
   consegna?: string;
-  /** € netti, IVA esclusa */
+  /** € netti, IVA esclusa (col pagamento mensile: al mese) */
   importo: number;
+  /** la voce del preventivo da cui viene (16/11/2026) */
+  rigaId?: string;
 };
 
 export type Ordine = {
@@ -137,12 +155,21 @@ export type Ordine = {
   aziendaNome?: string;
   /** il preventivo mandato al cliente a cui è legato l'ordine */
   preventivoId?: string;
-  /** la voce di quel preventivo (facoltativa: vuota = tutta la commessa) */
+  /** la voce di quel preventivo: il campo di prima, quando se ne poteva
+   *  scegliere una sola. Si legge con `vociDelPreventivo`. */
   rigaId?: string;
+  /** LE VOCI DEL PREVENTIVO che fa il fornitore (16/11/2026, blocco 138:
+   *  «un fornitore può fare tutto o solo alcuni servizi»). Vuoto = tutta
+   *  la commessa. */
+  rigaIds?: string[];
   voci: VoceOrdine[];
   /** aliquota IVA in percentuale (22) */
   iva: number;
   pagamento: Pagamento;
+  /** quante rate (a rate) o quante mensilità (mensile): 1–24 */
+  rate?: number;
+  /** "YYYY-MM-DD": la prima rata o il primo mese; vuoto = la data dell'ordine */
+  pagamentoDal?: string;
   /** la nota sotto le voci; vuota = quella del modello */
   note?: string;
   /** stampa la pagina del programma ProFast */
@@ -181,6 +208,86 @@ export function ivaOrdine(o: Pick<Ordine, "voci" | "iva">): number {
 
 export function totaleOrdine(o: Pick<Ordine, "voci" | "iva">): number {
   return tondo(imponibileOrdine(o) + ivaOrdine(o));
+}
+
+/** Le voci del preventivo scelte (anche dagli ordini di prima, che ne
+ *  avevano una sola). Vuoto = tutta la commessa. */
+export function vociDelPreventivo(o: Pick<Ordine, "rigaIds" | "rigaId">): string[] {
+  if (o.rigaIds?.length) return o.rigaIds;
+  return o.rigaId ? [o.rigaId] : [];
+}
+
+/** Quante rate (2–24) o mensilità (1–24); una tantum: 1. */
+export function numeroRate(o: Pick<Ordine, "pagamento" | "rate">): number {
+  if (o.pagamento !== "rate" && o.pagamento !== "mensile") return 1;
+  const minimo = o.pagamento === "rate" ? 2 : 1;
+  const n = Math.round(Number(o.rate) || 0) || (o.pagamento === "rate" ? 2 : 12);
+  return Math.min(MAX_RATE, Math.max(minimo, n));
+}
+
+/** Quanto vale tutto l'ordine: col pagamento mensile il canone × i mesi. */
+export function valoreOrdine(o: Pick<Ordine, "voci" | "pagamento" | "rate">): number {
+  return o.pagamento === "mensile" ? tondo(imponibileOrdine(o) * numeroRate(o)) : imponibileOrdine(o);
+}
+
+/** "2026-11-30" + 3 mesi → "2027-02-28" (il giorno si ferma a fine mese). */
+export function piuMesi(g: string, mesi: number): string {
+  const [a, m, d] = g.split("-").map(Number);
+  const tot = a * 12 + (m - 1) + mesi;
+  const anno = Math.floor(tot / 12);
+  const mese = (tot % 12) + 1;
+  const fine = new Date(Date.UTC(anno, mese, 0)).getUTCDate();
+  return `${anno}-${String(mese).padStart(2, "0")}-${String(Math.min(d, fine)).padStart(2, "0")}`;
+}
+
+/**
+ * I PAGAMENTI DELL'ORDINE, uno per rata o per mese: data e importo netto.
+ * Le rate dividono il totale in parti uguali (i centesimi che avanzano
+ * vanno sull'ultima), una al mese; il mensile ripete il canone ogni mese.
+ */
+export function pianoPagamenti(
+  o: Pick<Ordine, "voci" | "pagamento" | "rate" | "pagamentoDal" | "data">,
+): { data: string; importo: number }[] {
+  const dal = o.pagamentoDal || o.data;
+  const n = numeroRate(o);
+  const imp = imponibileOrdine(o);
+  if (o.pagamento === "mensile") return Array.from({ length: n }, (_, i) => ({ data: piuMesi(dal, i), importo: imp }));
+  if (o.pagamento !== "rate") return [{ data: dal, importo: imp }];
+  const rata = Math.floor((imp / n) * 100) / 100;
+  return Array.from({ length: n }, (_, i) => ({
+    data: piuMesi(dal, i),
+    importo: i === n - 1 ? tondo(imp - rata * (n - 1)) : rata,
+  }));
+}
+
+const euro = (n: number) =>
+  `${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const giorno = (g: string) => g.split("-").reverse().join("/");
+
+/** La riga «Modalità di pagamento» del PDF (e della scheda). Senza cifre
+ *  per la richiesta d'offerta coi prezzi in bianco: il prezzo lo fa il
+ *  fornitore, non deve leggerlo nel pagamento. */
+export function testoPagamento(
+  o: Pick<Ordine, "voci" | "pagamento" | "rate" | "pagamentoDal" | "data">,
+  conCifre = true,
+): string {
+  const piano = pianoPagamenti(o);
+  const n = piano.length;
+  const dal = piano[0] ? ` a partire dal ${giorno(piano[0].data)}` : "";
+  if (!conCifre && o.pagamento === "rate") return `A rate: ${n} rate mensili uguali${dal}.`;
+  if (!conCifre && o.pagamento === "mensile")
+    return `Mensile rinnovabile: canone mensile per ${n} ${n === 1 ? "mese" : "mesi"}${dal}. Alla scadenza si può rinnovare.`;
+  if (o.pagamento === "rate") {
+    const uguali = piano.every((p) => p.importo === piano[0].importo);
+    const quanto = uguali
+      ? `da ${euro(piano[0].importo)}`
+      : `da ${euro(piano[0].importo)} (l'ultima ${euro(piano[n - 1].importo)})`;
+    return `A rate: ${n} rate mensili ${quanto} + IVA${dal} (totale ${euro(valoreOrdine(o))} + IVA).`;
+  }
+  if (o.pagamento === "mensile") {
+    return `Mensile rinnovabile: canone di ${euro(imponibileOrdine(o))} + IVA al mese per ${n} ${n === 1 ? "mese" : "mesi"}${dal} (totale ${euro(valoreOrdine(o))} + IVA). Alla scadenza si può rinnovare.`;
+  }
+  return PAGAMENTO_LABEL[o.pagamento];
 }
 
 // ── L'ARCHIVIO DEGLI ORDINI ────────────────────────────────────────────
@@ -258,6 +365,10 @@ export function salvaOrdine(o: Ordine) {
   const pulito: Ordine = {
     ...o,
     voci: o.voci.map((v) => ({ ...v, importo: tondo(Number(v.importo) || 0) })),
+    // il campo di prima (una voce sola) segue la scelta nuova: un CRM aperto
+    // col codice di prima legge almeno la voce giusta quando è una sola
+    ...(o.rigaIds ? { rigaId: o.rigaIds.length === 1 ? o.rigaIds[0] : undefined } : {}),
+    rate: o.pagamento === "rate" || o.pagamento === "mensile" ? numeroRate(o) : undefined,
   };
   write(read().map((x) => (x.id === o.id ? pulito : x)));
   allineaCostoOrdine(pulito);
@@ -306,29 +417,45 @@ export const cosaOrdine = (o: Pick<Ordine, "voci">) =>
  * Se il costo è già giusto non si scrive niente.
  */
 export function allineaCostoOrdine(o: Ordine) {
-  const esistenti = costiDi().filter((c) => c.ordineId === o.id);
-  const importo = imponibileOrdine(o);
-  if (!ordineAttivo(o) || importo <= 0 || !o.aziendaId || condizionato(o)) {
+  // i costi di questo ordine in fila per data: il primo è la rata 1, ecc.
+  const esistenti = costiDi()
+    .filter((c) => c.ordineId === o.id)
+    .sort((a, b) => a.data.localeCompare(b.data) || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  if (!ordineAttivo(o) || imponibileOrdine(o) <= 0 || !o.aziendaId || condizionato(o)) {
     for (const c of esistenti) removeCosto(c.id);
     return;
   }
+  const aziendaId = o.aziendaId;
   const cosa = cosaOrdine(o);
-  const dati = {
-    aziendaId: o.aziendaId,
-    aziendaNome: o.aziendaNome,
-    data: o.data,
-    importo,
-    tipo: "fornitore" as const,
-    preventivoId: o.preventivoId,
-    rigaId: o.preventivoId ? o.rigaId : undefined,
-    fornitore: o.fornitoreNome,
-    descrizione: `Ordine ${codiceOrdine(o)}${cosa ? ` · ${cosa}` : ""}`,
-    ordineId: o.id,
-  };
-  const [primo, ...doppi] = esistenti;
-  if (!primo) addCosto(dati);
-  else if (diverso(primo, dati)) updateCosto(primo.id, dati);
-  for (const c of doppi) removeCosto(c.id);
+  const voci = vociDelPreventivo(o);
+  const piano = pianoPagamenti(o);
+  // UN COSTO PER RATA O PER MESE (16/11/2026): ognuno nel suo mese, così il
+  // report del mese e il conto del cliente vedono quanto si paga e quando
+  piano.forEach((rata, i) => {
+    const quale =
+      piano.length === 1
+        ? ""
+        : o.pagamento === "mensile"
+          ? ` · mese ${i + 1} di ${piano.length}`
+          : ` · rata ${i + 1} di ${piano.length}`;
+    const dati = {
+      aziendaId,
+      aziendaNome: o.aziendaNome,
+      data: rata.data,
+      importo: rata.importo,
+      tipo: "fornitore" as const,
+      preventivoId: o.preventivoId,
+      // una voce sola: il costo va su quella; più voci: su tutta la commessa
+      rigaId: o.preventivoId && voci.length === 1 ? voci[0] : undefined,
+      fornitore: o.fornitoreNome,
+      descrizione: `Ordine ${codiceOrdine(o)}${quale}${cosa ? ` · ${cosa}` : ""}`,
+      ordineId: o.id,
+    };
+    const c = esistenti[i];
+    if (!c) addCosto(dati);
+    else if (diverso(c, dati)) updateCosto(c.id, dati);
+  });
+  for (const c of esistenti.slice(piano.length)) removeCosto(c.id);
 }
 
 /** Il costo scritto è diverso da quello che l'ordine vorrebbe? */
