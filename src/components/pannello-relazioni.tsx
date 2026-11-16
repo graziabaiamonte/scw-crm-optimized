@@ -21,7 +21,9 @@ import {
   X,
   Euro,
   Sparkles,
+  TrendingUp,
 } from "lucide-react";
+import { useSituazioni } from "@/lib/situazioni-store";
 import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
 import { useTutteInterazioni, ultimoStepFatto, TIPO_INTERAZIONE_LABELS } from "@/lib/interazioni-store";
 import { cn } from "@/lib/utils";
@@ -73,7 +75,10 @@ export function PannelloRelazioni() {
   const contesto = useContesto();
   const router = useRouter();
   const chiSei = useChiSei();
-  const { role } = useRole();
+  const { role, capabilities } = useRole();
+  // LA SITUAZIONE DEL CLIENTE (16/11/2026): il collegamento alla sua
+  // analisi in Report, per Proprietà e Marketing, se c'è
+  const situazioni = useSituazioni();
   const persone = usePersone();
   const tickets = useTickets();
   const preventivi = useArchivioPreventivi();
@@ -315,6 +320,19 @@ export function PannelloRelazioni() {
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
             </button>
           ))}
+          {contesto.tipo === "azienda" &&
+            (role === "admin" || capabilities.includes("marketing")) &&
+            situazioni.some((x) => x.aziendaId === contesto.id) && (
+              <button
+                type="button"
+                onClick={() => vai(`/report/situazione?azienda=${contesto.id}`)}
+                className="flex w-full items-center gap-2 border-t border-slate-100 px-3 py-2 text-left text-sm text-teal-800 hover:bg-slate-50"
+              >
+                <TrendingUp className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate font-medium">Situazione del cliente</span>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+              </button>
+            )}
           {totale === 0 && (
             <p className="px-3 py-3 text-xs text-slate-400">
               Ancora niente di collegato a questa scheda.

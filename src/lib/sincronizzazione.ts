@@ -1241,6 +1241,22 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── LA SITUAZIONE DEL CLIENTE (16/11/2026, blocco 135): numeri dei
+  // canali, analisi e verifiche, una riga per cliente.
+  {
+    chiave: "crm-situazioni",
+    tabella: "situazioni_clienti",
+    colonne: [
+      ...BASE,
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["dati", "dati", {}],
+      ["analisi", "analisi", {}],
+      ["verifiche", "verifiche", {}],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
   // Il modello dell'ordine: testi fissi del PDF e timbro con la firma.
   // Un oggetto {chiave: testo}, come le impostazioni, ma solo la Proprietà
   // lo scarica (la firma non deve girare per tutti i browser).

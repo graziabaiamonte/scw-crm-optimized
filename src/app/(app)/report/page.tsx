@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronRight,
   Megaphone,
+  TrendingUp,
   Euro,
   Search,
   Trash2,
@@ -83,7 +84,7 @@ const SENZA_TIPOLOGIA = "Senza tipologia";
 // LE VOCI FISSE DI MARKETING (23/08/2026): i Risultati Meta come report
 // standard — stanno sempre nel gruppo «Marketing» della cascata, si apre
 // la voce, si cambia cliente e mese e il report esce (con PDF).
-type VoceFissa = { href: string; nome: string; sotto: string; google?: boolean; soldi?: boolean };
+type VoceFissa = { href: string; nome: string; sotto: string; google?: boolean; soldi?: boolean; situazione?: boolean };
 const VOCI_META: VoceFissa[] = [
   {
     href: "/report/meta?vista=campagne",
@@ -121,6 +122,15 @@ const VOCI_META: VoceFissa[] = [
   },
 ];
 
+// LA SITUAZIONE DEL CLIENTE (16/11/2026): analisi dai numeri dei canali,
+// in cima al gruppo Marketing, solo per Proprietà e Marketing
+const VOCE_SITUAZIONE: VoceFissa = {
+  href: "/report/situazione",
+  nome: "Situazione del cliente",
+  sotto: "Com'è andata, cosa proporre e cosa dire · con i controlli dei numeri",
+  situazione: true,
+};
+
 // L'ECONOMIA (17/10/2026): redditività dei lavori e incassi, SOLO per la
 // Proprietà — il gruppo «Economia» compare solo a lei.
 const VOCI_ECONOMIA: VoceFissa[] = [
@@ -133,7 +143,8 @@ const VOCI_ECONOMIA: VoceFissa[] = [
 ];
 
 function Pagina() {
-  const { role } = useRole();
+  const { role, capabilities } = useRole();
+  const vedeSituazione = role === "admin" || capabilities.includes("marketing");
   const chiSei = useChiSei();
   const tutti = useReport();
   const router = useRouter();
@@ -253,7 +264,7 @@ function Pagina() {
                 report={report}
                 vociMeta={
                   tipologia.trim().toLowerCase() === "marketing"
-                    ? VOCI_META
+                    ? [...(vedeSituazione ? [VOCE_SITUAZIONE] : []), ...VOCI_META]
                     : tipologia.trim().toLowerCase() === "economia" && isAdmin
                       ? VOCI_ECONOMIA
                       : undefined
@@ -325,7 +336,9 @@ function GruppoTipologia({
                 href={v.href}
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50"
               >
-                {v.soldi ? (
+                {v.situazione ? (
+                  <TrendingUp className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                ) : v.soldi ? (
                   <Euro className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 ) : v.google ? (
                   <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
