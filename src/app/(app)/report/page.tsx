@@ -505,14 +505,16 @@ function SchedaReport({
   // l'elenco di sempre o la roadmap orizzontale in tre forme. Si ricorda per
   // ogni report, in questo browser (è una comodità di chi guarda).
   const chiaveVista = report?.id ?? "nuovo";
-  const [vista, setVista] = useState<"elenco" | VistaRoadmap>("elenco");
+  // (16/11/2026 pomeriggio, Simone: «Elenco» toglierlo dai pulsanti, si
+  // parte dalla roadmap; l'elenco resta raggiungibile da un link in fondo)
+  const [vista, setVista] = useState<"elenco" | VistaRoadmap>("mesi");
   useEffect(() => {
     const t = setTimeout(() => {
       try {
         const v = JSON.parse(localStorage.getItem(CHIAVE_VISTE) || "{}")[chiaveVista];
-        setVista(v === "mesi" || v === "prodotti" || v === "clienti" ? v : "elenco");
+        setVista(v === "elenco" || v === "prodotti" || v === "clienti" ? v : "mesi");
       } catch {
-        setVista("elenco");
+        setVista("mesi");
       }
     }, 0);
     return () => clearTimeout(t);
@@ -599,7 +601,9 @@ function SchedaReport({
         <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
       </button>
 
-      <div className="grid gap-3 xl:grid-cols-[minmax(0,26rem)_1fr]">
+      {/* la colonna dei filtri resta larga anche se il risultato è più largo
+          dello schermo (la roadmap scorre dentro il suo riquadro, 16/11/2026) */}
+      <div className="grid gap-3 xl:grid-cols-[26rem_minmax(0,1fr)]">
         {/* ── IL COSTRUTTORE ── */}
         <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1094,7 +1098,7 @@ function SchedaReport({
         </div>
 
         {/* ── L'ANTEPRIMA: il risultato vero, sui dati vivi ── */}
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           {report && chiSei && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5">
               <LayoutDashboard className="h-4 w-4 shrink-0 text-slate-400" />
@@ -1158,7 +1162,6 @@ function SchedaReport({
                   <span className="text-xs font-medium text-slate-600">Come vederlo:</span>
                   <div className="inline-flex flex-wrap gap-0.5 rounded-lg bg-slate-100 p-0.5" role="group" aria-label="Come vedere il report">
                     {([
-                      ["elenco", "Elenco", "com'era"],
                       ["mesi", "Colonne per mese", "i progetti di ogni mese"],
                       ["prodotti", "Per prodotto", "un servizio nel tempo"],
                       ["clienti", "Per cliente", "il quadro di tutti"],
@@ -1188,9 +1191,23 @@ function SchedaReport({
                     dati={dati}
                     vista={vista}
                   />
+                  <p className="mt-3 border-t border-slate-100 pt-2 text-right text-[11px] text-slate-400">
+                    Serve la tabella completa (tutte le note e le colonne scelte a sinistra)?{" "}
+                    <button type="button" onClick={() => cambiaVista("elenco")} className="font-medium text-teal-700 hover:underline">
+                      Vedi come elenco
+                    </button>
+                  </p>
                 </Riquadro>
               ) : (
               <>
+              {conRoadmap && (
+                <p className="text-xs text-slate-500">
+                  Stai guardando l&apos;elenco completo (è anche quello del PDF e del widget).{" "}
+                  <button type="button" onClick={() => cambiaVista("mesi")} className="font-medium text-teal-700 hover:underline">
+                    ← Torna alla roadmap
+                  </button>
+                </p>
+              )}
               {bozza.forme.includes("grafico") && (
                 <Riquadro titolo={`Grafico — ${risultato.conteggio} ${risultato.fonte.unita}`}>
                   <GraficoReport
