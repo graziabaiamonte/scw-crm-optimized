@@ -168,6 +168,10 @@ export type Ordine = {
   pagamento: Pagamento;
   /** quante rate (a rate) o quante mensilità (mensile): 1–24 */
   rate?: number;
+  /** LE RATE SU MISURA (blocco 139): % + quando + metodo. Una tantum e
+   *  mensile ne usano una sola (quando e metodo). Si leggono con
+   *  `rateDellOrdine`. */
+  pianoRate?: RataOrdine[];
   /** "YYYY-MM-DD": la prima rata o il primo mese; vuoto = la data dell'ordine */
   pagamentoDal?: string;
   /** la nota sotto le voci; vuota = quella del modello */
@@ -217,16 +221,112 @@ export function vociDelPreventivo(o: Pick<Ordine, "rigaIds" | "rigaId">): string
   return o.rigaId ? [o.rigaId] : [];
 }
 
+// ── LE RATE SU MISURA (16/11/2026, richiesta dell'utente: «scegliere
+// dinamicamente la % e quando e in che modo»). Ogni rata ha la sua
+// percentuale, il momento in cui si paga e il metodo (Bonifico, Ri.Ba.…:
+// lo stesso elenco dei preventivi, si allunga in Super Admin). Una tantum è
+// una rata sola al 100%; il mensile ha un momento e un metodo per ogni mese.
+export type QuandoRata =
+  | "ordine"
+  | "inizio_lavori"
+  | "consegna"
+  | "giorni_fattura"
+  | "data"
+  | "inizio_mese"
+  | "fine_mese";
+
+export const QUANDO_RATA: Record<QuandoRata, string> = {
+  ordine: "all'ordine",
+  inizio_lavori: "a inizio lavori",
+  consegna: "alla consegna",
+  giorni_fattura: "a … giorni data fattura",
+  data: "in una data precisa",
+  inizio_mese: "anticipato a inizio mese",
+  fine_mese: "a fine mese",
+};
+
+/** I momenti che si scelgono per una rata e per il canone mensile. */
+export const QUANDO_RATE: QuandoRata[] = ["ordine", "inizio_lavori", "consegna", "giorni_fattura", "data"];
+export const QUANDO_CANONE: QuandoRata[] = ["inizio_mese", "fine_mese", "giorni_fattura"];
+
+export type RataOrdine = {
+  id: string;
+  /** percentuale del totale (le rate fanno 100) */
+  pct: number;
+  quando: QuandoRata;
+  /** con «a … giorni data fattura»: quanti giorni (30, 60…) */
+  giorni?: number;
+  /** con «in una data precisa»: "YYYY-MM-DD" */
+  data?: string;
+  /** «Bonifico», «Ri.Ba.»… */
+  metodo: string;
+};
+
+export const METODO_DI_BASE = "Bonifico";
+
+const nuovoId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random());
+
+/** N rate uguali, una al mese a partire da `dal` (i centesimi di % che
+ *  avanzano vanno sull'ultima), tutte col metodo dato. */
+export function rateUguali(n: number, dal: string, metodo = METODO_DI_BASE): RataOrdine[] {
+  const k = Math.min(MAX_RATE, Math.max(2, Math.round(n) || 2));
+  const pct = Math.floor((100 / k) * 100) / 100;
+  return Array.from({ length: k }, (_, i) => ({
+    id: nuovoId(),
+    pct: i === k - 1 ? tondo(100 - pct * (k - 1)) : pct,
+    quando: "data" as const,
+    data: piuMesi(dal, i),
+    metodo,
+  }));
+}
+
+/** Le divisioni più usate, da un clic. */
+export const RATE_PRONTE: { nome: string; rate: Omit<RataOrdine, "id" | "metodo">[] }[] = [
+  { nome: "50% all'ordine, 50% alla consegna", rate: [{ pct: 50, quando: "ordine" }, { pct: 50, quando: "consegna" }] },
+  { nome: "30% all'ordine, 70% alla consegna", rate: [{ pct: 30, quando: "ordine" }, { pct: 70, quando: "consegna" }] },
+  {
+    nome: "40% all'ordine, 30% a inizio lavori, 30% alla consegna",
+    rate: [{ pct: 40, quando: "ordine" }, { pct: 30, quando: "inizio_lavori" }, { pct: 30, quando: "consegna" }],
+  },
+  {
+    nome: "50% all'ordine, 50% a 30 giorni data fattura",
+    rate: [{ pct: 50, quando: "ordine" }, { pct: 50, quando: "giorni_fattura", giorni: 30 }],
+  },
+];
+
+/** Le rate dell'ordine come valgono: una tantum = una rata al 100%, a rate
+ *  = quelle scritte (o 2 uguali), mensile = il momento e il metodo del mese. */
+export function rateDellOrdine(o: Pick<Ordine, "pagamento" | "pianoRate" | "rate" | "pagamentoDal" | "data">): RataOrdine[] {
+  const p = o.pianoRate ?? [];
+  if (o.pagamento === "rate") {
+    if (p.length >= 2) return p;
+    return rateUguali(Number(o.rate) || 2, o.pagamentoDal || o.data);
+  }
+  const prima = p[0];
+  if (o.pagamento === "mensile") {
+    const quando = prima && QUANDO_CANONE.includes(prima.quando) ? prima.quando : "inizio_mese";
+    return [{ id: prima?.id ?? "mese", pct: 100, quando, giorni: prima?.giorni, metodo: prima?.metodo || METODO_DI_BASE }];
+  }
+  // una tantum: gli ordini di prima, senza rate, si pagavano alla data dell'ordine
+  if (!prima) return [{ id: "unica", pct: 100, quando: "data", data: o.pagamentoDal || o.data, metodo: METODO_DI_BASE }];
+  const quando = QUANDO_RATE.includes(prima.quando) ? prima.quando : "consegna";
+  return [{ ...prima, pct: 100, quando }];
+}
+
 /** Quante rate (2–24) o mensilità (1–24); una tantum: 1. */
-export function numeroRate(o: Pick<Ordine, "pagamento" | "rate">): number {
-  if (o.pagamento !== "rate" && o.pagamento !== "mensile") return 1;
-  const minimo = o.pagamento === "rate" ? 2 : 1;
-  const n = Math.round(Number(o.rate) || 0) || (o.pagamento === "rate" ? 2 : 12);
-  return Math.min(MAX_RATE, Math.max(minimo, n));
+export function numeroRate(o: Pick<Ordine, "pagamento" | "rate" | "pianoRate">): number {
+  if (o.pagamento === "rate") {
+    const n = (o.pianoRate?.length ?? 0) >= 2 ? o.pianoRate!.length : Math.round(Number(o.rate) || 0) || 2;
+    return Math.min(MAX_RATE, Math.max(2, n));
+  }
+  if (o.pagamento !== "mensile") return 1;
+  const n = Math.round(Number(o.rate) || 0) || 12;
+  return Math.min(MAX_RATE, Math.max(1, n));
 }
 
 /** Quanto vale tutto l'ordine: col pagamento mensile il canone × i mesi. */
-export function valoreOrdine(o: Pick<Ordine, "voci" | "pagamento" | "rate">): number {
+export function valoreOrdine(o: Pick<Ordine, "voci" | "pagamento" | "rate" | "pianoRate">): number {
   return o.pagamento === "mensile" ? tondo(imponibileOrdine(o) * numeroRate(o)) : imponibileOrdine(o);
 }
 
@@ -240,54 +340,130 @@ export function piuMesi(g: string, mesi: number): string {
   return `${anno}-${String(mese).padStart(2, "0")}-${String(Math.min(d, fine)).padStart(2, "0")}`;
 }
 
+function piuGiorni(g: string, giorni: number): string {
+  const d = new Date(`${g}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + giorni);
+  return d.toISOString().slice(0, 10);
+}
+
+const fineMese = (g: string) => {
+  const [a, m] = g.split("-").map(Number);
+  return `${a}-${String(m).padStart(2, "0")}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+};
+
+/** Quando arriva la consegna: quella vera, se no la più lontana delle
+ *  voci, se no la data dell'ordine. Serve a dare una data alle rate «alla
+ *  consegna» e «a … giorni data fattura» (la fattura arriva alla consegna). */
+export function consegnaStimata(o: Pick<Ordine, "consegnatoIl" | "voci" | "data">): string {
+  if (o.consegnatoIl) return o.consegnatoIl;
+  const date = o.voci.map((v) => v.consegna).filter((x): x is string => !!x).sort();
+  return date.at(-1) ?? o.data;
+}
+
+/** La data (vera o stimata) di una rata. */
+export function dataRata(
+  r: Pick<RataOrdine, "quando" | "giorni" | "data">,
+  o: Pick<Ordine, "consegnatoIl" | "voci" | "data">,
+): string {
+  switch (r.quando) {
+    case "ordine":
+    case "inizio_lavori":
+      return o.data;
+    case "consegna":
+      return consegnaStimata(o);
+    case "giorni_fattura":
+      return piuGiorni(consegnaStimata(o), Number(r.giorni) || 30);
+    default:
+      return r.data || o.data;
+  }
+}
+
+type PerPiano = Pick<
+  Ordine,
+  "voci" | "pagamento" | "rate" | "pianoRate" | "pagamentoDal" | "data" | "consegnatoIl"
+>;
+
 /**
- * I PAGAMENTI DELL'ORDINE, uno per rata o per mese: data e importo netto.
- * Le rate dividono il totale in parti uguali (i centesimi che avanzano
- * vanno sull'ultima), una al mese; il mensile ripete il canone ogni mese.
+ * I PAGAMENTI DELL'ORDINE, uno per rata o per mese: data (vera o stimata),
+ * importo netto e come si paga. Le rate sono la loro percentuale del totale
+ * (se fanno 100, i centesimi che avanzano vanno sull'ultima); il mensile
+ * ripete il canone ogni mese, nel momento scelto.
  */
-export function pianoPagamenti(
-  o: Pick<Ordine, "voci" | "pagamento" | "rate" | "pagamentoDal" | "data">,
-): { data: string; importo: number }[] {
-  const dal = o.pagamentoDal || o.data;
-  const n = numeroRate(o);
+export function pianoPagamenti(o: PerPiano): { data: string; importo: number; pct: number; quando: string; metodo: string }[] {
   const imp = imponibileOrdine(o);
-  if (o.pagamento === "mensile") return Array.from({ length: n }, (_, i) => ({ data: piuMesi(dal, i), importo: imp }));
-  if (o.pagamento !== "rate") return [{ data: dal, importo: imp }];
-  const rata = Math.floor((imp / n) * 100) / 100;
-  return Array.from({ length: n }, (_, i) => ({
-    data: piuMesi(dal, i),
-    importo: i === n - 1 ? tondo(imp - rata * (n - 1)) : rata,
-  }));
+  const rate = rateDellOrdine(o);
+  if (o.pagamento === "mensile") {
+    const r = rate[0];
+    const dal = o.pagamentoDal || o.data;
+    return Array.from({ length: numeroRate(o) }, (_, i) => {
+      const mese = piuMesi(dal, i);
+      const data =
+        r.quando === "fine_mese"
+          ? fineMese(mese)
+          : r.quando === "giorni_fattura"
+            ? piuGiorni(fineMese(mese), Number(r.giorni) || 30)
+            : mese;
+      return { data, importo: imp, pct: 100, quando: quandoTesto(r), metodo: r.metodo };
+    });
+  }
+  const somma = tondo(rate.reduce((t, r) => t + (Number(r.pct) || 0), 0));
+  let dato = 0;
+  return rate.map((r, i) => {
+    const ultima = i === rate.length - 1 && somma === 100;
+    const importo = ultima ? tondo(imp - dato) : tondo((imp * (Number(r.pct) || 0)) / 100);
+    dato = tondo(dato + importo);
+    return { data: dataRata(r, o), importo, pct: Number(r.pct) || 0, quando: quandoTesto(r), metodo: r.metodo };
+  });
+}
+
+/** «a 30 giorni data fattura», «il 15/01/2027», «alla consegna»… */
+export function quandoTesto(r: Pick<RataOrdine, "quando" | "giorni" | "data">): string {
+  if (r.quando === "giorni_fattura") return `a ${Number(r.giorni) || 30} giorni data fattura`;
+  if (r.quando === "data") return r.data ? `il ${giorno(r.data)}` : "in data da concordare";
+  return QUANDO_RATA[r.quando];
+}
+
+/** Le rate fanno 100% e ognuna ha quello che serve? Torna il problema, o "". */
+export function problemaRateOrdine(o: PerPiano): string {
+  if (o.pagamento !== "rate") return "";
+  const rate = rateDellOrdine(o);
+  const tot = tondo(rate.reduce((t, r) => t + (Number(r.pct) || 0), 0));
+  if (tot !== 100) return `Le rate fanno ${tot.toLocaleString("it-IT")}%: devono fare 100%.`;
+  if (rate.some((r) => !(Number(r.pct) > 0))) return "C'è una rata a 0%.";
+  if (rate.some((r) => r.quando === "data" && !r.data)) return "A una rata «in una data precisa» manca la data.";
+  if (rate.some((r) => !r.metodo?.trim())) return "A una rata manca il metodo.";
+  return "";
 }
 
 const euro = (n: number) =>
   `${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const giorno = (g: string) => g.split("-").reverse().join("/");
+/** il punto in fondo, una volta sola («Ri.Ba.» ce l'ha già) */
+const punto = (t: string) => (t.endsWith(".") ? t : `${t}.`);
+const pctTxt = (n: number) => `${n.toLocaleString("it-IT", { maximumFractionDigits: 2 })}%`;
 
-/** La riga «Modalità di pagamento» del PDF (e della scheda). Senza cifre
- *  per la richiesta d'offerta coi prezzi in bianco: il prezzo lo fa il
- *  fornitore, non deve leggerlo nel pagamento. */
-export function testoPagamento(
-  o: Pick<Ordine, "voci" | "pagamento" | "rate" | "pagamentoDal" | "data">,
-  conCifre = true,
-): string {
+/** La «Modalità di pagamento» del PDF (e della scheda): una riga per rata.
+ *  Senza cifre per la richiesta d'offerta coi prezzi in bianco: il prezzo
+ *  lo fa il fornitore, non deve leggerlo nel pagamento (le % restano). */
+export function testoPagamento(o: PerPiano, conCifre = true): string {
   const piano = pianoPagamenti(o);
   const n = piano.length;
-  const dal = piano[0] ? ` a partire dal ${giorno(piano[0].data)}` : "";
-  if (!conCifre && o.pagamento === "rate") return `A rate: ${n} rate mensili uguali${dal}.`;
-  if (!conCifre && o.pagamento === "mensile")
-    return `Mensile rinnovabile: canone mensile per ${n} ${n === 1 ? "mese" : "mesi"}${dal}. Alla scadenza si può rinnovare.`;
-  if (o.pagamento === "rate") {
-    const uguali = piano.every((p) => p.importo === piano[0].importo);
-    const quanto = uguali
-      ? `da ${euro(piano[0].importo)}`
-      : `da ${euro(piano[0].importo)} (l'ultima ${euro(piano[n - 1].importo)})`;
-    return `A rate: ${n} rate mensili ${quanto} + IVA${dal} (totale ${euro(valoreOrdine(o))} + IVA).`;
-  }
   if (o.pagamento === "mensile") {
-    return `Mensile rinnovabile: canone di ${euro(imponibileOrdine(o))} + IVA al mese per ${n} ${n === 1 ? "mese" : "mesi"}${dal} (totale ${euro(valoreOrdine(o))} + IVA). Alla scadenza si può rinnovare.`;
+    const p = piano[0];
+    const dal = ` a partire dal ${giorno(o.pagamentoDal || o.data)}`;
+    const canone = conCifre ? `canone di ${euro(imponibileOrdine(o))} + IVA al mese` : "canone mensile";
+    const totale = conCifre ? ` (totale ${euro(valoreOrdine(o))} + IVA)` : "";
+    return `Mensile rinnovabile: ${canone} per ${n} ${n === 1 ? "mese" : "mesi"}${dal}, ${p.quando} con ${p.metodo}${totale}. Alla scadenza si può rinnovare.`;
   }
-  return PAGAMENTO_LABEL[o.pagamento];
+  if (o.pagamento === "rate") {
+    const righe = piano.map(
+      (p, i) =>
+        `${i + 1}ª rata: ${pctTxt(p.pct)}${conCifre ? ` (${euro(p.importo)} + IVA)` : ""} ${p.quando} con ${punto(p.metodo)}`,
+    );
+    return [`A rate, in ${n} rate${conCifre ? ` (totale ${euro(valoreOrdine(o))} + IVA)` : ""}:`, ...righe].join("\n");
+  }
+  const p = piano[0];
+  return `Una tantum: pagamento unico ${p.quando} con ${punto(p.metodo)}`;
 }
 
 // ── L'ARCHIVIO DEGLI ORDINI ────────────────────────────────────────────
@@ -369,6 +545,8 @@ export function salvaOrdine(o: Ordine) {
     // col codice di prima legge almeno la voce giusta quando è una sola
     ...(o.rigaIds ? { rigaId: o.rigaIds.length === 1 ? o.rigaIds[0] : undefined } : {}),
     rate: o.pagamento === "rate" || o.pagamento === "mensile" ? numeroRate(o) : undefined,
+    // si salvano le rate come valgono (anche quelle di partenza)
+    pianoRate: rateDellOrdine(o).map((r) => ({ ...r, pct: tondo(Number(r.pct) || 0) })),
   };
   write(read().map((x) => (x.id === o.id ? pulito : x)));
   allineaCostoOrdine(pulito);
@@ -417,12 +595,26 @@ export const cosaOrdine = (o: Pick<Ordine, "voci">) =>
  * Se il costo è già giusto non si scrive niente.
  */
 export function allineaCostoOrdine(o: Ordine) {
-  // i costi di questo ordine in fila per data: il primo è la rata 1, ecc.
-  const esistenti = costiDi()
+  // i costi di questo ordine al loro posto: «rata 2 di 3» va alla rata 2
+  // (due rate nello stesso giorno non si scambiano, né le spunte «pagato»);
+  // quelli senza numero riempiono i posti liberi in ordine di data
+  const tutti = costiDi()
     .filter((c) => c.ordineId === o.id)
     .sort((a, b) => a.data.localeCompare(b.data) || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  const posti: (Costo | undefined)[] = [];
+  const senzaPosto: Costo[] = [];
+  for (const c of tutti) {
+    const m = /· (?:rata|mese) (\d+) di \d+/.exec(c.descrizione ?? "");
+    const i = m ? Number(m[1]) - 1 : -1;
+    if (i >= 0 && !posti[i]) posti[i] = c;
+    else senzaPosto.push(c);
+  }
+  const quanti = Math.max(posti.length, tutti.length);
+  const esistenti: (Costo | undefined)[] = [];
+  for (let i = 0; i < quanti; i++) esistenti.push(posti[i] ?? senzaPosto.shift());
+  esistenti.push(...senzaPosto);
   if (!ordineAttivo(o) || imponibileOrdine(o) <= 0 || !o.aziendaId || condizionato(o)) {
-    for (const c of esistenti) removeCosto(c.id);
+    for (const c of tutti) removeCosto(c.id);
     return;
   }
   const aziendaId = o.aziendaId;
@@ -455,7 +647,7 @@ export function allineaCostoOrdine(o: Ordine) {
     if (!c) addCosto(dati);
     else if (diverso(c, dati)) updateCosto(c.id, dati);
   });
-  for (const c of esistenti.slice(piano.length)) removeCosto(c.id);
+  for (const c of esistenti.slice(piano.length)) if (c) removeCosto(c.id);
 }
 
 /** Il costo scritto è diverso da quello che l'ordine vorrebbe? */

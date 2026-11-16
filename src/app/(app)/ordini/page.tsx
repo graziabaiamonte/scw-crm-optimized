@@ -54,6 +54,17 @@ import {
   PAGAMENTI,
   PAGAMENTO_LABEL,
   numeroRate,
+  piuMesi,
+  problemaRateOrdine,
+  rateDellOrdine,
+  rateUguali,
+  METODO_DI_BASE,
+  QUANDO_CANONE,
+  QUANDO_RATA,
+  QUANDO_RATE,
+  RATE_PRONTE,
+  type QuandoRata,
+  type RataOrdine,
   pianoPagamenti,
   testoPagamento,
   valoreOrdine,
@@ -83,6 +94,8 @@ import {
   type DocumentoOrdine,
   type VoceOrdine,
 } from "@/lib/ordini-store";
+import { useImpostazioni } from "@/lib/impostazioni-store";
+import { METODI_PREDEFINITI } from "@/lib/modalita-pagamento-store";
 import { cn } from "@/lib/utils";
 
 const eur = (n: number) =>
@@ -584,24 +597,185 @@ function VociDelPreventivoScelte({
   );
 }
 
-/** IL PAGAMENTO: una tantum, a rate (2–24) o mensile rinnovabile (1–24
- *  mesi), da quando, e il piano che ne esce. */
+/** I metodi di pagamento: quelli di partenza più quelli scritti in Super
+ *  Admin (lo stesso elenco delle modalità dei preventivi). */
+function useMetodiPagamento(): string[] {
+  const imp = useImpostazioni();
+  const scritti = (imp.metodiPagamento ?? "")
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+  return [...new Set([...METODI_PREDEFINITI, ...scritti])];
+}
+
+/** Una rata: (percentuale), quando, (giorni o data), metodo, importo. */
+function RigaRata({
+  n,
+  r,
+  quandi,
+  metodi,
+  importo,
+  dataStimata,
+  conPct,
+  onCambia,
+  onTogli,
+}: {
+  n?: number;
+  r: RataOrdine;
+  quandi: QuandoRata[];
+  metodi: string[];
+  importo?: number;
+  dataStimata?: string;
+  conPct: boolean;
+  onCambia: (patch: Partial<RataOrdine>) => void;
+  onTogli?: () => void;
+}) {
+  const piccolo = "rounded-md border border-slate-300 px-1.5 py-1 text-sm";
+  const elenco = metodi.includes(r.metodo) || !r.metodo ? metodi : [...metodi, r.metodo];
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {n != null && <span className="w-6 text-right text-xs font-medium text-slate-500">{n}ª</span>}
+      {conPct && (
+        <label className="flex items-center gap-0.5">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            value={Number.isFinite(r.pct) ? r.pct : 0}
+            onChange={(e) => onCambia({ pct: Number(e.target.value) || 0 })}
+            aria-label="Percentuale della rata"
+            className={cn(piccolo, "w-20 text-right tabular-nums")}
+          />
+          <span className="text-sm text-slate-500">%</span>
+        </label>
+      )}
+      <select
+        value={r.quando}
+        onChange={(e) => {
+          const quando = e.target.value as QuandoRata;
+          onCambia({
+            quando,
+            ...(quando === "giorni_fattura" && !r.giorni ? { giorni: 30 } : {}),
+            ...(quando === "data" && !r.data && dataStimata ? { data: dataStimata } : {}),
+          });
+        }}
+        aria-label="Quando si paga"
+        className={piccolo}
+      >
+        {quandi.map((q) => (
+          <option key={q} value={q}>
+            {q === "giorni_fattura" ? "a giorni data fattura" : QUANDO_RATA[q]}
+          </option>
+        ))}
+      </select>
+      {r.quando === "giorni_fattura" && (
+        <label className="flex items-center gap-1 text-sm text-slate-600">
+          a
+          <input
+            type="number"
+            min={0}
+            step="1"
+            list="giorni-fattura"
+            value={r.giorni ?? 30}
+            onChange={(e) => onCambia({ giorni: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+            aria-label="Giorni dalla fattura"
+            className={cn(piccolo, "w-16 text-right tabular-nums")}
+          />
+          giorni
+        </label>
+      )}
+      {r.quando === "data" && (
+        <input
+          type="date"
+          value={r.data ?? ""}
+          onChange={(e) => onCambia({ data: e.target.value || undefined })}
+          aria-label="Data della rata"
+          className={piccolo}
+        />
+      )}
+      <span className="text-sm text-slate-500">con</span>
+      <select
+        value={r.metodo}
+        onChange={(e) => onCambia({ metodo: e.target.value })}
+        aria-label="Metodo di pagamento"
+        className={piccolo}
+      >
+        {elenco.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+      </select>
+      {importo != null && (
+        <span className="ml-auto text-sm tabular-nums text-slate-700">
+          {eur(importo)}
+          {dataStimata && r.quando !== "data" && (
+            <span className="ml-1 text-xs text-slate-400">≈ {dataIt(dataStimata)}</span>
+          )}
+        </span>
+      )}
+      {onTogli && (
+        <button
+          type="button"
+          onClick={onTogli}
+          title="Togli questa rata"
+          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * IL PAGAMENTO (16/11/2026, richieste dell'utente): una tantum, a rate o
+ * mensile rinnovabile (1–24 mesi). Ogni rata ha la sua percentuale, il
+ * momento (all'ordine, a inizio lavori, alla consegna, a N giorni data
+ * fattura, in una data precisa) e il metodo. Le divisioni più usate sono a
+ * un clic, e «in N rate uguali» le scrive tutte una al mese.
+ */
 function PagamentoOrdine({
   c,
-  set,
+  patch,
   campo,
   etichetta,
 }: {
   c: Ordine;
-  set: <K extends keyof Ordine>(k: K, v: Ordine[K]) => void;
+  patch: (p: Partial<Ordine>) => void;
   campo: string;
   etichetta: string;
 }) {
-  const aRate = c.pagamento === "rate" || c.pagamento === "mensile";
-  const n = numeroRate(c);
+  const metodi = useMetodiPagamento();
+  const rate = rateDellOrdine(c);
   const piano = pianoPagamenti(c);
+  const problema = problemaRateOrdine(c);
+  const metodo = rate[0]?.metodo || METODO_DI_BASE;
+  const dal = c.pagamentoDal || c.data;
   const scelte = PAGAMENTI.includes(c.pagamento) ? PAGAMENTI : [...PAGAMENTI, c.pagamento];
   const [aperto, setAperto] = useState(false);
+  const id = () => crypto.randomUUID();
+
+  const cambiaTipo = (p: Pagamento) => {
+    if (p === "rate") patch({ pagamento: p, pianoRate: rateUguali(2, dal, metodo), rate: 2 });
+    else if (p === "mensile")
+      patch({
+        pagamento: p,
+        pianoRate: [{ id: id(), pct: 100, quando: "inizio_mese", metodo }],
+        rate: c.pagamento === "mensile" ? c.rate : 12,
+      });
+    else patch({ pagamento: p, pianoRate: [{ id: id(), pct: 100, quando: "consegna", metodo }], rate: undefined });
+  };
+  /** a rate: le rate nuove (e quante sono) */
+  const metti = (nuove: RataOrdine[]) => patch({ pianoRate: nuove, rate: nuove.length });
+  const cambiaRata = (i: number, p: Partial<RataOrdine>) => {
+    const nuove = rate.map((r, j) => (j === i ? { ...r, ...p } : r));
+    if (c.pagamento === "rate") metti(nuove);
+    else patch({ pianoRate: nuove });
+  };
+  const somma = Math.round(rate.reduce((t, r) => t + (Number(r.pct) || 0), 0) * 100) / 100;
+
   return (
     <div className="space-y-2 sm:col-span-2">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -609,7 +783,7 @@ function PagamentoOrdine({
           <span className={etichetta}>Pagamento</span>
           <select
             value={c.pagamento}
-            onChange={(e) => set("pagamento", e.target.value as Pagamento)}
+            onChange={(e) => cambiaTipo(e.target.value as Pagamento)}
             className={cn(campo, "mt-1")}
           >
             {scelte.map((p) => (
@@ -619,61 +793,174 @@ function PagamentoOrdine({
             ))}
           </select>
         </label>
-        {aRate && (
-          <label className="block">
-            <span className={etichetta}>{c.pagamento === "rate" ? "Quante rate (una al mese)" : "Per quanti mesi"}</span>
-            <select
-              value={n}
-              onChange={(e) => set("rate", Number(e.target.value))}
-              className={cn(campo, "mt-1")}
-            >
-              {Array.from({ length: MAX_RATE }, (_, i) => i + 1)
-                .filter((k) => c.pagamento === "mensile" || k >= 2)
-                .map((k) => (
+        {c.pagamento === "mensile" && (
+          <>
+            <label className="block">
+              <span className={etichetta}>Per quanti mesi</span>
+              <select
+                value={numeroRate(c)}
+                onChange={(e) => patch({ rate: Number(e.target.value) })}
+                className={cn(campo, "mt-1")}
+              >
+                {Array.from({ length: MAX_RATE }, (_, i) => i + 1).map((k) => (
                   <option key={k} value={k}>
-                    {c.pagamento === "rate" ? `${k} rate` : `${k} ${k === 1 ? "mese" : "mesi"}`}
+                    {k} {k === 1 ? "mese" : "mesi"}
                   </option>
                 ))}
-            </select>
-          </label>
+              </select>
+            </label>
+            <label className="block">
+              <span className={etichetta}>Primo mese dal</span>
+              <input
+                type="date"
+                value={dal}
+                onChange={(e) => patch({ pagamentoDal: e.target.value || undefined })}
+                className={cn(campo, "mt-1")}
+              />
+            </label>
+          </>
         )}
-        {aRate && (
-          <label className="block">
-            <span className={etichetta}>{c.pagamento === "rate" ? "Prima rata il" : "Primo mese dal"}</span>
-            <input
-              type="date"
-              value={c.pagamentoDal ?? c.data}
-              onChange={(e) => set("pagamentoDal", e.target.value || undefined)}
-              className={cn(campo, "mt-1")}
-            />
-          </label>
+        {c.pagamento === "rate" && (
+          <>
+            <label className="block">
+              <span className={etichetta}>Dividi in rate uguali, una al mese</span>
+              <select
+                value={rate.length}
+                onChange={(e) => metti(rateUguali(Number(e.target.value), dal, metodo))}
+                className={cn(campo, "mt-1")}
+              >
+                {Array.from({ length: MAX_RATE - 1 }, (_, i) => i + 2).map((k) => (
+                  <option key={k} value={k}>
+                    {k} rate
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className={etichetta}>Rate con la data: dal</span>
+              <input
+                type="date"
+                value={dal}
+                onChange={(e) => {
+                  const nuovo = e.target.value;
+                  if (!nuovo) return;
+                  // le rate «in una data precisa» si spostano una al mese
+                  patch({
+                    pagamentoDal: nuovo,
+                    pianoRate: rate.map((r, i) => (r.quando === "data" ? { ...r, data: piuMesi(nuovo, i) } : r)),
+                    rate: rate.length,
+                  });
+                }}
+                className={cn(campo, "mt-1")}
+              />
+            </label>
+          </>
         )}
       </div>
-      {aRate && (
-        <div className="rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-700">
-          <p>{testoPagamento(c)}</p>
-          {c.pagamento === "mensile" && (
-            <p className="mt-0.5 text-slate-500">
-              Con «Mensile» gli importi delle voci sono <b>al mese</b>.
-            </p>
-          )}
+
+      {c.pagamento === "rate" && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-slate-500">Pronte:</span>
+          {RATE_PRONTE.map((p) => (
+            <button
+              key={p.nome}
+              type="button"
+              onClick={() => metti(p.rate.map((r) => ({ ...r, id: id(), metodo })))}
+              className="rounded-full border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-50"
+            >
+              {p.nome}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-1.5 rounded-md border border-slate-200 p-2">
+        {c.pagamento === "rate" ? (
+          <>
+            {rate.map((r, i) => (
+              <RigaRata
+                key={i}
+                n={i + 1}
+                r={r}
+                quandi={QUANDO_RATE}
+                metodi={metodi}
+                conPct
+                importo={piano[i]?.importo}
+                dataStimata={piano[i]?.data}
+                onCambia={(p) => cambiaRata(i, p)}
+                onTogli={rate.length > 2 ? () => metti(rate.filter((_, j) => j !== i)) : undefined}
+              />
+            ))}
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
+              {rate.length < MAX_RATE && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    metti([
+                      ...rate,
+                      { id: id(), pct: Math.max(0, Math.round((100 - somma) * 100) / 100), quando: "consegna", metodo },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-blue-700 hover:underline"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Aggiungi una rata
+                </button>
+              )}
+              <span className={cn("font-medium", somma === 100 ? "text-emerald-700" : "text-red-700")}>
+                Totale {somma.toLocaleString("it-IT")}%
+              </span>
+            </div>
+          </>
+        ) : (
+          rate[0] && (
+            <RigaRata
+              r={rate[0]}
+              quandi={c.pagamento === "mensile" ? QUANDO_CANONE : QUANDO_RATE}
+              metodi={metodi}
+              conPct={false}
+              importo={c.pagamento === "mensile" ? undefined : piano[0]?.importo}
+              dataStimata={c.pagamento === "mensile" ? undefined : piano[0]?.data}
+              onCambia={(p) => cambiaRata(0, p)}
+            />
+          )
+        )}
+        {problema && <p className="text-xs font-medium text-red-700">{problema}</p>}
+      </div>
+
+      <div className="rounded-md bg-slate-50 px-2 py-1.5 text-xs text-slate-700">
+        <p className="whitespace-pre-line">{testoPagamento(c)}</p>
+        {c.pagamento === "mensile" && (
+          <p className="mt-0.5 text-slate-500">
+            Con «Mensile» gli importi delle voci sono <b>al mese</b>.
+          </p>
+        )}
+        <p className="mt-0.5 text-slate-500">
+          «Alla consegna» e «a giorni data fattura» prendono la data di consegna più lontana delle
+          voci (o quella vera, quando è consegnato): nei report il costo cade lì.
+        </p>
+        {piano.length > 1 && (
           <button type="button" onClick={() => setAperto((x) => !x)} className="mt-0.5 text-blue-700 hover:underline">
             {aperto ? "Nascondi le scadenze" : `Vedi le ${piano.length} scadenze`}
           </button>
-          {aperto && (
-            <ul className="mt-1 grid gap-x-4 sm:grid-cols-3">
-              {piano.map((r, i) => (
-                <li key={i} className="flex justify-between gap-2 tabular-nums">
-                  <span>
-                    {i + 1}. {dataIt(r.data)}
-                  </span>
-                  <span>{eur(r.importo)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+        )}
+        {aperto && piano.length > 1 && (
+          <ul className="mt-1 grid gap-x-4 sm:grid-cols-3">
+            {piano.map((r, i) => (
+              <li key={i} className="flex justify-between gap-2 tabular-nums">
+                <span>
+                  {i + 1}. {dataIt(r.data)}
+                </span>
+                <span>{eur(r.importo)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <datalist id="giorni-fattura">
+        <option value="30" />
+        <option value="60" />
+        <option value="90" />
+      </datalist>
     </div>
   );
 }
@@ -1182,7 +1469,12 @@ function SchedaOrdine({
 
         <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
           <div className="grid gap-3 sm:grid-cols-2">
-            <PagamentoOrdine c={c} set={set} campo={campo} etichetta={etichetta} />
+            <PagamentoOrdine
+              c={c}
+              patch={(p) => setBozza((b) => ({ ...b, ...p }))}
+              campo={campo}
+              etichetta={etichetta}
+            />
             <label className="block">
               <span className={etichetta}>IVA %</span>
               <input
@@ -1243,7 +1535,7 @@ function SchedaOrdine({
             )}
             {c.pagamento === "rate" && (
               <div className="flex justify-between gap-6 border-t border-emerald-200 pt-1 text-xs">
-                <span>{numeroRate(c)} rate da (netto)</span>
+                <span>In {numeroRate(c)} rate, la 1ª (netto)</span>
                 <span className="tabular-nums">{eur(pianoPagamenti(c)[0]?.importo ?? 0)}</span>
               </div>
             )}

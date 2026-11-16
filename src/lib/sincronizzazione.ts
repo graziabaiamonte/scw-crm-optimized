@@ -1234,6 +1234,8 @@ const TABELLE: Tabella[] = [
       ["pagamento", "pagamento", "unatantum"],
       ["rate", "rate"],
       ["pagamentoDal", "pagamento_dal"],
+      // blocco 139: le rate su misura (% + quando + metodo)
+      ["pianoRate", "piano_rate", []],
       ["note", "note"],
       ["proFast", "profast", true],
       // blocco 134: la richiesta d'offerta (prezzi proposti o in bianco, entro quando)
