@@ -34,6 +34,11 @@ import {
 const bottone =
   "rounded-md bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50";
 
+/** Chi cambia gli step di un preventivo: la Proprietà e gli Operativi
+ *  (17/11/2026, richiesta dell'utente: «possano entrare nella zona preventivi
+ *  per cambiare gli step se serve»). I prezzi restano nascosti a loro. */
+const puoCambiareStep = (role: string) => role === "admin" || role === "operativo";
+
 /** I prodotti del preventivo, una volta sola ciascuno, coi loro step. */
 function prodottiDi(p: PreventivoInviato) {
   const visti = new Set<string>();
@@ -60,6 +65,9 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
   if (!inAttesaProduzione(p)) return null;
   const prodotti = prodottiDi(p);
   const admin = role === "admin";
+  // le spunte degli step: Proprietà e Operativi (17/11/2026); passare in
+  // produzione resta della Proprietà
+  const step = puoCambiareStep(role);
 
   return (
     <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
@@ -119,7 +127,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                             <input
                               type="checkbox"
                               checked={!tolto}
-                              disabled={!admin}
+                              disabled={!step}
                               onChange={(e) => impostaStepEscluso(p.id, x.codice, k, !e.target.checked)}
                               className="mt-0.5"
                             />
@@ -250,7 +258,8 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
     setAnteprima(a);
   };
   const [esito, setEsito] = useState("");
-  if (role !== "admin" || inAttesaProduzione(p)) return null;
+  // anche gli Operativi cambiano gli step (17/11/2026, richiesta dell'utente)
+  if (!puoCambiareStep(role) || inAttesaProduzione(p)) return null;
   if (!lavori.some((l) => l.preventivoId === p.id)) return null;
 
   const somma = (c: CambioStep[], k: "aggiunti" | "tolti" | "tenuti") =>
@@ -401,7 +410,8 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
   const { role } = useRole();
   const [aperto, setAperto] = useState(false);
   const [esito, setEsito] = useState("");
-  if (role !== "admin" || inAttesaProduzione(p)) return null;
+  // anche gli Operativi cambiano gli step (17/11/2026, richiesta dell'utente)
+  if (!puoCambiareStep(role) || inAttesaProduzione(p)) return null;
   const prodotti = prodottiDi(p).filter((x) => x.quanti > 0);
   if (prodotti.length === 0) return null;
   const tolti = Object.values(p.stepEsclusi ?? {}).reduce((n, l) => n + l.length, 0);

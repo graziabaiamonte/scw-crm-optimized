@@ -14,6 +14,7 @@ import {
 } from "@/lib/preventivo-store";
 import { useSconti } from "@/lib/sconti-store";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
+import { useRole } from "@/components/role-context";
 
 const euro = (n: number) =>
   n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
@@ -23,6 +24,11 @@ const RIC_LABEL = RIC_LABELS;
 const ORDER = RICORRENZE;
 
 export default function StampaPreventivoPage() {
+  // GLI OPERATIVI (17/11/2026, richiesta dell'utente: «possano scaricare
+  // solo il preventivo senza prezzo»): la stessa pagina, senza prezzi,
+  // sconti, IVA, subtotali e riepilogo dei costi.
+  const { role } = useRole();
+  const prezzi = role !== "operativo";
   const bozza = usePreventivo();
   const sconti = useSconti();
   const archivio = useArchivioPreventivi();
@@ -114,7 +120,7 @@ export default function StampaPreventivoPage() {
         <div>
           <div style={{ fontSize: 22, fontWeight: 700 }}>Scalaweb SRL</div>
           <div style={{ color: "#64748b", fontSize: 13 }}>
-            Preventivo servizi
+            Preventivo servizi{prezzi ? "" : " (copia senza prezzi)"}
           </div>
         </div>
         <div style={{ textAlign: "right", fontSize: 13, color: "#64748b" }}>
@@ -151,10 +157,14 @@ export default function StampaPreventivoPage() {
                   <th style={cellH}>Servizio</th>
                   <th style={cellH}>Codice</th>
                   <th style={{ ...cellH, textAlign: "right" }}>Q.tà</th>
-                  <th style={{ ...cellH, textAlign: "right" }}>Prezzo netto</th>
-                  <th style={{ ...cellH, textAlign: "right" }}>Sconto</th>
-                  <th style={{ ...cellH, textAlign: "right" }}>IVA</th>
-                  <th style={{ ...cellH, textAlign: "right" }}>Subtotale</th>
+                  {prezzi && (
+                    <>
+                      <th style={{ ...cellH, textAlign: "right" }}>Prezzo netto</th>
+                      <th style={{ ...cellH, textAlign: "right" }}>Sconto</th>
+                      <th style={{ ...cellH, textAlign: "right" }}>IVA</th>
+                      <th style={{ ...cellH, textAlign: "right" }}>Subtotale</th>
+                    </>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -177,18 +187,22 @@ export default function StampaPreventivoPage() {
                     </td>
                     <td style={{ ...cell, color: "#64748b" }}>{r.codice}</td>
                     <td style={{ ...cell, textAlign: "right" }}>{r.quantita}</td>
-                    <td style={{ ...cell, textAlign: "right" }}>
-                      {r.prezzoNetto != null ? euro(r.prezzoNetto) : "—"}
-                    </td>
-                    <td
-                      style={{ ...cell, textAlign: "right", color: "#059669" }}
-                    >
-                      {r.scontoPct ? `−${r.scontoPct}%` : "—"}
-                    </td>
-                    <td style={{ ...cell, textAlign: "right" }}>{ivaDi(r)}%</td>
-                    <td style={{ ...cell, textAlign: "right" }}>
-                      {r.prezzoNetto != null ? euro(imponibileRiga(r)) : "—"}
-                    </td>
+                    {prezzi && (
+                      <>
+                        <td style={{ ...cell, textAlign: "right" }}>
+                          {r.prezzoNetto != null ? euro(r.prezzoNetto) : "—"}
+                        </td>
+                        <td
+                          style={{ ...cell, textAlign: "right", color: "#059669" }}
+                        >
+                          {r.scontoPct ? `−${r.scontoPct}%` : "—"}
+                        </td>
+                        <td style={{ ...cell, textAlign: "right" }}>{ivaDi(r)}%</td>
+                        <td style={{ ...cell, textAlign: "right" }}>
+                          {r.prezzoNetto != null ? euro(imponibileRiga(r)) : "—"}
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -197,7 +211,8 @@ export default function StampaPreventivoPage() {
         );
       })}
 
-      {/* Riepilogo costi per modalità di pagamento */}
+      {/* Riepilogo costi per modalità di pagamento (non nella copia senza prezzi) */}
+      {prezzi && (
       <div style={{ marginTop: 24 }}>
         <div style={{ fontWeight: 700, marginBottom: 6 }}>Riepilogo costi</div>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -249,6 +264,7 @@ export default function StampaPreventivoPage() {
           Totale da pagare: {euro(totaliPreventivo(prev.righe, pct).totale)}
         </div>
       </div>
+      )}
 
       {/* IL PAGAMENTO (21/09/2026): modalità, tempi e clausole, in fondo
           al documento. Il testo arriva dal preventivo, che lo ha preso
@@ -281,8 +297,10 @@ export default function StampaPreventivoPage() {
       )}
 
       <p style={{ marginTop: 28, fontSize: 11, color: "#94a3b8" }}>
-        Prezzi in Euro. I canoni sono da intendersi per periodo indicato. Preventivo
-        generato dal CRM Scalaweb.
+        {prezzi
+          ? "Prezzi in Euro. I canoni sono da intendersi per periodo indicato. "
+          : "Copia senza prezzi, per uso interno. "}
+        Preventivo generato dal CRM Scalaweb.
       </p>
     </div>
   );

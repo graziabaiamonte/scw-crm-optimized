@@ -1353,14 +1353,14 @@ export function PreventivoBuilder() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
               >
-                <FileDown className="h-4 w-4" /> Scarica PDF
+                <FileDown className="h-4 w-4" /> {vedePrezzi ? "Scarica PDF" : "Scarica PDF senza prezzi"}
               </a>
             ) : (
               <span
                 title="Mancano le diciture di pagamento: mettile in Super Admin o sull'anagrafica dell'azienda"
                 className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-slate-200 px-3 py-2 text-sm font-medium text-slate-400"
               >
-                <FileDown className="h-4 w-4" /> Scarica PDF
+                <FileDown className="h-4 w-4" /> {vedePrezzi ? "Scarica PDF" : "Scarica PDF senza prezzi"}
               </span>
             )}
             {/* IL PDF UNICO: preventivo + contratto compilato in un file

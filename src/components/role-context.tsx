@@ -34,8 +34,14 @@ export function RoleProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
-    // Permette di aprire una vista specifica da link, es. ?role=admin
-    const qp = new URLSearchParams(window.location.search).get("role");
+    // Permette di aprire una vista specifica da link, es. ?role=admin.
+    // SOLO SENZA LOGIN (prove in locale): col login il profilo lo decide
+    // l'account, e un operativo non deve potersi dare la vista della
+    // Proprietà scrivendo ?role=admin nell'indirizzo (17/11/2026).
+    const qp =
+      process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true"
+        ? null
+        : new URLSearchParams(window.location.search).get("role");
     const valid: Role[] = ["venditore", "responsabile", "operativo", "admin"];
     if (qp && (valid as string[]).includes(qp)) {
       setRoleState(qp as Role);
