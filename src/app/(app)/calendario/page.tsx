@@ -33,6 +33,7 @@ import {
 } from "@/lib/calendari-incrociati";
 import { cn } from "@/lib/utils";
 import { NoteStep, NoteDiario } from "@/components/note-step";
+import { IconaNotaPreventivo } from "@/components/nota-preventivo-step";
 import type { TipoNotaDiario } from "@/lib/note-diario-store";
 import {
   registraModifica,
@@ -4380,6 +4381,16 @@ function PannelloStep({
           )}
         >
           {stato === "fatto" ? "Fatto" : "Da fare"}
+        </span>
+        {/* la nota del preventivo per questo step (20/11/2026) */}
+        <span className="ml-auto">
+          <IconaNotaPreventivo
+            preventivoId={lavoro.preventivoId}
+            codice={lavoro.servizioCodice}
+            sezione={sezione}
+            testo={s.testo}
+            grande
+          />
         </span>
       </div>
       {/* IL TIMER e i tempi di lavoro (12/10/2026): solo da fare */}

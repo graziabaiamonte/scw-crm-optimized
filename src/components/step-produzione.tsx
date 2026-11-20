@@ -11,6 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
+import { NotaStepDaScrivere } from "@/components/nota-preventivo-step";
 import { RINOMINE_STEP } from "@/lib/sistemazione-step";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -140,6 +141,9 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                               )}
                             </span>
                           </label>
+                          {/* la nota per chi lavorerà lo step, solo per
+                              questo cliente (20/11/2026) */}
+                          <NotaStepDaScrivere p={p} codice={x.codice} sezione={s.nome} testo={t} puoScrivere={step} />
                         </li>
                       );
                     })}
@@ -481,6 +485,7 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                               />
                               <span className={cn(tolto && "text-slate-400 line-through")}>{t}</span>
                             </label>
+                            <NotaStepDaScrivere p={p} codice={x.codice} sezione={sz.nome} testo={t} puoScrivere />
                           </li>
                         );
                       })}

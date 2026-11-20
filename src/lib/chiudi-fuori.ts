@@ -35,12 +35,17 @@ export function useChiudiFuori<T extends HTMLElement>(
   useEffect(() => {
     if (!aperto) return;
 
+    // UNA FINESTRA APERTA SOPRA LA TENDINA (20/11/2026, la nota dello
+    // step): sta fuori dalla tendina ma ci appartiene. Chi la apre la marca
+    // con data-sopra-tendine: i suoi click e il suo Esc non chiudono la tendina.
+    const sopra = () => !!document.querySelector("[data-sopra-tendine]");
     const fuori = (e: Event) => {
       const dove = e.target as Node | null;
+      if ((dove as Element | null)?.closest?.("[data-sopra-tendine]")) return;
       if (dove && zona.current && !zona.current.contains(dove)) chiudiOra.current();
     };
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") chiudiOra.current();
+      if (e.key === "Escape" && !sopra()) chiudiOra.current();
     };
 
     // `mousedown` e non `click`: si chiude appena si preme, come fanno i

@@ -166,6 +166,15 @@ export type PreventivoInviato = {
    */
   stepEsclusi?: Record<string, string[]>;
   /**
+   * LE NOTE DEGLI STEP PER QUESTO CLIENTE (20/11/2026, richiesta
+   * dell'utente): mentre il preventivo accettato aspetta di passare in
+   * produzione si può lasciare una nota su uno step; vale solo per questo
+   * preventivo (il prodotto in anagrafica non la vede). Per codice del
+   * prodotto e chiave dello step (`chiaveStep`). Gli operativi la vedono
+   * con un'iconcina sugli step da lavorare. Colonna `note_step` (blocco 141).
+   */
+  noteStep?: Record<string, Record<string, NotaStepPreventivo>>;
+  /**
    * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
    * parte, giri oltre la fine del contratto per alcuni servizi, senza
    * spostare la scadenza. `servizi` = codice → quanti in più; `fine` = la
@@ -843,6 +852,38 @@ export function impostaStepEscluso(
   if (qui.size) tutti[codice] = [...qui];
   else delete tutti[codice];
   updateInviato(preventivoId, { stepEsclusi: tutti });
+}
+
+export type NotaStepPreventivo = { testo: string; at: string; daNome?: string };
+
+/** La nota di uno step per questo preventivo (testo vuoto = la toglie). */
+export function impostaNotaStep(
+  preventivoId: string,
+  codice: string,
+  chiave: string,
+  testo: string,
+  daNome?: string,
+) {
+  const p = getInviato(preventivoId);
+  if (!p) return;
+  const tutte = { ...(p.noteStep ?? {}) };
+  const qui = { ...(tutte[codice] ?? {}) };
+  const t = testo.trim();
+  if (t) qui[chiave] = { testo: t, at: new Date().toISOString(), ...(daNome ? { daNome } : {}) };
+  else delete qui[chiave];
+  if (Object.keys(qui).length) tutte[codice] = qui;
+  else delete tutte[codice];
+  updateInviato(preventivoId, { noteStep: tutte });
+}
+
+/** La nota di uno step di un progetto, se il suo preventivo ne ha una. */
+export function notaStepDi(
+  p: PreventivoInviato | undefined,
+  codice: string | undefined,
+  chiave: string,
+): NotaStepPreventivo | undefined {
+  if (!p || !codice) return undefined;
+  return p.noteStep?.[codice]?.[chiave];
 }
 
 export function removeInviato(id: string) {

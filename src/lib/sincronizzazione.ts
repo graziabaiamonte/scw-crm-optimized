@@ -781,6 +781,8 @@ const TABELLE: Tabella[] = [
       ["produzioneDaNome", "produzione_da_nome"],
       // 10/11/2026: gli step tolti per questo cliente, per prodotto (blocco 127)
       ["stepEsclusi", "step_esclusi"],
+      // 20/11/2026: le note degli step per questo cliente (blocco 141)
+      ["noteStep", "note_step"],
       ...FIRMA,
     ],
     figli: [

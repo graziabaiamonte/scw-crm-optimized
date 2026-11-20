@@ -51,6 +51,7 @@ import { eServizioBlog, usePiani, pianoOk } from "@/lib/piani-store";
 import { eStepPianoOk } from "@/lib/piano-campagna";
 import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
+import { IconaNotaPreventivo } from "@/components/nota-preventivo-step";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
   useLavori,
@@ -1053,6 +1054,7 @@ function RigaProgetto({
                       key={s.id}
                       lavoro={l}
                       s={s}
+                      sezione={sez.nome}
                       bloccato={chiusa}
                       isAdmin={isAdmin}
                     />
@@ -1075,11 +1077,14 @@ function RigaProgetto({
 function RigaStep({
   lavoro,
   s,
+  sezione,
   bloccato,
   isAdmin,
 }: {
   lavoro: Lavoro;
   s: StepProgetto;
+  /** il nome della sezione: serve a trovare la nota del preventivo */
+  sezione: string;
   bloccato: boolean;
   isAdmin: boolean;
 }) {
@@ -1304,6 +1309,14 @@ function RigaStep({
           </span>
         )}
 
+        {/* LA NOTA DEL PREVENTIVO (20/11/2026): scritta prima della
+            produzione per questo cliente; viola, col clic si legge */}
+        <IconaNotaPreventivo
+          preventivoId={lavoro.preventivoId}
+          codice={lavoro.servizioCodice}
+          sezione={sezione}
+          testo={s.testo}
+        />
         {/* il timer: solo sugli step ancora da fare e lavorabili */}
         {!s.fatto && lavorabile && (
           <PulsanteTimer
