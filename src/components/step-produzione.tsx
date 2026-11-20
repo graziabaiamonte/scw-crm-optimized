@@ -419,6 +419,9 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
   const prodotti = prodottiDi(p).filter((x) => x.quanti > 0);
   if (prodotti.length === 0) return null;
   const tolti = Object.values(p.stepEsclusi ?? {}).reduce((n, l) => n + l.length, 0);
+  // le note degli step si scrivono anche a lavori in corso (20/11/2026)
+  const noteDi = (codice: string) => Object.keys(p.noteStep?.[codice] ?? {}).length;
+  const note = Object.keys(p.noteStep ?? {}).reduce((n, c) => n + noteDi(c), 0);
   const progetti = (n: number) => (n === 1 ? "1 progetto aperto" : `${n} progetti aperti`);
   const cambia = (codice: string, chiave: string, togli: boolean, testo: string) => {
     impostaStepEscluso(p.id, codice, chiave, togli);
@@ -437,10 +440,15 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
         className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left font-medium text-slate-700 hover:bg-slate-50"
       >
         <ListChecks className="h-4 w-4 text-slate-400" />
-        Step per questo cliente
+        Step e note per questo cliente
         <span className="font-normal text-slate-500">
           {tolti > 0 ? `· ${tolti} ${tolti === 1 ? "tolto" : "tolti"}` : "· tutti quelli dei prodotti"}
         </span>
+        {note > 0 && (
+          <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800">
+            {note} {note === 1 ? "nota" : "note"}
+          </span>
+        )}
         <span className="ml-auto text-slate-400">{aperto ? "chiudi" : "apri"}</span>
       </button>
       {aperto && (
@@ -450,6 +458,11 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
             dai suoi progetti ancora aperti (solo dove nessuno li ha toccati; quelli
             già lavorati restano). Rimettendo la spunta tornano da fare. Il prodotto e
             gli altri preventivi non cambiano.
+          </p>
+          <p className="leading-snug">
+            Con <strong>«nota»</strong> sotto uno step lasciate un&apos;indicazione per chi lo
+            lavora, anche a lavori già in corso: vale solo per questo cliente e nella
+            sveglia compare l&apos;icona viola sullo step.
           </p>
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}
           {prodotti.map((x) => (
@@ -462,6 +475,11 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                     <span className="ml-1 font-semibold text-amber-800">
                       · {p.stepEsclusi![x.codice].length}{" "}
                       {p.stepEsclusi![x.codice].length === 1 ? "tolto" : "tolti"}
+                    </span>
+                  )}
+                  {noteDi(x.codice) > 0 && (
+                    <span className="ml-1 font-semibold text-violet-700">
+                      · {noteDi(x.codice)} {noteDi(x.codice) === 1 ? "nota" : "note"}
                     </span>
                   )}
                 </span>
