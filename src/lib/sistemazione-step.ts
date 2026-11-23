@@ -225,9 +225,37 @@ const NOMI_CAMBIATI: [string, string[]][] = [
   ["Manuale del brand definitivo", ["Manuale del brand"]],
   ["Identity approvata dal cliente", ["Logo approvato dal cliente"]],
   ["Proposte logo", ["Proposte logo (2-3 varianti)"]],
+  // 23/11/2026 — gli step rivisti con le operative (blocco 144)
+  ["Obiettivo concordato col cliente", ["Contenuti e offerta di partenza concordati col cliente"]],
+  ["Accesso alla scheda ricevuto (o creazione)", ["Accesso o delega alla scheda ricevuti"]],
+  ["Verifica effettuata", ["Verifica/rivendicazione della scheda"]],
+  ["Dati attività confermati", ["Dati attività confermati (orari, contatti, servizi)"]],
+  ["Pubblicazione post", ["Pubblicazione post e offerte"]],
+  ["Definizione strategia (settaggio, keywords, budget e durata)", ["Definizione obiettivo e pubblico"]],
+  ["Accesso all'account ricevuto", ["Accesso all'account pubblicitario ricevuto"]],
+  ["Campagna inviata/programmata", ["Invio/programmazione campagna"]],
+  ["Backup fatto", ["Backup del sito"]],
+  ["Ricezione e inserimento immagini e loghi", ["Inserimento immagini"]],
+  ["Installazione piattaforma sito", ["Installazione e configurazione template", "Installazione template"]],
+  ["Lezioni", ["Lezioni (10h)"]],
+  ["Programmazione con ottimizzazione seo (titoli, description, indicizzazione)", ["Ottimizzazione on-page (titoli, meta, contenuti)"]],
+  ["Articolo indicizzato senza errori in Search Console", ["Sito indicizzato senza errori in Search Console"]],
+  ["Ottimizzazione on-page pagine nuove (titoli, meta description)", ["Titoli e meta description delle pagine nuove o modificate"]],
+  ["Ottimizzazione tecnica (velocità, link, indicizzazione)", ["Controllo velocità e link non funzionanti"]],
+  ["Sito indicizzato senza errori in Search Console", ["Controllo Search Console: errori e pagine indicizzate"]],
+  ["Verificare link prodotti e qualità immagini", ["Verificare link mandato per i prodotti", "Verificare qualità immagini"]],
+  ["Verificare dimensioni e design foto (sfondo, forma)", ["Verificare standard dimensioni e design foto ( sfondo - Dimensioni - forme)"]],
+  ["Verificare descrizioni e prezzi", ["Verificare descrizioni e prezzi se sono in linea con le esigenze dei clienti"]],
 ];
-export const RINOMINE_STEP: Record<string, string[]> = Object.fromEntries(
-  NOMI_CAMBIATI.map(([nuovo, vecchi]) => [norma(nuovo), vecchi.map(norma)]),
+// lo stesso nome nuovo su più righe: i nomi di prima si SOMMANO (23/11/2026,
+// con Object.fromEntries l'ultima riga cancellava le precedenti)
+export const RINOMINE_STEP: Record<string, string[]> = NOMI_CAMBIATI.reduce(
+  (acc, [nuovo, vecchi]) => {
+    const k = norma(nuovo);
+    acc[k] = [...new Set([...(acc[k] ?? []), ...vecchi.map(norma)])];
+    return acc;
+  },
+  {} as Record<string, string[]>,
 );
 
 // ── 2. tutti i preventivi in produzione ──────────────────────────────────
