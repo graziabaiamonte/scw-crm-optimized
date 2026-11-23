@@ -784,7 +784,17 @@ function SchedaReport({
                         })
                       }
                       disabled={!puoModificare}
-                      placeholder="valore"
+                      // nei campi data si scrive come siamo abituati (24/11/2026)
+                      placeholder={
+                        campiVisibili.find((c) => c.id === f.campo)?.tipo === "data"
+                          ? "gg/mm/aaaa"
+                          : "valore"
+                      }
+                      title={
+                        campiVisibili.find((c) => c.id === f.campo)?.tipo === "data"
+                          ? "Un giorno (20/11/2026), un mese (11/2026) o un anno (2026)"
+                          : undefined
+                      }
                       className="input max-w-[9rem] py-1 text-xs"
                     />
                   )}

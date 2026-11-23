@@ -1704,7 +1704,75 @@ const numero = (v: unknown): number | null => {
 const semplice = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
-function passaFiltro(v: unknown, f: FiltroReport): boolean {
+// ── LE DATE NEI FILTRI (24/11/2026, richiesta dell'utente: «mettendo la
+// data con / non esce nulla») ─────────────────────────────────────────────
+// Nei campi data il valore salvato è data e ora (2026-11-20T09:30:00Z): il
+// filtro ora lavora sul GIORNO ITALIANO e capisce la data come la scrivete:
+// 20/11/2026, 20/11/26, 20-11-2026, 2026-11-20; anche un mese (11/2026) o un
+// anno (2026). «è uguale a» = quel giorno (o quel mese/anno), «maggiore» =
+// dopo, «minore» = prima, «contiene» = come «uguale».
+const due = (n: number) => String(n).padStart(2, "0");
+/** Il giorno di un valore salvato, in ora italiana: «2026-11-20». */
+export function giornoDelValore(v: unknown): string {
+  if (v == null || v === "") return "";
+  const s = String(v).trim();
+  // già un giorno senza ora: si tiene com'è (niente spostamenti di fuso)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  // un giorno scritto all'italiana (20/11/2026)
+  if (/^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}$/.test(s)) return giornoScritto(s) ?? "";
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Rome",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const x = (t: string) => p.find((q) => q.type === t)?.value ?? "";
+  return `${x("year")}-${x("month")}-${x("day")}`;
+}
+/** Quello che è stato scritto nel filtro, nella stessa forma: «2026-11-20»,
+ *  «2026-11» (un mese), «2026» (un anno); null se non è una data. */
+export function giornoScritto(valore: string | undefined): string | null {
+  const s = (valore ?? "").trim();
+  if (!s) return null;
+  const anno = (a: string) => (a.length === 2 ? 2000 + Number(a) : Number(a));
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return `${m[1]}-${due(+m[2])}-${due(+m[3])}`;
+  m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/);
+  if (m) return `${anno(m[3])}-${due(+m[2])}-${due(+m[1])}`;
+  m = s.match(/^(\d{4})-(\d{1,2})$/);
+  if (m) return `${m[1]}-${due(+m[2])}`;
+  m = s.match(/^(\d{1,2})[/.\-](\d{4})$/);
+  if (m) return `${m[2]}-${due(+m[1])}`;
+  if (/^\d{4}$/.test(s)) return s;
+  return null;
+}
+function passaFiltroData(v: unknown, f: FiltroReport, atteso: string): boolean {
+  const giorno = giornoDelValore(v);
+  // si confronta la parte che conta: tutto il giorno, o solo mese/anno
+  const pezzo = giorno.slice(0, atteso.length);
+  switch (f.operatore) {
+    case "uguale":
+    case "contiene":
+      return giorno !== "" && pezzo === atteso;
+    case "diverso":
+      return pezzo !== atteso;
+    case "maggiore":
+      return giorno !== "" && pezzo > atteso;
+    case "minore":
+      return giorno !== "" && pezzo < atteso;
+    default:
+      return true;
+  }
+}
+
+function passaFiltro(v: unknown, f: FiltroReport, tipo?: TipoCampo): boolean {
+  if (tipo === "data" && f.operatore !== "vuoto" && f.operatore !== "non_vuoto") {
+    const atteso = giornoScritto(f.valore);
+    if (atteso) return passaFiltroData(v, f, atteso);
+    // non è una data riconoscibile: si confronta il testo come prima
+  }
   const testo = v == null ? "" : semplice(String(v));
   const atteso = semplice(f.valore ?? "");
   switch (f.operatore) {
@@ -1780,7 +1848,8 @@ export function eseguiReport(
   def.filtri
     .filter((f) => visibile(f.campo))
     .forEach((f) => {
-      righe = righe.filter((r) => passaFiltro(r[f.campo], f));
+      const tipo = fonte.campi.find((c) => c.id === f.campo)?.tipo;
+      righe = righe.filter((r) => passaFiltro(r[f.campo], f, tipo));
     });
 
   const conteggio = righe.length;
