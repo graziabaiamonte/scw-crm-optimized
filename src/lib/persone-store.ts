@@ -153,6 +153,15 @@ export function addPersonaContatto(
   const item: PersonaContatto = {
     ...firma(),
     ...p,
+    // LA NEWSLETTER (25/11/2026, richiesta dell'utente): ogni contatto
+    // nuovo nasce «Iscritto», a meno che chi lo crea abbia già scelto
+    ...(p.consensoNewsletter == null
+      ? {
+          consensoNewsletter: "si" as const,
+          consensoData: new Date().toISOString(),
+          consensoOrigine: p.consensoOrigine ?? ("manuale" as const),
+        }
+      : {}),
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
   };

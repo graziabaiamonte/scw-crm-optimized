@@ -395,8 +395,9 @@ function FormPersona({
     persona?.ricorrenzaTipo ?? "compleanno",
   );
   // Il consenso newsletter (21/08/2026): riceve solo chi è «Iscritto».
+  // un contatto NUOVO parte già «Iscritto» (25/11/2026): si può cambiare
   const [consenso, setConsenso] = useState<"" | ConsensoNewsletter>(
-    persona?.consensoNewsletter ?? "",
+    persona ? (persona.consensoNewsletter ?? "") : "si",
   );
   const [consensoOrigine, setConsensoOrigine] = useState<OrigineConsenso>(
     persona?.consensoOrigine ?? "manuale",

@@ -391,6 +391,15 @@ export function addContatto(c: NuovoContatto): Contatto {
     // la firma di chi sta usando il CRM, se la maschera non l'ha già messa
     ...firma(),
     ...c,
+    // LA NEWSLETTER (25/11/2026, richiesta dell'utente): ogni azienda
+    // nuova nasce «Iscritto», a meno che chi la crea abbia già scelto
+    ...(c.consensoNewsletter == null
+      ? {
+          consensoNewsletter: "si" as const,
+          consensoData: new Date().toISOString(),
+          consensoOrigine: c.consensoOrigine ?? ("manuale" as const),
+        }
+      : {}),
     id: crypto.randomUUID(),
     fatto: false,
     createdAt: new Date().toISOString(),
