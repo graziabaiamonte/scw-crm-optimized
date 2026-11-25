@@ -8,6 +8,7 @@
 // controllo «Forse esiste già» (13/10/2026, il caso Canobbio).
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { SceltaAree, erroreAree } from "@/components/scelta-aree";
 import { addContatto } from "@/lib/contatti-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei } from "@/lib/team-store";
@@ -42,6 +43,9 @@ export function NuovaAziendaLampo({
   const [email, setEmail] = useState("");
   const [assegnati, setAssegnati] = useState<string[]>(useAssegnatoIniziale());
   const [errore, setErrore] = useState("");
+  // le aree operative: almeno una (25/11/2026)
+  const [aree, setAree] = useState<string[]>([]);
+  const [provato, setProvato] = useState(false);
   // ESISTE GIÀ? (13/10/2026, il caso Canobbio: due aziende, due cartelle)
   const doppioni = useControlloDoppioni({ nome: ragione, telefono, email });
   const [insistito, setInsistito] = useState(false);
@@ -49,6 +53,10 @@ export function NuovaAziendaLampo({
   const salva = () => {
     if (!ragione.trim()) {
       setErrore("Scrivi la ragione sociale per salvare.");
+      return;
+    }
+    if (erroreAree(aree)) {
+      setProvato(true);
       return;
     }
     setErrore("");
@@ -63,6 +71,7 @@ export function NuovaAziendaLampo({
       azienda: ragione.trim(),
       telefono: telefono.trim() || undefined,
       email: email.trim() || undefined,
+      areeOperative: aree,
       assegnatiA: assegnati,
       stage: "nuovo",
     });
@@ -137,6 +146,9 @@ export function NuovaAziendaLampo({
           />
         </div>
       )}
+      <div className="sm:col-span-3">
+        <SceltaAree value={aree} onChange={setAree} mostraErrore={provato} compatta />
+      </div>
       <div className="sm:col-span-3">
         <AssegnatoA value={assegnati} onChange={setAssegnati} />
       </div>

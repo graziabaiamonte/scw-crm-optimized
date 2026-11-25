@@ -18,6 +18,7 @@ import {
   Upload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SceltaAree, erroreAree } from "@/components/scelta-aree";
 import {
   AvvisoAziendeSimili,
   useControlloDoppioni,
@@ -534,6 +535,9 @@ function NuovoContattoForm({
   const [valore, setValore] = useState("");
   const [tags, setTags] = useState("");
   const [motivoPerdita, setMotivoPerdita] = useState("");
+  // le aree operative: almeno una (25/11/2026)
+  const [aree, setAree] = useState<string[]>([]);
+  const [provato, setProvato] = useState(false);
   // ESISTE GIÀ? (13/10/2026, il caso Canobbio)
   const doppioni = useControlloDoppioni({
     nome: azienda.trim() || nome.trim(),
@@ -564,6 +568,10 @@ function NuovoContattoForm({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!nome.trim() && !azienda.trim()) return;
+    if (erroreAree(aree)) {
+      setProvato(true);
+      return;
+    }
     if (doppioni.daControllare) {
       setInsistito(true);
       return;
@@ -607,6 +615,7 @@ function NuovoContattoForm({
           ? motivoPerdita || undefined
           : undefined,
       clienteDal: zona === "cliente" ? new Date().toISOString() : undefined,
+      areeOperative: aree,
     });
     // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
     doppioni.avvisaSeCreata(azienda.trim() || nome.trim());
@@ -873,6 +882,9 @@ function NuovoContattoForm({
           className="input resize-none"
         />
       </Field>
+
+      {/* le aree operative, obbligatorie (25/11/2026) */}
+      <SceltaAree value={aree} onChange={setAree} mostraErrore={provato} />
 
       <div className="flex justify-end gap-2 pt-1">
         <button

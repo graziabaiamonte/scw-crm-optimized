@@ -36,6 +36,7 @@ import { useArchivioPreventivi, statoPreventivo } from "@/lib/archivio-preventiv
 import { licenzaDelCliente, NOME_TAGLIA } from "@/lib/privacy-preventivo";
 import { numeroDi } from "@/lib/progressivi-store";
 import { BottoneSalva } from "@/components/bottone-salva";
+import { SceltaAree, erroreAree } from "@/components/scelta-aree";
 import { TimelineOpportunita } from "@/components/timeline-opportunita";
 import { useOpportunita, opportunitaDi } from "@/lib/opportunita-store";
 import { useTutteInterazioni } from "@/lib/interazioni-store";
@@ -424,8 +425,14 @@ export function SchedaAzienda({
   const nomeVecchio = (salvato.azienda || salvato.nome || "").trim();
   const nomeNuovo = (c.azienda || c.nome || "").trim();
 
+  // le aree operative dell'azienda: almeno una (25/11/2026)
+  const [provatoAree, setProvatoAree] = useState(false);
   const salva = () => {
     if (!daSalvare) return;
+    if (erroreAree(c.areeOperative)) {
+      setProvatoAree(true);
+      return;
+    }
     if (nomeNuovo && nomeNuovo !== nomeVecchio) {
       setRinomina(nomeNuovo);
       return;
@@ -801,6 +808,16 @@ export function SchedaAzienda({
                   `Newsletter ricevute: ${newsletterRicevute(c.email)}.`}
               </p>
             )}
+          </div>
+          {/* LE AREE DELL'AZIENDA (25/11/2026): per mirare le newsletter
+              anche alla casella aziendale; almeno una */}
+          <div className="mt-2">
+            <SceltaAree
+              value={c.areeOperative ?? []}
+              onChange={(v) => set({ areeOperative: v })}
+              mostraErrore={provatoAree}
+              compatta
+            />
           </div>
         </div>
 

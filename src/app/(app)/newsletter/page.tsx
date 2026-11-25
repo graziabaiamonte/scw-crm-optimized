@@ -509,9 +509,9 @@ function FormCampagna({
         out.push({ email, nome: p.nome, fonte: "contatto", refId: p.id });
       }
     }
-    // le aree stanno sui contatti: col filtro area attivo, le caselle
-    // aziendali restano fuori (non si sa a quale area appartengano)
-    if (conAziende && !area) {
+    // LE CASELLE AZIENDALI (25/11/2026): ora anche le aziende hanno le
+    // loro aree operative, e col filtro area entrano quelle di quell'area
+    if (conAziende) {
       for (const a of aziende) {
         const email = (a.email ?? "").trim().toLowerCase();
         if (!email.includes("@")) continue;
@@ -519,6 +519,7 @@ function FormCampagna({
           senzaConsenso++;
           continue;
         }
+        if (area && !(a.areeOperative ?? []).includes(area)) continue;
         if (!relOk(relazioneDi(a)) || !settoreOk(a) || !provinciaOk(a))
           continue;
         if (visti.has(email)) {
@@ -1042,12 +1043,6 @@ function FormCampagna({
                 ))}
               </select>
             </div>
-            {area && conAziende && (
-              <p className="mt-1 text-[11px] text-amber-700">
-                Le aree operative stanno sui CONTATTI: col filtro area attivo,
-                le caselle aziendali senza contatto restano fuori.
-              </p>
-            )}
             <p className="mb-2 text-[11px] text-slate-400">
               {raccolta.senzaConsenso > 0 &&
                 `${raccolta.senzaConsenso} schede con email restano fuori perché senza consenso «Iscritto». `}

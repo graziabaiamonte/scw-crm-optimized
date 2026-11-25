@@ -9,6 +9,7 @@ import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
+import { areeTutte } from "@/lib/aree-operative-store";
 import { rimuoviInterazioniDi } from "@/lib/interazioni-store";
 import { rimuoviOpportunitaDi } from "@/lib/opportunita-store";
 import type { Relazione } from "@/lib/contatti-store";
@@ -162,6 +163,8 @@ export function addPersonaContatto(
           consensoOrigine: p.consensoOrigine ?? ("manuale" as const),
         }
       : {}),
+    // senza aree scelte (contatto al volo, importazioni…): tutte (25/11/2026)
+    areeOperative: p.areeOperative?.length ? p.areeOperative : areeTutte().map((a) => a.id),
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
   };

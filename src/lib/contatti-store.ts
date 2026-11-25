@@ -6,6 +6,7 @@ import { spostaInElenco } from "@/lib/nome-azienda-copie";
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, rimuoviLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { firma } from "@/lib/team-store";
+import { areeTutte } from "@/lib/aree-operative-store";
 
 export type TipoContatto = "lead" | "chiamare" | "incontrare" | "da_fare";
 
@@ -173,6 +174,13 @@ export type Contatto = {
   consensoNewsletter?: "si" | "no" | "disiscritto";
   consensoData?: string;
   consensoOrigine?: "sito" | "manuale" | "import";
+  /**
+   * LE AREE OPERATIVE DELL'AZIENDA (25/11/2026, richiesta dell'utente):
+   * come per i contatti, servono a mirare le newsletter alla casella
+   * aziendale. Almeno una, obbligatoria nei moduli. Colonna
+   * `aree_operative` (blocco 148).
+   */
+  areeOperative?: string[];
   /**
    * REPORT AUTOMATICI (~20/08/2026): quali canali entrano nel report del
    * cliente ('facebook' | 'instagram' | 'google' | 'brevo') e l'aggancio
@@ -400,6 +408,8 @@ export function addContatto(c: NuovoContatto): Contatto {
           consensoOrigine: c.consensoOrigine ?? ("manuale" as const),
         }
       : {}),
+    // senza aree scelte (importazioni, mappa…): tutte (25/11/2026)
+    areeOperative: c.areeOperative?.length ? c.areeOperative : areeTutte().map((a) => a.id),
     id: crypto.randomUUID(),
     fatto: false,
     createdAt: new Date().toISOString(),

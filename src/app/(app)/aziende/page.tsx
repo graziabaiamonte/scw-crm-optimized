@@ -30,6 +30,7 @@ import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { ComboRicerca } from "@/components/combo-ricerca";
 import { BadgeTipo, SceltaTipo, ETICHETTA_TIPO } from "@/components/tipo-relazione";
 import { cn } from "@/lib/utils";
+import { SceltaAree, erroreAree } from "@/components/scelta-aree";
 import {
   AvvisoAziendeSimili,
   useControlloDoppioni,
@@ -298,6 +299,9 @@ function CreaAzienda({
   const [settori, setSettori] = useState<string[]>([]);
   const [membroDiId, setMembroDiId] = useState("");
   const [errore, setErrore] = useState("");
+  // le aree operative: almeno una (25/11/2026)
+  const [aree, setAree] = useState<string[]>([]);
+  const [provato, setProvato] = useState(false);
   // Chi va informato di questo inserimento (parte con l'utente corrente)
   const chiSei = useChiSei();
   const [assegnati, setAssegnati] = useState<string[]>(
@@ -314,6 +318,10 @@ function CreaAzienda({
       setErrore("Scrivi la ragione sociale per salvare.");
       return;
     }
+    if (erroreAree(aree)) {
+      setProvato(true);
+      return;
+    }
     setErrore("");
     if (doppioni.daControllare) {
       setInsistito(true);
@@ -328,6 +336,7 @@ function CreaAzienda({
       email: email.trim() || undefined,
       settori: settori.length ? settori : undefined,
       membroDiId: membroDiId || undefined,
+      areeOperative: aree,
       assegnatiA: assegnati,
       stage: classificazione === "contatto" ? "nuovo" : undefined,
       clienteDal:
@@ -442,6 +451,10 @@ function CreaAzienda({
           etichettaVuoto="— nessuna: azienda indipendente —"
           placeholder="Scrivi il nome per cercare…"
         />
+      </div>
+      {/* le aree operative, obbligatorie (25/11/2026) */}
+      <div className="sm:col-span-2 lg:col-span-5">
+        <SceltaAree value={aree} onChange={setAree} mostraErrore={provato} />
       </div>
       {/* Chi va informato di questo inserimento */}
       <div className="sm:col-span-2 lg:col-span-5">

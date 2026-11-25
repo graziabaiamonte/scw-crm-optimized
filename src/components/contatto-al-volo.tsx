@@ -133,6 +133,9 @@ export function ContattoAlVolo() {
           stage: "nuovo",
           fonte: "chiamata",
           temperatura: "freddo",
+          // le aree scelte qui; se nessuna, l'anagrafica le mette tutte
+          // (25/11/2026: niente schede senza area)
+          areeOperative: areeScelte.length ? areeScelte : undefined,
         });
         // creata dopo «è un'altra»: lo sa la Proprietà (13/10/2026)
         doppioni.avvisaSeCreata(t);
@@ -147,6 +150,7 @@ export function ContattoAlVolo() {
       telefono: telefono.trim() || undefined,
       email: email.trim() || undefined,
       risentireIl: risentire || undefined,
+      areeOperative: areeScelte.length ? areeScelte : undefined,
     });
     // le OPPORTUNITÀ: una per area scelta (la prima raccoglie il promemoria)
     const opps = areeScelte.map((areaId) =>

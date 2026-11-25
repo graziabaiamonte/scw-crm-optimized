@@ -62,6 +62,7 @@ import {
   type OrigineConsenso,
 } from "@/lib/newsletter-store";
 import { useRole } from "@/components/role-context";
+import { SceltaAree, erroreAree } from "@/components/scelta-aree";
 
 // I parametri dell'indirizzo (?apri=…) richiedono il contorno Suspense.
 export default function ContattiPage() {
@@ -412,12 +413,19 @@ function FormPersona({
   // Le AREE OPERATIVE (25/08/2026): le nostre aree (Privacy, Siti Web…)
   // a cui il contatto è interessato — mirano le newsletter. L'anagrafica
   // delle aree si governa in Super Admin: qui si sceglie soltanto.
-  const areeElenco = useAreeOperative();
   const [aree, setAree] = useState<string[]>(persona?.areeOperative ?? []);
+  const [provato, setProvato] = useState(false);
 
   const salva = () => {
     if (!nome.trim()) {
       setErrore("Scrivi nome e cognome per salvare.");
+      return;
+    }
+    // almeno un'area operativa (25/11/2026)
+    const senzaArea = erroreAree(aree);
+    if (senzaArea) {
+      setProvato(true);
+      setErrore(senzaArea);
       return;
     }
     setErrore("");
@@ -697,44 +705,9 @@ function FormPersona({
           Servono a MIRARE le newsletter. L'ANAGRAFICA delle aree (nuove,
           rinomina, elimina) sta in Super Admin → Aree operative: qui si
           sceglie soltanto (decisione dell'utente, 25/08). */}
+      {/* dal 25/11/2026 OBBLIGATORIE: almeno una per salvare */}
       <div className="sm:col-span-2 lg:col-span-3">
-        <span className="mb-1 block text-xs font-medium text-slate-500">
-          Aree operative{" "}
-          <span className="text-slate-400">
-            (per le newsletter mirate: es. Privacy, Siti Web…)
-          </span>
-        </span>
-        <div className="flex flex-wrap items-center gap-1">
-          {areeElenco.map((a) => {
-            const attiva = aree.includes(a.id);
-            return (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() =>
-                  setAree(
-                    attiva
-                      ? aree.filter((x) => x !== a.id)
-                      : [...aree, a.id],
-                  )
-                }
-                className={cn(
-                  "rounded-full border px-2.5 py-0.5 text-xs font-medium",
-                  attiva
-                    ? "border-blue-700 bg-blue-700 text-white"
-                    : "border-slate-200 bg-white text-slate-600 hover:border-slate-400",
-                )}
-              >
-                {a.nome}
-              </button>
-            );
-          })}
-          {areeElenco.length === 0 && (
-            <span className="text-[11px] text-slate-400">
-              Nessuna area ancora: si creano in Super Admin → Aree operative.
-            </span>
-          )}
-        </div>
+        <SceltaAree value={aree} onChange={setAree} mostraErrore={provato} />
       </div>
 
       {/* Chi va informato di questo contatto */}

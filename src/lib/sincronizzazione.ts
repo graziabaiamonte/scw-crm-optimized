@@ -500,6 +500,8 @@ const TABELLE: Tabella[] = [
       ["consensoNewsletter", "consenso_newsletter"],
       ["consensoData", "consenso_data"],
       ["consensoOrigine", "consenso_origine"],
+      // 25/11/2026: le aree operative dell azienda (blocco 148)
+      ["areeOperative", "aree_operative", []],
       // ~20/08/2026: report automatici + aggancio risorse Meta
       ["reportCanali", "report_canali", []],
       ["metaAdAccount", "meta_ad_account"],
