@@ -26,7 +26,12 @@ import {
   setChiSei,
   colorePersona,
 } from "@/lib/team-store";
-import { verificaStorage, onStorageBloccato } from "@/lib/storage-sicuro";
+import {
+  verificaStorage,
+  onStorageBloccato,
+  comprimiCopieVecchie,
+  percentualeOccupata,
+} from "@/lib/storage-sicuro";
 import { useProfiloVero } from "@/lib/accesso-store";
 import { PulsanteEsci } from "@/components/pulsante-esci";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
@@ -143,13 +148,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Il browser permette di salvare i dati? Se no, l'utente deve saperlo:
   // senza questo controllo i pulsanti "Salva" sembrano non funzionare.
   // (la verifica esce dal giro sincrono del disegno: prima la pagina)
+  // 🔔 IL CAMPANELLO DELLA MEMORIA (26/11/2026): il 26/11 la memoria del
+  // browser per il CRM si è riempita senza preavviso. Ora si guarda quanto
+  // è piena all'avvio e ogni 15 minuti: dal 70% esce una fascia gialla,
+  // molto prima che il browser smetta di salvare.
+  const [memoriaPiena, setMemoriaPiena] = useState(0);
   useEffect(() => {
     const t = setTimeout(() => {
+      // le copie scritte in chiaro prima dell'aggiornamento si comprimono
+      // subito: è questo che libera lo spazio a chi aveva la fascia rossa
+      comprimiCopieVecchie();
       if (!verificaStorage()) setSalvataggioKo(true);
+      setMemoriaPiena(percentualeOccupata());
     }, 0);
+    const ogni = setInterval(() => setMemoriaPiena(percentualeOccupata()), 15 * 60 * 1000);
     const stacca = onStorageBloccato(() => setSalvataggioKo(true));
     return () => {
       clearTimeout(t);
+      clearInterval(ogni);
       stacca();
     };
   }, []);
@@ -309,6 +325,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   succede in navigazione privata/anonima, oppure con i “dati dei
                   siti” bloccati nelle impostazioni del browser: consenti i dati
                   per questo indirizzo e ricarica la pagina.
+                </p>
+              </div>
+            )}
+            {!salvataggioKo && memoriaPiena >= 70 && (
+              <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                <strong>
+                  La memoria di questo browser per il CRM è al {memoriaPiena}%.
+                </strong>
+                <p className="mt-1 text-xs">
+                  Per ora si salva tutto, ma va allargata prima che si riempia:
+                  avvisa la Proprietà.
                 </p>
               </div>
             )}

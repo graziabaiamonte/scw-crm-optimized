@@ -11,6 +11,7 @@
 import { useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Download, Upload, ShieldCheck, TriangleAlert } from "lucide-react";
+import { leggiLocale } from "@/lib/storage-sicuro";
 
 // Tutto ciò che il CRM salva comincia con "crm-": così il backup prende
 // quello che c'è OGGI, comprese le cose aggiunte dopo che questa pagina è
@@ -37,11 +38,14 @@ function leggiTutto(): Voce[] {
   for (let i = 0; i < window.localStorage.length; i += 1) {
     const chiave = window.localStorage.key(i);
     if (!chiave?.startsWith(PREFISSO)) continue;
-    const valore = window.localStorage.getItem(chiave) ?? "";
+    // il peso è quello vero nel browser (compresso), le schede si contano
+    // sul testo riaperto
+    const grezzo = window.localStorage.getItem(chiave) ?? "";
+    const valore = leggiLocale(chiave) ?? "";
     out.push({
       chiave,
       record: contaRecord(valore),
-      peso: valore.length,
+      peso: grezzo.length,
     });
   }
   return out.sort((a, b) => b.peso - a.peso);
@@ -73,7 +77,7 @@ export default function PaginaBackup() {
   const scarica = () => {
     const dati: Record<string, string> = {};
     for (const v of voci) {
-      dati[v.chiave] = window.localStorage.getItem(v.chiave) ?? "";
+      dati[v.chiave] = leggiLocale(v.chiave) ?? "";
     }
     const blob = new Blob([JSON.stringify(dati, null, 2)], {
       type: "application/json",

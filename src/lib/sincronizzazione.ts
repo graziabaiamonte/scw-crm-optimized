@@ -2350,7 +2350,7 @@ async function fermaProgettiDoppi(
   const idNuovi = new Set(nuovi.map((r) => String(r.id)));
   let conPiano = new Set<string>();
   try {
-    const piani = JSON.parse(window.localStorage.getItem("crm-piani") ?? "[]") as Record_[];
+    const piani = JSON.parse(leggiLocale("crm-piani") ?? "[]") as Record_[];
     conPiano = new Set(
       piani
         .filter((p) => ((p.righe as unknown[] | undefined)?.length ?? 0) > 0)
