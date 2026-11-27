@@ -1326,6 +1326,7 @@ function RigaStep({
         <IconaNotaPreventivo
           preventivoId={lavoro.preventivoId}
           codice={lavoro.servizioCodice}
+          lavoroId={lavoro.id}
           sezione={sezione}
           testo={s.testo}
           // la Proprietà la scrive da qui (27/11/2026)

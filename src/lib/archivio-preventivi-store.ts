@@ -893,6 +893,11 @@ export const CHIAVE_NOTA_PROGETTO = "@progetto";
 export const chiaveNotaDelProgetto = (lavoroId: string) =>
   `${CHIAVE_NOTA_PROGETTO}:${lavoroId}`;
 
+/** Lo stesso per gli step (27/11/2026): la nota scritta dalla sveglia su
+ *  uno step vale solo per lo step di QUEL progetto. */
+export const chiaveNotaStepDelProgetto = (chiaveDelloStep: string, lavoroId: string) =>
+  `${chiaveDelloStep}@@${lavoroId}`;
+
 /** La nota sul progetto di un prodotto di questo preventivo. */
 export function notaProgettoDi(
   p: PreventivoInviato | undefined,

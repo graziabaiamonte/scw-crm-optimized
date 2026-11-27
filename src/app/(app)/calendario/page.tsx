@@ -4387,6 +4387,7 @@ function PannelloStep({
           <IconaNotaPreventivo
             preventivoId={lavoro.preventivoId}
             codice={lavoro.servizioCodice}
+            lavoroId={lavoro.id}
             sezione={sezione}
             testo={s.testo}
             grande

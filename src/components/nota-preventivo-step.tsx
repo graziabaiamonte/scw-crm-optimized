@@ -17,6 +17,7 @@ import { chiaveStep } from "@/lib/lavori-store";
 import {
   CHIAVE_NOTA_PROGETTO,
   chiaveNotaDelProgetto,
+  chiaveNotaStepDelProgetto,
   impostaNotaStep,
   notaStepDi,
   useArchivioPreventivi,
@@ -217,6 +218,7 @@ function NotaDaScrivere({
 export function IconaNotaPreventivo({
   preventivoId,
   codice,
+  lavoroId,
   sezione,
   testo,
   grande,
@@ -224,22 +226,28 @@ export function IconaNotaPreventivo({
 }: {
   preventivoId?: string;
   codice?: string;
+  /** il progetto dello step: la nota scritta da qui vale SOLO per lui
+   *  (nei canoni, solo per quel mese — 27/11/2026) */
+  lavoroId: string;
   sezione: string;
   testo: string;
   /** nel riquadro del calendario: un po' più evidente, con la scritta */
   grande?: boolean;
   puoScrivere?: boolean;
 }) {
+  const k = chiaveStep(sezione, testo);
   return (
     <IconaNota
       preventivoId={preventivoId}
       codice={codice}
-      chiave={chiaveStep(sezione, testo)}
+      chiave={chiaveNotaStepDelProgetto(k, lavoroId)}
+      // quella scritta nel preventivo vale per lo step di tutti i progetti
+      chiaveDiTutti={k}
       sottotitolo={testo}
       titoloFinestra="Nota da leggere"
       spiegazione="C'è una nota da leggere per questo step"
-      spiegazioneVuota="Aggiungi una nota viola su questo step (solo per questo cliente)"
-      segnaposto="Nota per chi lavorerà questo step, solo per questo cliente"
+      spiegazioneVuota="Aggiungi una nota viola su questo step (solo qui, non negli altri mesi)"
+      segnaposto="Nota per chi lavorerà questo step (vale solo qui, non negli altri mesi)"
       grande={grande}
       puoScrivere={puoScrivere}
     />
@@ -433,7 +441,7 @@ function IconaNota({
               </p>
               {comune && (
                 <p className="text-[11px] text-slate-500">
-                  Scritta nel preventivo: vale per tutti i progetti di questo prodotto
+                  Scritta nel preventivo: vale per tutti i progetti di questo prodotto (nei canoni, tutti i mesi)
                   {scrivibile ? " (cambiandola, cambia per tutti)" : ""}.
                 </p>
               )}
