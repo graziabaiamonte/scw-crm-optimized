@@ -855,6 +855,7 @@ function RigaProgetto({
       <IconaNotaProgetto
         preventivoId={l.preventivoId}
         codice={l.servizioCodice}
+        lavoroId={l.id}
         progetto={titoloSenzaCliente(l)}
         // la Proprietà la scrive da qui (27/11/2026)
         puoScrivere={isAdmin}

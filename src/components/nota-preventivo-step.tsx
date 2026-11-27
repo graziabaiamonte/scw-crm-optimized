@@ -16,6 +16,7 @@ import { useChiSei } from "@/lib/team-store";
 import { chiaveStep } from "@/lib/lavori-store";
 import {
   CHIAVE_NOTA_PROGETTO,
+  chiaveNotaDelProgetto,
   impostaNotaStep,
   notaStepDi,
   useArchivioPreventivi,
@@ -249,11 +250,15 @@ export function IconaNotaPreventivo({
 export function IconaNotaProgetto({
   preventivoId,
   codice,
+  lavoroId,
   progetto,
   puoScrivere,
 }: {
   preventivoId?: string;
   codice?: string;
+  /** il progetto della sveglia: la nota scritta da qui vale SOLO per lui
+   *  (nei canoni, solo per quel mese — 27/11/2026) */
+  lavoroId: string;
   /** il nome del progetto, sotto il titolo della finestra */
   progetto: string;
   puoScrivere?: boolean;
@@ -262,12 +267,14 @@ export function IconaNotaProgetto({
     <IconaNota
       preventivoId={preventivoId}
       codice={codice}
-      chiave={CHIAVE_NOTA_PROGETTO}
+      chiave={chiaveNotaDelProgetto(lavoroId)}
+      // quella scritta nel preventivo vale per tutti i progetti del prodotto
+      chiaveDiTutti={CHIAVE_NOTA_PROGETTO}
       sottotitolo={progetto}
       titoloFinestra="Nota sul progetto"
       spiegazione="C'è una nota da leggere su questo progetto"
-      spiegazioneVuota="Aggiungi una nota viola su tutto il progetto (solo per questo cliente)"
-      segnaposto="Nota sul progetto intero, per chi ci lavorerà (solo per questo cliente)"
+      spiegazioneVuota="Aggiungi una nota viola su questo progetto (solo questo, non gli altri mesi)"
+      segnaposto="Nota per chi lavorerà questo progetto (vale solo per questo, non per gli altri mesi)"
       scritta="Nota"
       puoScrivere={puoScrivere}
     />
@@ -278,6 +285,7 @@ function IconaNota({
   preventivoId,
   codice,
   chiave,
+  chiaveDiTutti,
   sottotitolo,
   titoloFinestra,
   spiegazione,
@@ -290,6 +298,9 @@ function IconaNota({
   preventivoId?: string;
   codice?: string;
   chiave: string;
+  /** la nota comune a tutti i progetti del prodotto (scritta nel
+   *  preventivo): si mostra se questo progetto non ne ha una sua */
+  chiaveDiTutti?: string;
   sottotitolo: string;
   titoloFinestra: string;
   spiegazione: string;
@@ -307,7 +318,12 @@ function IconaNota({
   const [scrivendo, setScrivendo] = useState(false);
   const [bozza, setBozza] = useState("");
   const p = preventivoId ? archivio.find((x) => x.id === preventivoId) : undefined;
-  const nota = notaStepDi(p, codice, chiave);
+  const sua = notaStepDi(p, codice, chiave);
+  const diTutti = chiaveDiTutti ? notaStepDi(p, codice, chiaveDiTutti) : undefined;
+  const nota = sua ?? diTutti;
+  // si cambia quella che si vede: la sua, oppure quella comune
+  const chiaveDaScrivere = !sua && diTutti && chiaveDiTutti ? chiaveDiTutti : chiave;
+  const comune = !sua && !!diTutti;
   // si scrive solo dove c'è un preventivo a cui appoggiarla
   const scrivibile = !!puoScrivere && !!p && !!codice;
 
@@ -331,7 +347,7 @@ function IconaNota({
   };
   const salva = (t: string) => {
     if (!p || !codice) return;
-    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome);
+    impostaNotaStep(p.id, codice, chiaveDaScrivere, t, chiSei?.nome);
     setScrivendo(false);
     if (!t.trim()) setAperta(false);
   };
@@ -415,6 +431,12 @@ function IconaNota({
               <p className="whitespace-pre-wrap rounded-md bg-violet-50 px-3 py-2 leading-snug text-violet-950">
                 {nota.testo}
               </p>
+              {comune && (
+                <p className="text-[11px] text-slate-500">
+                  Scritta nel preventivo: vale per tutti i progetti di questo prodotto
+                  {scrivibile ? " (cambiandola, cambia per tutti)" : ""}.
+                </p>
+              )}
               <div className="flex items-center justify-between gap-2">
                 <Firma n={nota} />
                 <span className="flex items-center gap-1.5">

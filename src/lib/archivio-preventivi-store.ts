@@ -884,6 +884,15 @@ export function impostaNotaStep(
  */
 export const CHIAVE_NOTA_PROGETTO = "@progetto";
 
+/**
+ * LA NOTA DI UN PROGETTO SOLO (27/11/2026, richiesta dell'utente): nei
+ * canoni ogni mese è un progetto a sé, e la nota scritta dalla sveglia sul
+ * mese 2 deve restare sul mese 2. Quella scritta nel preventivo (chiave
+ * senza id) vale invece per tutti i progetti del prodotto.
+ */
+export const chiaveNotaDelProgetto = (lavoroId: string) =>
+  `${CHIAVE_NOTA_PROGETTO}:${lavoroId}`;
+
 /** La nota sul progetto di un prodotto di questo preventivo. */
 export function notaProgettoDi(
   p: PreventivoInviato | undefined,

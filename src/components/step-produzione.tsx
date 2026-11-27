@@ -466,7 +466,9 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
             la Proprietà: valgono solo per questo cliente e nella sveglia compare l&apos;icona
             viola. Si scrivono anche <strong>direttamente dalla sveglia</strong>, con
             l&apos;iconcina accanto al progetto o allo step; qui con «nota sul progetto» in
-            cima a ogni prodotto e «nota» sotto ogni step.
+            cima a ogni prodotto e «nota» sotto ogni step. La «nota sul progetto» scritta
+            qui vale per <strong>tutti</strong> i progetti di quel prodotto (nei canoni, tutti
+            i mesi); quella scritta dalla sveglia vale solo per quel progetto.
           </p>
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}
           {prodotti.map((x) => (
