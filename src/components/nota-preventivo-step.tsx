@@ -311,12 +311,15 @@ function IconaNota({
   // si scrive solo dove c'è un preventivo a cui appoggiarla
   const scrivibile = !!puoScrivere && !!p && !!codice;
 
+  // MENTRE SI SCRIVE NON SI CHIUDE PER SBAGLIO (27/11/2026, richiesta
+  // dell'utente): un clic fuori o Esc facevano perdere il testo non ancora
+  // salvato. Scrivendo si esce solo con Salva, Annulla o la X.
   useEffect(() => {
-    if (!aperta) return;
+    if (!aperta || scrivendo) return;
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setAperta(false);
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [aperta]);
+  }, [aperta, scrivendo]);
 
   if (!nota && !scrivibile) return null;
 
@@ -337,7 +340,9 @@ function IconaNota({
     <div
       data-sopra-tendine
       className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4"
-      onClick={() => setAperta(false)}
+      onClick={() => {
+        if (!scrivendo) setAperta(false);
+      }}
     >
       <div
         role="dialog"
