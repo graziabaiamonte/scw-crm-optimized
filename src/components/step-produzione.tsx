@@ -11,7 +11,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ListChecks } from "lucide-react";
-import { NotaStepDaScrivere } from "@/components/nota-preventivo-step";
+import { NotaStepDaScrivere, NotaProgettoDaScrivere } from "@/components/nota-preventivo-step";
 import { RINOMINE_STEP } from "@/lib/sistemazione-step";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
@@ -112,6 +112,8 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
               )}
             </summary>
             <div className="space-y-1.5 border-t border-amber-100 px-3 py-2 text-slate-700">
+              {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
+              <NotaProgettoDaScrivere p={p} codice={x.codice} puoScrivere={admin} />
               {x.sezioni.map((s) => (
                 <div key={s.id}>
                   <div className="text-[11px] font-semibold text-slate-500">
@@ -460,6 +462,11 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
             gli altri preventivi non cambiano.
           </p>
           <p className="leading-snug">
+            Con <strong>«nota sul progetto»</strong>, in cima a ogni prodotto, la Proprietà
+            lascia un&apos;indicazione su tutto il progetto: nella sveglia compare l&apos;icona
+            viola «Nota» accanto al nome del progetto.
+          </p>
+          <p className="leading-snug">
             Con <strong>«nota»</strong> sotto uno step lasciate un&apos;indicazione per chi lo
             lavora, anche a lavori già in corso: vale solo per questo cliente e nella
             sveglia compare l&apos;icona viola sullo step.
@@ -485,6 +492,8 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                 </span>
               </summary>
               <div className="space-y-1.5 border-t border-slate-100 px-3 py-2">
+                {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
+                <NotaProgettoDaScrivere p={p} codice={x.codice} puoScrivere={role === "admin"} />
                 {x.sezioni.map((sz) => (
                   <div key={sz.id}>
                     <div className="text-[11px] font-semibold text-slate-500">{sz.nome}</div>

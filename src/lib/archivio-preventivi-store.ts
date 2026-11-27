@@ -876,6 +876,22 @@ export function impostaNotaStep(
   updateInviato(preventivoId, { noteStep: tutte });
 }
 
+/**
+ * LA NOTA SUL PROGETTO (27/11/2026, richiesta dell'utente): come la nota
+ * viola degli step, ma per il progetto intero. Vive accanto alle note degli
+ * step del suo prodotto, sotto questa chiave (quelle degli step sono sempre
+ * «sezione::testo», quindi non si confondono). Niente colonna nuova.
+ */
+export const CHIAVE_NOTA_PROGETTO = "@progetto";
+
+/** La nota sul progetto di un prodotto di questo preventivo. */
+export function notaProgettoDi(
+  p: PreventivoInviato | undefined,
+  codice: string | undefined,
+): NotaStepPreventivo | undefined {
+  return notaStepDi(p, codice, CHIAVE_NOTA_PROGETTO);
+}
+
 /** La nota di uno step di un progetto, se il suo preventivo ne ha una. */
 export function notaStepDi(
   p: PreventivoInviato | undefined,

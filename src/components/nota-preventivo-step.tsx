@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
 import { chiaveStep } from "@/lib/lavori-store";
 import {
+  CHIAVE_NOTA_PROGETTO,
   impostaNotaStep,
   notaStepDi,
   useArchivioPreventivi,
@@ -55,8 +56,68 @@ export function NotaStepDaScrivere({
   testo: string;
   puoScrivere: boolean;
 }) {
+  return (
+    <NotaDaScrivere
+      p={p}
+      codice={codice}
+      chiave={chiaveStep(sezione, testo)}
+      puoScrivere={puoScrivere}
+      segnaposto="Nota per chi lavorerà questo step, solo per questo cliente"
+      etichetta="nota"
+      spiegazione="Lascia una nota su questo step, solo per questo cliente"
+      rientro
+    />
+  );
+}
+
+/**
+ * 💬 LA NOTA SUL PROGETTO (27/11/2026, richiesta dell utente): una per
+ * progetto, la scrive la Proprietà e si può riaprire per aggiungere altro.
+ * Nella sveglia compare l icona viola accanto al nome del progetto.
+ */
+export function NotaProgettoDaScrivere({
+  p,
+  codice,
+  puoScrivere,
+}: {
+  p: PreventivoInviato;
+  codice: string;
+  puoScrivere: boolean;
+}) {
+  return (
+    <NotaDaScrivere
+      p={p}
+      codice={codice}
+      chiave={CHIAVE_NOTA_PROGETTO}
+      puoScrivere={puoScrivere}
+      segnaposto="Nota sul progetto intero, per chi ci lavorerà (solo per questo cliente)"
+      etichetta="nota sul progetto"
+      spiegazione="Lascia una nota su tutto il progetto, solo per questo cliente"
+    />
+  );
+}
+
+function NotaDaScrivere({
+  p,
+  codice,
+  chiave,
+  puoScrivere,
+  segnaposto,
+  etichetta,
+  spiegazione,
+  rientro,
+}: {
+  p: PreventivoInviato;
+  codice: string;
+  chiave: string;
+  puoScrivere: boolean;
+  segnaposto: string;
+  etichetta: string;
+  spiegazione: string;
+  rientro?: boolean;
+}) {
   const chiSei = useChiSei();
-  const nota = notaStepDi(p, codice, chiaveStep(sezione, testo));
+  const nota = notaStepDi(p, codice, chiave);
   const [aperta, setAperta] = useState(false);
   const [bozza, setBozza] = useState("");
 
@@ -65,7 +126,7 @@ export function NotaStepDaScrivere({
     setAperta(true);
   };
   const salva = (t: string) => {
-    impostaNotaStep(p.id, codice, chiaveStep(sezione, testo), t, chiSei?.nome);
+    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome);
     setAperta(false);
   };
 
@@ -81,7 +142,7 @@ export function NotaStepDaScrivere({
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) salva(bozza);
           }}
           rows={3}
-          placeholder="Nota per chi lavorerà questo step, solo per questo cliente"
+          placeholder={segnaposto}
           className="w-full rounded border border-violet-200 bg-white px-1.5 py-1 text-[11px] text-slate-800"
         />
         <div className="flex flex-wrap items-center gap-1.5">
@@ -138,10 +199,13 @@ export function NotaStepDaScrivere({
     <button
       type="button"
       onClick={apri}
-      title="Lascia una nota su questo step, solo per questo cliente"
-      className="ml-5 inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 hover:text-violet-700"
+      title={spiegazione}
+      className={cn(
+        "inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 hover:text-violet-700",
+        rientro && "ml-5",
+      )}
     >
-      <MessageSquareText className="h-3 w-3" /> nota
+      <MessageSquareText className="h-3 w-3" /> {etichetta}
     </button>
   );
 }
@@ -161,10 +225,67 @@ export function IconaNotaPreventivo({
   /** nel riquadro del calendario: un po' più evidente, con la scritta */
   grande?: boolean;
 }) {
+  return (
+    <IconaNota
+      preventivoId={preventivoId}
+      codice={codice}
+      chiave={chiaveStep(sezione, testo)}
+      sottotitolo={testo}
+      titoloFinestra="Nota da leggere"
+      spiegazione="C'è una nota da leggere per questo step"
+      grande={grande}
+    />
+  );
+}
+
+/** Nella sveglia, accanto al nome del progetto: la nota sul progetto. */
+export function IconaNotaProgetto({
+  preventivoId,
+  codice,
+  progetto,
+}: {
+  preventivoId?: string;
+  codice?: string;
+  /** il nome del progetto, sotto il titolo della finestra */
+  progetto: string;
+}) {
+  return (
+    <IconaNota
+      preventivoId={preventivoId}
+      codice={codice}
+      chiave={CHIAVE_NOTA_PROGETTO}
+      sottotitolo={progetto}
+      titoloFinestra="Nota sul progetto"
+      spiegazione="C'è una nota da leggere su questo progetto"
+      scritta="Nota"
+    />
+  );
+}
+
+function IconaNota({
+  preventivoId,
+  codice,
+  chiave,
+  sottotitolo,
+  titoloFinestra,
+  spiegazione,
+  grande,
+  scritta,
+}: {
+  preventivoId?: string;
+  codice?: string;
+  chiave: string;
+  sottotitolo: string;
+  titoloFinestra: string;
+  spiegazione: string;
+  grande?: boolean;
+  /** una parola accanto all'icona piccola */
+  scritta?: string;
+}) {
   const archivio = useArchivioPreventivi();
   const [aperta, setAperta] = useState(false);
   const p = preventivoId ? archivio.find((x) => x.id === preventivoId) : undefined;
-  const nota = notaStepDi(p, codice, chiaveStep(sezione, testo));
+  const nota = notaStepDi(p, codice, chiave);
 
   useEffect(() => {
     if (!aperta) return;
@@ -183,7 +304,7 @@ export function IconaNotaPreventivo({
     >
       <div
         role="dialog"
-        aria-label="Nota sullo step"
+        aria-label={titoloFinestra}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md space-y-2 rounded-xl bg-white p-4 text-sm text-slate-800 shadow-2xl"
       >
@@ -192,10 +313,10 @@ export function IconaNotaPreventivo({
             <MessageSquareText className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="font-semibold">Nota da leggere</div>
+            <div className="font-semibold">{titoloFinestra}</div>
             <div className="truncate text-[11px] text-slate-500">
               {p?.cliente ? `${p.cliente} · ` : ""}
-              {testo}
+              {sottotitolo}
             </div>
           </div>
           <button
@@ -232,14 +353,14 @@ export function IconaNotaPreventivo({
           e.stopPropagation();
           setAperta(true);
         }}
-        title="C'è una nota da leggere per questo step"
+        title={spiegazione}
         className={cn(
           "inline-flex shrink-0 items-center gap-1 rounded bg-violet-600 font-semibold text-white hover:bg-violet-700",
           grande ? "px-2 py-1 text-xs" : "h-5 px-1 text-[10px]",
         )}
       >
         <MessageSquareText className={grande ? "h-3.5 w-3.5" : "h-3 w-3"} />
-        {grande && "Nota da leggere"}
+        {grande ? "Nota da leggere" : scritta}
       </button>
       {aperta && typeof document !== "undefined" && createPortal(finestra, document.body)}
     </>

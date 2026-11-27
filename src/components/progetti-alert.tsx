@@ -51,7 +51,7 @@ import { eServizioBlog, usePiani, pianoOk } from "@/lib/piani-store";
 import { eStepPianoOk } from "@/lib/piano-campagna";
 import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
-import { IconaNotaPreventivo } from "@/components/nota-preventivo-step";
+import { IconaNotaPreventivo, IconaNotaProgetto } from "@/components/nota-preventivo-step";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
   useLavori,
@@ -848,6 +848,15 @@ function RigaProgetto({
           {fatti}/{step.length}
         </span>
       </button>
+
+      {/* LA NOTA SUL PROGETTO (27/11/2026): scritta dalla Proprietà nel
+          preventivo; viola, col clic si legge (fuori dal pulsante che apre
+          gli step: un pulsante non può stare dentro un altro) */}
+      <IconaNotaProgetto
+        preventivoId={l.preventivoId}
+        codice={l.servizioCodice}
+        progetto={titoloSenzaCliente(l)}
+      />
 
       {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
           il progetto nasce senza data: qui si sceglie, e in quel momento va
