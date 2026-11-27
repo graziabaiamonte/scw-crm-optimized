@@ -856,6 +856,8 @@ function RigaProgetto({
         preventivoId={l.preventivoId}
         codice={l.servizioCodice}
         progetto={titoloSenzaCliente(l)}
+        // la Proprietà la scrive da qui (27/11/2026)
+        puoScrivere={isAdmin}
       />
 
       {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
@@ -1325,6 +1327,8 @@ function RigaStep({
           codice={lavoro.servizioCodice}
           sezione={sezione}
           testo={s.testo}
+          // la Proprietà la scrive da qui (27/11/2026)
+          puoScrivere={isAdmin}
         />
         {/* il timer: solo sugli step ancora da fare e lavorabili */}
         {!s.fatto && lavorabile && (

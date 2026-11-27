@@ -210,13 +210,16 @@ function NotaDaScrivere({
   );
 }
 
-/** Sugli step da lavorare: l'iconcina viola e la finestra con la nota. */
+/** Sugli step da lavorare: l'iconcina viola e la finestra con la nota.
+ *  Con `puoScrivere` (la Proprietà, 27/11/2026) la si aggiunge e la si
+ *  cambia direttamente da qui, senza passare dal preventivo. */
 export function IconaNotaPreventivo({
   preventivoId,
   codice,
   sezione,
   testo,
   grande,
+  puoScrivere,
 }: {
   preventivoId?: string;
   codice?: string;
@@ -224,6 +227,7 @@ export function IconaNotaPreventivo({
   testo: string;
   /** nel riquadro del calendario: un po' più evidente, con la scritta */
   grande?: boolean;
+  puoScrivere?: boolean;
 }) {
   return (
     <IconaNota
@@ -233,7 +237,10 @@ export function IconaNotaPreventivo({
       sottotitolo={testo}
       titoloFinestra="Nota da leggere"
       spiegazione="C'è una nota da leggere per questo step"
+      spiegazioneVuota="Aggiungi una nota viola su questo step (solo per questo cliente)"
+      segnaposto="Nota per chi lavorerà questo step, solo per questo cliente"
       grande={grande}
+      puoScrivere={puoScrivere}
     />
   );
 }
@@ -243,11 +250,13 @@ export function IconaNotaProgetto({
   preventivoId,
   codice,
   progetto,
+  puoScrivere,
 }: {
   preventivoId?: string;
   codice?: string;
   /** il nome del progetto, sotto il titolo della finestra */
   progetto: string;
+  puoScrivere?: boolean;
 }) {
   return (
     <IconaNota
@@ -257,7 +266,10 @@ export function IconaNotaProgetto({
       sottotitolo={progetto}
       titoloFinestra="Nota sul progetto"
       spiegazione="C'è una nota da leggere su questo progetto"
+      spiegazioneVuota="Aggiungi una nota viola su tutto il progetto (solo per questo cliente)"
+      segnaposto="Nota sul progetto intero, per chi ci lavorerà (solo per questo cliente)"
       scritta="Nota"
+      puoScrivere={puoScrivere}
     />
   );
 }
@@ -269,8 +281,11 @@ function IconaNota({
   sottotitolo,
   titoloFinestra,
   spiegazione,
+  spiegazioneVuota,
+  segnaposto,
   grande,
   scritta,
+  puoScrivere,
 }: {
   preventivoId?: string;
   codice?: string;
@@ -278,14 +293,23 @@ function IconaNota({
   sottotitolo: string;
   titoloFinestra: string;
   spiegazione: string;
+  spiegazioneVuota: string;
+  segnaposto: string;
   grande?: boolean;
   /** una parola accanto all'icona piccola */
   scritta?: string;
+  /** la Proprietà: aggiunge, cambia e toglie la nota da qui */
+  puoScrivere?: boolean;
 }) {
   const archivio = useArchivioPreventivi();
+  const chiSei = useChiSei();
   const [aperta, setAperta] = useState(false);
+  const [scrivendo, setScrivendo] = useState(false);
+  const [bozza, setBozza] = useState("");
   const p = preventivoId ? archivio.find((x) => x.id === preventivoId) : undefined;
   const nota = notaStepDi(p, codice, chiave);
+  // si scrive solo dove c'è un preventivo a cui appoggiarla
+  const scrivibile = !!puoScrivere && !!p && !!codice;
 
   useEffect(() => {
     if (!aperta) return;
@@ -294,7 +318,20 @@ function IconaNota({
     return () => window.removeEventListener("keydown", esc);
   }, [aperta]);
 
-  if (!nota) return null;
+  if (!nota && !scrivibile) return null;
+
+  const apri = () => {
+    setBozza(nota?.testo ?? "");
+    // senza nota si apre già pronta da scrivere
+    setScrivendo(!nota);
+    setAperta(true);
+  };
+  const salva = (t: string) => {
+    if (!p || !codice) return;
+    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome);
+    setScrivendo(false);
+    if (!t.trim()) setAperta(false);
+  };
 
   const finestra = (
     <div
@@ -328,19 +365,78 @@ function IconaNota({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <p className="whitespace-pre-wrap rounded-md bg-violet-50 px-3 py-2 leading-snug text-violet-950">
-          {nota.testo}
-        </p>
-        <div className="flex items-center justify-between gap-2">
-          <Firma n={nota} />
-          <button
-            type="button"
-            onClick={() => setAperta(false)}
-            className="rounded-md bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            Ho letto
-          </button>
-        </div>
+        {scrivendo ? (
+          <>
+            <textarea
+              autoFocus
+              value={bozza}
+              onChange={(e) => setBozza(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) salva(bozza);
+              }}
+              rows={4}
+              placeholder={segnaposto}
+              className="w-full rounded-md border border-violet-200 bg-violet-50/40 px-2 py-1.5 text-sm text-slate-800"
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => salva(bozza)}
+                className="rounded-md bg-violet-600 px-3 py-1 text-xs font-semibold text-white hover:bg-violet-700"
+              >
+                Salva
+              </button>
+              <button
+                type="button"
+                onClick={() => (nota ? setScrivendo(false) : setAperta(false))}
+                className="rounded-md bg-white px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+              >
+                Annulla
+              </button>
+              {nota && (
+                <button
+                  type="button"
+                  onClick={() => salva("")}
+                  className="ml-auto text-xs font-medium text-red-600 hover:underline"
+                >
+                  Togli la nota
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          nota && (
+            <>
+              <p className="whitespace-pre-wrap rounded-md bg-violet-50 px-3 py-2 leading-snug text-violet-950">
+                {nota.testo}
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <Firma n={nota} />
+                <span className="flex items-center gap-1.5">
+                  {scrivibile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBozza(nota.testo);
+                        setScrivendo(true);
+                      }}
+                      className="rounded-md bg-white px-3 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-300 hover:bg-violet-50"
+                    >
+                      Cambia
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setAperta(false)}
+                    className="rounded-md bg-slate-900 px-3 py-1 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Ho letto
+                  </button>
+                </span>
+              </div>
+            </>
+          )
+        )}
       </div>
     </div>
   );
@@ -351,16 +447,20 @@ function IconaNota({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          setAperta(true);
+          apri();
         }}
-        title={spiegazione}
+        title={nota ? spiegazione : spiegazioneVuota}
         className={cn(
-          "inline-flex shrink-0 items-center gap-1 rounded bg-violet-600 font-semibold text-white hover:bg-violet-700",
+          "inline-flex shrink-0 items-center gap-1 rounded font-semibold",
+          nota
+            ? "bg-violet-600 text-white hover:bg-violet-700"
+            : // senza nota: un segno leggero, solo per la Proprietà
+              "text-slate-300 hover:bg-violet-50 hover:text-violet-700",
           grande ? "px-2 py-1 text-xs" : "h-5 px-1 text-[10px]",
         )}
       >
         <MessageSquareText className={grande ? "h-3.5 w-3.5" : "h-3 w-3"} />
-        {grande ? "Nota da leggere" : scritta}
+        {nota ? (grande ? "Nota da leggere" : scritta) : grande ? "Aggiungi nota" : null}
       </button>
       {aperta && typeof document !== "undefined" && createPortal(finestra, document.body)}
     </>

@@ -145,7 +145,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                           </label>
                           {/* la nota per chi lavorerà lo step, solo per
                               questo cliente (20/11/2026) */}
-                          <NotaStepDaScrivere p={p} codice={x.codice} sezione={s.nome} testo={t} puoScrivere={step} />
+                          <NotaStepDaScrivere p={p} codice={x.codice} sezione={s.nome} testo={t} puoScrivere={admin} />
                         </li>
                       );
                     })}
@@ -462,14 +462,11 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
             gli altri preventivi non cambiano.
           </p>
           <p className="leading-snug">
-            Con <strong>«nota sul progetto»</strong>, in cima a ogni prodotto, la Proprietà
-            lascia un&apos;indicazione su tutto il progetto: nella sveglia compare l&apos;icona
-            viola «Nota» accanto al nome del progetto.
-          </p>
-          <p className="leading-snug">
-            Con <strong>«nota»</strong> sotto uno step lasciate un&apos;indicazione per chi lo
-            lavora, anche a lavori già in corso: vale solo per questo cliente e nella
-            sveglia compare l&apos;icona viola sullo step.
+            Le <strong>note viola</strong> (su tutto il progetto o su un solo step) le scrive
+            la Proprietà: valgono solo per questo cliente e nella sveglia compare l&apos;icona
+            viola. Si scrivono anche <strong>direttamente dalla sveglia</strong>, con
+            l&apos;iconcina accanto al progetto o allo step; qui con «nota sul progetto» in
+            cima a ogni prodotto e «nota» sotto ogni step.
           </p>
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}
           {prodotti.map((x) => (
@@ -512,7 +509,7 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                               />
                               <span className={cn(tolto && "text-slate-400 line-through")}>{t}</span>
                             </label>
-                            <NotaStepDaScrivere p={p} codice={x.codice} sezione={sz.nome} testo={t} puoScrivere />
+                            <NotaStepDaScrivere p={p} codice={x.codice} sezione={sz.nome} testo={t} puoScrivere={role === "admin"} />
                           </li>
                         );
                       })}
