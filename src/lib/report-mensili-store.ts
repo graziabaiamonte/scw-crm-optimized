@@ -758,3 +758,49 @@ export function propostaCrescita(
     sim: base.slice(0, 4).map((r) => ({ id: r.id, tipo: r.tipo, nome: r.nome, oggi: r.a, pct: "20" })),
   };
 }
+
+// ── LO STORICO MESE PER MESE (28/11/2026): i grafici a colonne del PDF ──
+// Per ogni numero del report gli ultimi mesi conosciuti: la Situazione del
+// cliente (letta dai report di Canva) + i report mensili fatti nel CRM +
+// il mese del report. Chiave «tipo:metrica» (es. «instagram:follower»).
+export type PuntoSerie = { mese: string; valore: number };
+
+export function serieStoriche(
+  d: DatiReport,
+  mese: string,
+  precedenti: ReportMensile[],
+  storico?: StoricoSituazione,
+  quanti = 6,
+): Record<string, PuntoSerie[]> {
+  const out: Record<string, PuntoSerie[]> = {};
+  const metti = (chiave: string, m: string, v: number | null | undefined) => {
+    if (v == null || !Number.isFinite(v)) return;
+    const s = (out[chiave] ??= []);
+    const i = s.findIndex((x) => x.mese === m);
+    if (i >= 0) s[i] = { mese: m, valore: v };
+    else s.push({ mese: m, valore: v });
+  };
+  for (const sc of storico?.canali ?? []) {
+    const map = DA_SITUAZIONE[sc.id];
+    if (!map) continue;
+    for (const sm of sc.metriche) {
+      const id = map.metriche?.[sm.id] ?? sm.id;
+      sm.valori.forEach((v, i) => {
+        const m = storico!.mesi[i];
+        if (m && m < mese) metti(`${map.tipo}:${id}`, m, v);
+      });
+    }
+  }
+  for (const r of precedenti.filter((x) => x.mese < mese)) {
+    for (const c of r.dati.canali.filter((x) => x.incluso && x.tipo !== "campagna")) {
+      if (c.inEvidenza) metti(`${c.tipo}:${c.inEvidenza.id}`, r.mese, numeroDi(c.inEvidenza.valore));
+      c.metriche.forEach((m) => metti(`${c.tipo}:${m.id}`, r.mese, numeroDi(m.valore)));
+    }
+  }
+  for (const c of d.canali.filter((x) => x.incluso && x.tipo !== "campagna")) {
+    if (c.inEvidenza) metti(`${c.tipo}:${c.inEvidenza.id}`, mese, numeroDi(c.inEvidenza.valore));
+    c.metriche.forEach((m) => metti(`${c.tipo}:${m.id}`, mese, numeroDi(m.valore)));
+  }
+  for (const k of Object.keys(out)) out[k] = out[k].sort((a, b) => a.mese.localeCompare(b.mese)).slice(-quanti);
+  return out;
+}

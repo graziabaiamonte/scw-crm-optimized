@@ -53,6 +53,7 @@ import {
   pctCrescita,
   previstoSim,
   propostaCrescita,
+  serieStoriche,
   type CrescitaReport,
 } from "@/lib/report-mensili-store";
 import { useSituazioni } from "@/lib/situazioni-store";
@@ -324,6 +325,10 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
   const azienda = aziende.find((a) => a.id === aziendaId);
   const report = reports.find((r) => r.id === idReport(aziendaId, mese));
   const prima = reports.find((r) => r.id === idReport(aziendaId, piuMesi(mese, -1)));
+  // lo storico per i grafici del PDF: Situazione del cliente + report già fatti
+  const situazioneCliente = useSituazioni().find((s) => s.aziendaId === aziendaId);
+  const serieDelReport = (d: DatiReport) =>
+    serieStoriche(d, mese, reports.filter((r) => r.aziendaId === aziendaId), situazioneCliente?.dati);
   const [bozza, setBozza] = useState<DatiReport | null>(null);
   const [lavoro, setLavoro] = useState<string | null>(null);
   const [avvisi, setAvvisi] = useState<string[]>([]);
@@ -428,7 +433,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
     setLavoro("Preparo il PDF…");
     try {
       const { generaReportMensilePdf } = await import("@/lib/report-mensile-pdf");
-      const byte = await generaReportMensilePdf({ ...report, dati }, { bozza: bozzaPdf, prima });
+      const byte = await generaReportMensilePdf({ ...report, dati }, { bozza: bozzaPdf, serie: serieDelReport(dati) });
       const url = URL.createObjectURL(new Blob([byte as BlobPart], { type: "application/pdf" }));
       const a = document.createElement("a");
       a.href = url;
@@ -458,7 +463,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
     setErrore(null);
     try {
       const { generaReportMensilePdf } = await import("@/lib/report-mensile-pdf");
-      const byte = await generaReportMensilePdf({ ...report, dati }, { prima });
+      const byte = await generaReportMensilePdf({ ...report, dati }, { serie: serieDelReport(dati) });
       let bin = "";
       const passo = 0x8000;
       for (let i = 0; i < byte.length; i += passo) bin += String.fromCharCode(...byte.subarray(i, i + passo));
