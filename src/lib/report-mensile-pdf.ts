@@ -11,6 +11,8 @@ import {
   canaliRisultati,
   introTrend,
   meseReport,
+  numeroDi,
+  testoNumero,
   pezziGrassetto,
   type CanaleReport,
   type MetricaReport,
@@ -35,6 +37,8 @@ type Ctx = {
   f: Font;
   logo: PDFImage;
   report: ReportMensile;
+  /** il report del mese prima, per i confronti */
+  prima?: ReportMensile;
 };
 
 // ── I CARATTERI: solo quelli che Helvetica sa scrivere ──────────────────
@@ -99,44 +103,96 @@ function riquadro(p: PDFPage, x: number, top: number, w: number, h: number, fill
 type Pezzo = { testo: string; grassetto: boolean };
 type Riga = Pezzo[];
 
-/** Va a capo rispettando i grassetti («**così**»). */
-function aCapo(paragrafo: string, f: Font, size: number, max: number): Riga[] {
-  const righe: Riga[] = [];
-  let riga: Riga = [];
-  let w = 0;
-  const parole: Pezzo[] = [];
+// LE REGOLE PER ANDARE A CAPO (28/11/2026, richiesta di Simone: «che non
+// vada a capo in maniera strana»):
+//  · si va a capo SOLO tra una parola e l'altra, mai dentro una parola;
+//  · la punteggiatura resta attaccata alla parola prima (anche dopo un
+//    grassetto: «competitor**.**» non lascia il punto da solo a capo);
+//  · le paroline di una o due lettere («e», «a», «di», «il», «è», «+», «€»)
+//    non restano in fondo alla riga: vanno a capo con la parola dopo;
+//  · l'ultima riga di un paragrafo non resta con una parola sola: si porta
+//    giù anche l'ultima parola della riga prima.
+const PAROLINA = /^(?:[a-zàèéìòù]{1,2}|[+\-−€%&]|n\.|nr\.)$/i;
+
+/** Un pezzo che non si spezza: una o più parole (coi loro spazi interni). */
+type Unita = { pezzi: Pezzo[]; w: number };
+
+function unitaDi(paragrafo: string, f: Font, size: number): Unita[] {
+  const gettoni: Pezzo[] = [];
   for (const pz of pezziGrassetto(paragrafo)) {
     const font = pz.grassetto ? f.b : f.n;
     pulisci(pz.testo, font)
       .split(/(\s+)/)
       .filter((x) => x !== "")
-      .forEach((x) => parole.push({ testo: x, grassetto: pz.grassetto }));
+      .forEach((x) => gettoni.push({ testo: /^\s+$/.test(x) ? " " : x, grassetto: pz.grassetto }));
   }
-  for (const par of parole) {
-    const font = par.grassetto ? f.b : f.n;
-    const pw = larg(par.testo, font, size);
-    if (/^\s+$/.test(par.testo)) {
-      if (riga.length) {
-        riga.push({ testo: " ", grassetto: par.grassetto });
-        w += larg(" ", font, size);
-      }
+  const largPezzo = (p: Pezzo) => larg(p.testo, p.grassetto ? f.b : f.n, size);
+  const unita: Unita[] = [];
+  let cur: Unita | null = null;
+  let incolla = false; // la parola prima era una «parolina»
+  let dopoSpazio = true;
+  for (const g of gettoni) {
+    if (g.testo === " ") {
+      dopoSpazio = true;
       continue;
     }
-    // la punteggiatura attaccata alla parola prima (es. dopo un grassetto)
-    // non va mai a capo da sola
-    const attaccata = riga.length > 0 && riga[riga.length - 1].testo !== " " && /^[.,;:!?)»"']+$/.test(par.testo);
-    if (w + pw > max && riga.length && !attaccata) {
-      while (riga.length && riga[riga.length - 1].testo === " ") riga.pop();
-      righe.push(riga);
+    if (cur && !dopoSpazio) {
+      // attaccato alla parola prima (grassetto + punteggiatura)
+      cur.pezzi.push(g);
+      cur.w += largPezzo(g);
+    } else if (cur && incolla) {
+      const sp: Pezzo = { testo: " ", grassetto: g.grassetto };
+      cur.pezzi.push(sp, g);
+      cur.w += largPezzo(sp) + largPezzo(g);
+    } else {
+      cur = { pezzi: [g], w: largPezzo(g) };
+      unita.push(cur);
+    }
+    incolla = PAROLINA.test(g.testo);
+    dopoSpazio = false;
+  }
+  return unita;
+}
+
+/** Va a capo rispettando i grassetti («**così**») e le regole qui sopra. */
+function aCapo(paragrafo: string, f: Font, size: number, max: number): Riga[] {
+  const unita = unitaDi(paragrafo, f, size);
+  const spazio = larg(" ", f.n, size);
+  const gruppi: Unita[][] = [];
+  let riga: Unita[] = [];
+  let w = 0;
+  for (const u of unita) {
+    const serve = riga.length ? spazio + u.w : u.w;
+    if (w + serve > max && riga.length) {
+      gruppi.push(riga);
       riga = [];
       w = 0;
     }
-    riga.push(par);
-    w += pw;
+    riga.push(u);
+    w += riga.length > 1 ? spazio + u.w : u.w;
   }
-  while (riga.length && riga[riga.length - 1].testo === " ") riga.pop();
-  if (riga.length) righe.push(riga);
-  return righe;
+  if (riga.length) gruppi.push(riga);
+  // niente parola sola nell'ultima riga
+  if (gruppi.length >= 2) {
+    const ultima = gruppi[gruppi.length - 1];
+    const prima = gruppi[gruppi.length - 2];
+    if (ultima.length === 1 && prima.length >= 3) {
+      const sposta = prima[prima.length - 1];
+      const nuova = sposta.w + spazio + ultima[0].w;
+      if (nuova <= max) {
+        prima.pop();
+        ultima.unshift(sposta);
+      }
+    }
+  }
+  return gruppi.map((g) => {
+    const out: Riga = [];
+    g.forEach((u, i) => {
+      if (i > 0) out.push({ testo: " ", grassetto: false });
+      out.push(...u.pezzi);
+    });
+    return out;
+  });
 }
 
 function scriviRiga(p: PDFPage, riga: Riga, x: number, top: number, f: Font, size: number, color: RGB = GRIGIO) {
@@ -254,262 +310,376 @@ async function copertina(c: Ctx, foto: PDFImage, logoChiaro: PDFImage) {
   testo(p, `${g}/${m}/${a}`, px + 22, 710, c.f.n, 13, BIANCO);
 }
 
-/** ATTIVITÀ: riquadro crema con ogni attività; va a pagina nuova se serve. */
+// Il fondo utile delle pagine (sopra resta il margine bianco).
+const FONDO = H - 46;
+const VERDE_SCURO = rgb(0.13, 0.55, 0.22);
+
+/** ATTIVITÀ: riquadro crema con ogni attività. Un'attività NON si spezza
+ *  tra due pagine: se non ci sta, va tutta sulla pagina dopo (si divide
+ *  solo se da sola è più lunga di una pagina intera). */
 function attivita(c: Ctx) {
   const d = c.report.dati;
   const voci = d.attivita.filter((a) => a.testo.trim() || !a.altro);
   if (!voci.length && !d.introduzione) return;
-  const size = 8.2;
-  const passo = size * 1.42;
+  const size = 8.8;
+  const passo = size * 1.45;
   const largTesto = W - 2 * MX - 36;
   type Blocco = { titolo?: string; righe: (Riga | null)[] };
   const blocchi: Blocco[] = [];
   if (d.introduzione?.trim()) blocchi.push({ righe: righeDi(d.introduzione, c.f, size, largTesto) });
   for (const a of voci) blocchi.push({ titolo: a.titolo, righe: righeDi(a.testo, c.f, size, largTesto) });
+  const altezza = (b: Blocco) =>
+    (b.titolo ? 21 : 0) + b.righe.reduce((t, r) => t + (r ? passo : passo * 0.6), 0) + 14;
 
-  let p: PDFPage | null = null;
+  const riquadri: { p: PDFPage; top: number; h: number }[] = [];
+  const scritte: (() => void)[] = [];
+  let p!: PDFPage;
   let y = 0;
-  let inizioRiquadro = 0;
-  const fondo = H - 70;
+  let inizio = 0;
+  let spazioPagina = 0;
   const chiudi = () => {
-    if (!p) return;
-    // il riquadro si disegna sotto al testo: lo si ridisegna a parte
-    const altezza = y - inizioRiquadro + 14;
-    riquadriDaDisegnare.push({ p, top: inizioRiquadro, h: altezza });
+    if (p) riquadri.push({ p, top: inizio, h: y - inizio + 4 });
   };
-  const riquadriDaDisegnare: { p: PDFPage; top: number; h: number }[] = [];
-  const testiDaScrivere: { p: PDFPage; run: () => void }[] = [];
   const nuova = () => {
-    chiudi();
+    if (p) chiudi();
     p = c.doc.addPage([W, H]);
     testata(c, p);
-    const t = titolo(c, p, ["ATTIVITÀ"]);
-    inizioRiquadro = t + 14;
-    y = inizioRiquadro + 18;
+    inizio = titolo(c, p, ["ATTIVITÀ"]) + 14;
+    y = inizio + 18;
+    spazioPagina = FONDO - y;
   };
   nuova();
   for (const b of blocchi) {
-    const alt = (b.titolo ? 20 : 0) + b.righe.length * passo + 12;
-    if (y + Math.min(alt, 80) > fondo) nuova();
+    const alt = altezza(b);
+    // non ci sta qui ma ci starebbe su una pagina nuova: si va a capo pagina
+    if (y + alt > FONDO && alt <= spazioPagina) nuova();
     if (b.titolo) {
-      const pp = p!, yy = y, tt = b.titolo;
-      testiDaScrivere.push({ p: pp, run: () => testo(pp, tt.toUpperCase(), MX + 18, yy, c.f.b, 8.6) });
-      y += 20;
+      const pp = p, yy = y, tt = b.titolo;
+      scritte.push(() => testo(pp, tt.toUpperCase(), MX + 18, yy, c.f.b, 9.2));
+      y += 21;
     }
     for (const r of b.righe) {
-      if (y + passo > fondo) {
-        nuova();
-      }
+      if (y + passo > FONDO) nuova(); // solo per i blocchi più lunghi di una pagina
       if (r) {
-        const pp = p!, yy = y, rr = r;
-        testiDaScrivere.push({ p: pp, run: () => scriviRiga(pp, rr, MX + 18, yy, c.f, size) });
+        const pp = p, yy = y, rr = r;
+        scritte.push(() => scriviRiga(pp, rr, MX + 18, yy, c.f, size));
       }
-      y += r ? passo : passo * 0.7;
+      y += r ? passo : passo * 0.6;
     }
-    y += 12;
+    y += 14;
   }
   chiudi();
-  for (const q of riquadriDaDisegnare) riquadro(q.p, MX, q.top, W - 2 * MX, q.h);
-  for (const t of testiDaScrivere) t.run();
+  for (const q of riquadri) riquadro(q.p, MX, q.top, W - 2 * MX, q.h);
+  for (const s of scritte) s();
 }
 
-/** Un riquadro con un numero: nome, valore grande, spiegazione. */
-function cartaMetrica(c: Ctx, p: PDFPage, m: MetricaReport, x: number, top: number, w: number, h: number) {
+// ── IL CONFRONTO COL MESE PRIMA ─────────────────────────────────────────
+type Confronto = { prima: number; ora: number; mesePrima: string; meseOra: string };
+const MESI_BREVI = ["Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic"];
+const meseBreve = (m: string) => `${MESI_BREVI[+m.slice(5, 7) - 1]} ${m.slice(2, 4)}`;
+
+function confrontoDi(c: Ctx, ch: CanaleReport, id: string, evidenza = false): Confronto | undefined {
+  const prima = c.prima;
+  if (!prima) return undefined;
+  const pc = prima.dati.canali.find(
+    (x) => x.tipo === ch.tipo && x.incluso && (ch.tipo !== "campagna" || x.sottotitolo === ch.sottotitolo),
+  );
+  if (!pc) return undefined;
+  const mOra = evidenza ? ch.inEvidenza : ch.metriche.find((m) => m.id === id);
+  const mPr = evidenza ? pc.inEvidenza : pc.metriche.find((m) => m.id === id);
+  const ora = numeroDi(mOra?.valore);
+  const pr = numeroDi(mPr?.valore);
+  if (ora == null || pr == null) return undefined;
+  return { prima: pr, ora, mesePrima: prima.mese, meseOra: c.report.mese };
+}
+
+/** Le due barre (mese prima / questo mese) e la variazione. */
+function barre(c: Ctx, p: PDFPage, k: Confronto, x: number, top: number, w: number) {
+  const max = Math.max(k.prima, k.ora, 1);
+  const etW = 34;
+  const valW = 46;
+  const barW = w - etW - valW - 8;
+  const righe: [string, number, RGB][] = [
+    [meseBreve(k.mesePrima), k.prima, rgb(0.78, 0.76, 0.72)],
+    [meseBreve(k.meseOra), k.ora, ROSSO],
+  ];
+  righe.forEach(([et, v, col], i) => {
+    const t = top + i * 13;
+    testo(p, et, x, t + 1, c.f.n, 6.8, GRIGIO);
+    p.drawRectangle({ x: x + etW, y: H - t - 8, width: barW, height: 7, color: rgb(0.94, 0.92, 0.88) });
+    p.drawRectangle({ x: x + etW, y: H - t - 8, width: Math.max(1.5, (barW * v) / max), height: 7, color: col });
+    testo(p, testoNumero(v, v % 1 ? 2 : 0), x + w, t + 1, c.f.b, 6.8, NERO, "dx");
+  });
+}
+
+function variazione(k: Confronto): { testo: string; colore: RGB } | null {
+  if (!k.prima) return null;
+  const pct = ((k.ora - k.prima) / k.prima) * 100;
+  if (Math.abs(pct) < 0.1) return { testo: `stabile rispetto a ${meseBreve(k.mesePrima)}`, colore: GRIGIO };
+  return {
+    testo: `${pct > 0 ? "+" : "-"}${testoNumero(Math.abs(pct), 1)}% rispetto a ${meseBreve(k.mesePrima)}`,
+    colore: pct > 0 ? VERDE_SCURO : ROSSO,
+  };
+}
+
+/** Un riquadro con un numero: nome, valore grande, spiegazione e, se c'è
+ *  il mese prima, le barre del confronto. Si adatta all'altezza data. */
+function cartaMetrica(c: Ctx, p: PDFPage, m: MetricaReport, x: number, top: number, w: number, h: number, k?: Confronto) {
   riquadro(p, x, top, w, h);
-  testoAdatta(p, m.nome, x + 10, top + 10, c.f.n, 10, w - 90);
-  testoAdatta(p, m.valore || "-", x + w - 10, top + 8, c.f.b, 20, 90, NERO, "dx");
+  const grande = h >= 120;
+  const enorme = h >= 175;
+  testoAdatta(p, m.nome, x + 14, top + 14, c.f.n, enorme ? 13 : grande ? 11.5 : 10.5, w - 130);
+  testoAdatta(p, m.valore || "-", x + w - 14, top + 10, c.f.b, enorme ? 32 : grande ? 26 : 21, 130, NERO, "dx");
+  let y = top + (enorme ? 54 : grande ? 44 : 36);
   if (m.descrizione) {
-    const righe = aCapo(m.descrizione, c.f, 6.3, w - 20).slice(0, 4);
-    righe.forEach((r, i) => scriviRiga(p, r, x + 10, top + 32 + i * 8.5, c.f, 6.3, GRIGIO));
+    const size = enorme ? 8.6 : grande ? 7.4 : 6.8;
+    const righe = aCapo(m.descrizione, c.f, size, w - 28).slice(0, enorme ? 4 : 3);
+    righe.forEach((r, i) => scriviRiga(p, r, x + 14, y + i * (size + 2.6), c.f, size, GRIGIO));
+    y += righe.length * (size + 2.6) + 6;
+  }
+  if (k && h - (y - top) >= 42) {
+    const v = variazione(k);
+    if (v) testo(p, v.testo, x + 12, top + h - 44, c.f.b, 7.4, v.colore);
+    barre(c, p, k, x + 12, top + h - 30, w - 24);
+  } else if (k) {
+    const v = variazione(k);
+    if (v) testo(p, v.testo, x + 12, top + h - 14, c.f.b, 7, v.colore);
   }
 }
 
-/** La pagina di un canale (Instagram, LinkedIn, GBP, Brevo, campagna…). */
+const haValori = (ch: CanaleReport) =>
+  !!ch.inEvidenza?.valore.trim() || ch.metriche.some((m) => m.valore.trim()) || !!ch.newsletter?.length;
+
+/** La pagina di un canale (Instagram, LinkedIn, GBP, Brevo, campagna…):
+ *  i riquadri si allargano fino a riempire la pagina. */
 function paginaCanale(c: Ctx, ch: CanaleReport) {
+  if (!haValori(ch)) return;
   const p = c.doc.addPage([W, H]);
   testata(c, p);
   // «REPORT SOCIAL META» → «REPORT» / «SOCIAL META», come nei report Canva
   const nere = /^REPORT\s+/i.test(ch.titolo) ? ["REPORT", ch.titolo.replace(/^REPORT\s+/i, "")] : [ch.titolo];
   let y = titolo(c, p, nere, ch.sottotitolo, 125);
   // il riquadro in evidenza (follower) in alto a destra
-  if (ch.inEvidenza) {
-    const x = W - MX - 150, top = 118;
-    riquadro(p, x, top, 150, 118);
-    icona(c, p, ch.tipo, x + 75, top - 2, 19);
-    testo(p, ch.inEvidenza.nome, x + 75, top + 26, c.f.n, 10, NERO, "centro");
-    aCapo(ch.inEvidenza.descrizione ?? "", c.f, 6, 120)
+  if (ch.inEvidenza?.valore.trim()) {
+    const bw = 160, x = W - MX - bw, top = 116;
+    riquadro(p, x, top, bw, 128);
+    icona(c, p, ch.tipo, x + bw / 2, top - 2, 19);
+    testo(p, ch.inEvidenza.nome, x + bw / 2, top + 26, c.f.n, 10.5, NERO, "centro");
+    aCapo(ch.inEvidenza.descrizione ?? "", c.f, 6.3, bw - 24)
       .slice(0, 2)
       .forEach((r, i) => {
-        const w = r.reduce((t, z) => t + larg(z.testo, z.grassetto ? c.f.b : c.f.n, 6), 0);
-        scriviRiga(p, r, x + 75 - w / 2, top + 41 + i * 7.5, c.f, 6, GRIGIO);
+        const w = r.reduce((t, z) => t + larg(z.testo, z.grassetto ? c.f.b : c.f.n, 6.3), 0);
+        scriviRiga(p, r, x + bw / 2 - w / 2, top + 41 + i * 8, c.f, 6.3, GRIGIO);
       });
-    testoAdatta(p, ch.inEvidenza.valore || "-", x + 75, top + 62, c.f.b, 22, 130, NERO, "centro");
-    testo(p, "Totale", x + 75, top + 90, c.f.n, 6.5, GRIGIO, "centro");
+    testoAdatta(p, ch.inEvidenza.valore, x + bw / 2, top + 62, c.f.b, 26, bw - 20, NERO, "centro");
+    const k = confrontoDi(c, ch, ch.inEvidenza.id, true);
+    const diff = k ? k.ora - k.prima : 0;
+    testo(
+      p,
+      k && diff ? `${diff > 0 ? "+" : "-"}${testoNumero(Math.abs(diff))} rispetto a ${meseBreve(k.mesePrima)}` : "Totale",
+      x + bw / 2, top + 96, k && diff ? c.f.b : c.f.n, 7, k && diff ? (diff > 0 ? VERDE_SCURO : ROSSO) : GRIGIO, "centro",
+    );
   } else {
     icona(c, p, ch.tipo, W - MX - 25, 140, 20);
   }
-  y = Math.max(y + 18, ch.inEvidenza ? 252 : y + 18);
-  // «Periodo: Settembre 2026»
+  y = Math.max(y + 18, ch.inEvidenza?.valore.trim() ? 262 : y + 18);
   const etichetta = "Periodo: ";
-  testo(p, etichetta, MX, y, c.f.n, 11);
-  testo(p, ch.periodo, MX + larg(etichetta, c.f.n, 11), y, c.f.b, 11);
-  y += 26;
-  // la griglia dei numeri, due per riga
+  testo(p, etichetta, MX, y, c.f.n, 11.5);
+  testo(p, ch.periodo, MX + larg(etichetta, c.f.n, 11.5), y, c.f.b, 11.5);
+  y += 28;
+
+  // la griglia dei numeri, due per riga (il dispari in fondo prende tutta la riga)
   const gap = 12;
-  const cw = (W - 2 * MX - gap) / 2;
-  const chh = 92;
+  const pieno = W - 2 * MX;
+  const cw = (pieno - gap) / 2;
   const visibili = ch.metriche.filter((m) => m.valore.trim());
+  const demo = !!(ch.uomini?.trim() || ch.donne?.trim());
+  const altDemo = demo ? 96 : 0;
+  const righe = Math.ceil(visibili.length / 2);
+  const spazio = FONDO - y - altDemo - (demo ? gap : 0);
+  const chh = righe ? Math.max(92, Math.min(235, (spazio - gap * (righe - 1)) / righe)) : 0;
   visibili.forEach((m, i) => {
-    const col = i % 2;
     const row = Math.floor(i / 2);
-    cartaMetrica(c, p, m, MX + col * (cw + gap), y + row * (chh + gap), cw, chh);
+    const col = i % 2;
+    const ultimoDispari = i === visibili.length - 1 && visibili.length % 2 === 1;
+    const x = MX + (ultimoDispari ? 0 : col * (cw + gap));
+    cartaMetrica(c, p, m, x, y + row * (chh + gap), ultimoDispari ? pieno : cw, chh, confrontoDi(c, ch, m.id));
   });
-  y += Math.ceil(visibili.length / 2) * (chh + gap);
-  // demografia
-  if (ch.uomini?.trim() || ch.donne?.trim()) {
-    riquadro(p, MX, y, W - 2 * MX, 70);
-    testo(p, "Demografia del pubblico", MX + 12, y + 10, c.f.n, 10);
+  y += righe * (chh + gap);
+
+  // la demografia, con le barre uomini/donne
+  if (demo) {
+    riquadro(p, MX, y, pieno, altDemo);
+    testo(p, "Demografia del pubblico", MX + 12, y + 12, c.f.n, 11);
     aCapo(
       "I dati demografici aggregati si basano sulle informazioni relative a età e genere che gli utenti forniscono nei propri profili Facebook e Instagram.",
-      c.f, 6.3, 200,
-    ).forEach((r, i) => scriviRiga(p, r, MX + 12, y + 26 + i * 8.5, c.f, 6.3));
-    testo(p, `${ch.uomini || "-"}`, MX + 260, y + 20, c.f.b, 18);
-    testo(p, "Uomini", MX + 260, y + 44, c.f.n, 8, GRIGIO);
-    testo(p, `${ch.donne || "-"}`, MX + 370, y + 20, c.f.b, 18);
-    testo(p, "Donne", MX + 370, y + 44, c.f.n, 8, GRIGIO);
-    y += 82;
+      c.f, 7, 200,
+    ).forEach((r, i) => scriviRiga(p, r, MX + 12, y + 30 + i * 9.5, c.f, 7));
+    const u = numeroDi(ch.uomini) ?? 0;
+    const dn = numeroDi(ch.donne) ?? 0;
+    const bx = MX + 250, bw = pieno - 262;
+    ([["Uomini", ch.uomini, u, ROSSO], ["Donne", ch.donne, dn, rgb(0.55, 0.55, 0.55)]] as const).forEach(([et, v, n, col], i) => {
+      const t = y + 18 + i * 34;
+      testo(p, et, bx, t, c.f.n, 8.5, GRIGIO);
+      testo(p, v || "-", bx + bw, t - 2, c.f.b, 14, NERO, "dx");
+      p.drawRectangle({ x: bx, y: H - t - 22, width: bw, height: 8, color: rgb(0.94, 0.92, 0.88) });
+      p.drawRectangle({ x: bx, y: H - t - 22, width: Math.max(1.5, (bw * Math.min(n, 100)) / 100), height: 8, color: col });
+    });
   }
-  // Brevo: le newsletter, tre per riga, su pagine nuove se servono
   if (ch.newsletter?.length) paginaNewsletter(c, ch);
 }
 
+/** Le singole newsletter: tre per pagina, una newsletter non si spezza mai. */
 function paginaNewsletter(c: Ctx, ch: CanaleReport) {
-  const per = 3;
   const elenco = ch.newsletter ?? [];
+  const pagine = Math.ceil(elenco.length / 3);
+  const per = Math.max(1, Math.ceil(elenco.length / Math.max(pagine, 1)));
   for (let i = 0; i < elenco.length; i += per) {
     const p = c.doc.addPage([W, H]);
     testata(c, p);
-    const y = titolo(c, p, [ch.titolo], ch.sottotitolo, 125) + 22;
+    const y = titolo(c, p, ["REPORT NEWSLETTER"], ch.sottotitolo, 125) + 24;
     const gruppo = elenco.slice(i, i + per);
     const gap = 12;
-    const cw = (W - 2 * MX - gap * (per - 1)) / per;
+    const cw = (W - 2 * MX - gap * (Math.max(per, 2) - 1)) / Math.max(per, 2);
+    const maxMetriche = Math.max(...gruppo.map((n) => n.metriche.filter((m) => m.valore.trim()).length), 1);
+    const hh = Math.max(64, Math.min(96, (FONDO - y - 24 - 8 * (maxMetriche - 1)) / maxMetriche));
     gruppo.forEach((n, k) => {
       const x = MX + k * (cw + gap);
-      testoAdatta(p, n.nome, x + 4, y, c.f.b, 11, cw - 8);
-      n.metriche.forEach((m, j) => {
-        const top = y + 20 + j * 72;
-        riquadro(p, x, top, cw, 64);
-        testoAdatta(p, m.nome, x + 8, top + 8, c.f.n, 9, cw - 16);
-        testoAdatta(p, m.valore || "-", x + 8, top + 24, c.f.b, 17, cw - 16);
-        if (m.descrizione)
-          aCapo(m.descrizione, c.f, 5.8, cw - 16)
-            .slice(0, 2)
-            .forEach((r, z) => scriviRiga(p, r, x + 8, top + 46 + z * 7, c.f, 5.8));
-      });
+      testoAdatta(p, n.nome, x + 4, y, c.f.b, 12, cw - 8);
+      n.metriche
+        .filter((m) => m.valore.trim())
+        .forEach((m, j) => {
+          const top = y + 22 + j * (hh + 8);
+          riquadro(p, x, top, cw, hh);
+          testoAdatta(p, m.nome, x + 10, top + 10, c.f.n, 9.5, cw - 20);
+          testoAdatta(p, m.valore, x + 10, top + 26, c.f.b, 20, cw - 20);
+          if (m.descrizione)
+            aCapo(m.descrizione, c.f, 6.3, cw - 20)
+              .slice(0, 3)
+              .forEach((r, z) => scriviRiga(p, r, x + 10, top + 52 + z * 8, c.f, 6.3));
+        });
     });
   }
 }
 
-/** RISULTATI E IMPATTI: un riquadro per canale social + il trend verde. */
+/** RISULTATI E IMPATTI: un riquadro per canale social + il trend verde,
+ *  grandi abbastanza da riempire la pagina. */
 function risultati(c: Ctx) {
-  const canali = canaliRisultati(c.report.dati).slice(0, 4);
+  const canali = canaliRisultati(c.report.dati).filter(haValori).slice(0, 4);
   if (!canali.length) return;
   const p = c.doc.addPage([W, H]);
   testata(c, p);
   let y = titolo(c, p, ["REPORT", "RISULTATI E IMPATTI"], undefined, 125);
   y += 6;
   const etichetta = "Periodo: ";
-  testo(p, etichetta, MX, y, c.f.n, 11);
-  testo(p, meseReport(c.report.mese), MX + larg(etichetta, c.f.n, 11), y, c.f.b, 11);
-  y += 46;
+  testo(p, etichetta, MX, y, c.f.n, 11.5);
+  testo(p, meseReport(c.report.mese), MX + larg(etichetta, c.f.n, 11.5), y, c.f.b, 11.5);
+  y += 50;
   const n = canali.length;
   const gap = 14;
   const cw = (W - 2 * MX - gap * (n - 1)) / n;
+  const trendDi = (ch: CanaleReport) =>
+    (c.report.dati.trend.find((t) => t.canaleId === ch.id)?.righe ?? []).filter((r) => r.trim());
+  const maxRighe = Math.max(0, ...canali.map((ch) => trendDi(ch).length));
+  const altTrend = maxRighe ? 84 + maxRighe * 15 : 0;
+  const altCarta = Math.max(250, Math.min(450, FONDO - y - (altTrend ? altTrend + 18 : 0)));
   canali.forEach((ch, i) => {
     const x = MX + i * (cw + gap);
-    const voci = [ch.inEvidenza, ...ch.metriche.filter((m) => m.id !== "nuovi")].filter(
-      (m): m is MetricaReport => !!m && !!m.valore.trim(),
-    ).slice(0, 3);
-    riquadro(p, x, y, cw, 210);
-    icona(c, p, ch.tipo, x + cw / 2, y - 2, 19);
+    const voci = [ch.inEvidenza, ...ch.metriche.filter((m) => m.id !== "nuovi")]
+      .filter((m): m is MetricaReport => !!m && !!m.valore.trim())
+      .slice(0, 3);
+    riquadro(p, x, y, cw, altCarta);
+    icona(c, p, ch.tipo, x + cw / 2, y - 2, 20);
+    const passo = (altCarta - 40) / Math.max(voci.length, 1);
     voci.forEach((m, k) => {
-      const top = y + 30 + k * 60;
-      testoAdatta(p, m.nome.replace(" con i contenuti", ""), x + cw / 2, top, c.f.n, 10, cw - 12, NERO, "centro");
-      testoAdatta(p, m.valore, x + cw / 2, top + 14, c.f.b, 19, cw - 12, NERO, "centro");
-      testo(p, "Totale", x + cw / 2, top + 37, c.f.n, 6, GRIGIO, "centro");
+      const top = y + 34 + k * passo;
+      testoAdatta(p, m.nome.replace(" con i contenuti", ""), x + cw / 2, top, c.f.n, 11, cw - 14, NERO, "centro");
+      testoAdatta(p, m.valore, x + cw / 2, top + 16, c.f.b, n > 3 ? 20 : 25, cw - 14, NERO, "centro");
+      const conf = confrontoDi(c, ch, m.id, m === ch.inEvidenza);
+      const v = conf && variazione(conf);
+      testoAdatta(p, v ? v.testo : "Totale", x + cw / 2, top + (n > 3 ? 40 : 46), v ? c.f.b : c.f.n, 6.8, cw - 12, v ? v.colore : GRIGIO, "centro");
     });
     // il riquadro verde
-    const tr = c.report.dati.trend.find((t) => t.canaleId === ch.id);
-    const righe = (tr?.righe ?? []).filter((r) => r.trim());
+    const righe = trendDi(ch);
     if (righe.length) {
-      const top = y + 226;
-      const h = 58 + righe.length * 11;
-      riquadro(p, x, top, cw, h, VERDE, null);
-      // la freccia del trend
+      const top = y + altCarta + 18;
+      const tr = c.report.dati.trend.find((t) => t.canaleId === ch.id);
+      riquadro(p, x, top, cw, altTrend, VERDE, null);
       p.drawSvgPath("M 0 0 L 8 -7 L 13 -2 L 22 -11 M 17 -11 L 22 -11 L 22 -6", {
-        x: x + 12, y: H - top - 22, borderColor: NERO, borderWidth: 2,
+        x: x + 12, y: H - top - 24, borderColor: NERO, borderWidth: 2,
       });
-      testoAdatta(p, tr?.titolo || "Trend in crescita", x + 40, top + 12, c.f.b, 12, cw - 48);
-      aCapo(introTrend(ch), c.f, 7.5, cw - 24)
-        .slice(0, 2)
-        .forEach((r, z) => scriviRiga(p, r, x + 12, top + 36 + z * 9, c.f, 7.5, NERO));
-      righe.forEach((r, z) => testoAdatta(p, r, x + 12, top + 50 + z * 11, c.f.b, 8, cw - 24));
+      testoAdatta(p, tr?.titolo || "Trend in crescita", x + 40, top + 13, c.f.b, 13, cw - 48);
+      const intro = aCapo(introTrend(ch), c.f, 8.2, cw - 24).slice(0, 2);
+      intro.forEach((r, z) => scriviRiga(p, r, x + 12, top + 40 + z * 10, c.f, 8.2, NERO));
+      righe.forEach((r, z) => testoAdatta(p, r, x + 12, top + 44 + intro.length * 10 + z * 14, c.f.b, 9.2, cw - 24));
     }
   });
 }
 
-/** CONSIGLI DEGLI ESPERTI + INSIDE SCALAWEB. */
+/** CONSIGLI DEGLI ESPERTI + INSIDE SCALAWEB: se insieme non ci stanno,
+ *  Inside Scalaweb va intero sulla pagina dopo (mai spezzato). */
 function consigli(c: Ctx, inside: PDFImage[]) {
-  const p = c.doc.addPage([W, H]);
+  let p = c.doc.addPage([W, H]);
   testata(c, p);
   let y = titolo(c, p, ["CONSIGLI DEGLI ESPERTI"], undefined, 118) + 10;
   const k = c.report.dati.consiglio;
+  const lt = W - 2 * MX - 28;
   if (k && (k.testo.trim() || k.titolo.trim())) {
-    const lt = W - 2 * MX - 28;
-    const righe = righeDi(k.testo, c.f, 7.8, lt);
+    const size = 9;
+    const passo = size * 1.45;
+    const righe = righeDi(k.testo, c.f, size, lt);
     const ev = (k.evidenza ?? "").trim();
     const ch = (k.chiusura ?? "").trim();
-    const h = 22 + (k.titolo ? 18 : 0) + righe.length * 11 + (ev ? 22 : 0) + (ch ? 16 : 0) + 6;
+    const altTesto = righe.reduce((t, r) => t + (r ? passo : passo * 0.6), 0);
+    const h = 26 + (k.titolo ? 22 : 0) + altTesto + (ev ? 28 : 0) + (ch ? 20 : 0) + 6;
     riquadro(p, MX, y, W - 2 * MX, h);
-    let yy = y + 14;
+    let yy = y + 16;
     if (k.titolo) {
-      testoAdatta(p, k.titolo, MX + 14, yy, c.f.b, 10, lt, ROSSO);
-      yy += 18;
+      testoAdatta(p, k.titolo, MX + 14, yy, c.f.b, 12, lt, ROSSO);
+      yy += 22;
     }
     for (const r of righe) {
-      if (r) scriviRiga(p, r, MX + 14, yy, c.f, 7.8);
-      yy += r ? 11 : 6;
+      if (r) scriviRiga(p, r, MX + 14, yy, c.f, size);
+      yy += r ? passo : passo * 0.6;
     }
     if (ev) {
-      yy += 6;
-      testoAdatta(p, ev, MX + 14, yy, c.f.b, 10, lt, ROSSO);
-      yy += 16;
+      yy += 8;
+      testoAdatta(p, ev, MX + 14, yy, c.f.b, 12, lt, ROSSO);
+      yy += 20;
     }
     if (ch) {
-      yy += 2;
-      testoAdatta(p, ch, MX + 14, yy, c.f.n, 7.8, lt, NERO);
+      yy += 4;
+      testoAdatta(p, ch, MX + 14, yy, c.f.n, 9, lt, NERO);
     }
-    y += h + 26;
+    y += h + 28;
   }
-  // INSIDE SCALAWEB
+  // INSIDE SCALAWEB: 34 di titolo + il riquadro
+  const hBox = 330;
+  if (y + 34 + hBox > FONDO) {
+    p = c.doc.addPage([W, H]);
+    testata(c, p);
+    y = 118;
+  }
   testo(p, "INSIDE SCALAWEB", MX, y, c.f.b, 23);
   y += 34;
-  const hBox = 300;
   riquadro(p, MX, y, W - 2 * MX, hBox);
   const intro =
     "Il nostro obiettivo non è soltanto gestire i contenuti, ma essere un partner stabile, riconoscibile e orientato alla crescita del brand.";
-  aCapo(intro, c.f, 7.8, W - 2 * MX - 28).forEach((r, i) => scriviRiga(p, r, MX + 14, y + 14 + i * 10.5, c.f, 7.8));
+  const ri = aCapo(intro, c.f, 9, lt);
+  ri.forEach((r, i) => scriviRiga(p, r, MX + 14, y + 16 + i * 13, c.f, 9));
   const iw = (W - 2 * MX - 28 - 2 * 14) / 3;
+  const iTop = y + 24 + ri.length * 13;
   inside.forEach((im, i) => {
-    const ih = Math.min(190, (iw * im.height) / im.width);
+    const ih = Math.min(205, (iw * im.height) / im.width);
     const x = MX + 14 + i * (iw + 14);
-    p.drawRectangle({ x: x - 1, y: H - (y + 44) - ih - 1, width: iw + 2, height: ih + 2, color: BIANCO, borderColor: BORDO, borderWidth: 0.6 });
-    p.drawImage(im, { x, y: H - (y + 44) - ih, width: iw, height: ih });
+    p.drawRectangle({ x: x - 1, y: H - iTop - ih - 1, width: iw + 2, height: ih + 2, color: BIANCO, borderColor: BORDO, borderWidth: 0.6 });
+    p.drawImage(im, { x, y: H - iTop - ih, width: iw, height: ih });
   });
   const fine =
     "Sulle nostre pagine social puoi restare sempre aggiornato sul nostro approccio e sulle nuove opportunità digitali.";
-  aCapo(fine, c.f, 7.8, W - 2 * MX - 28).forEach((r, i) => scriviRiga(p, r, MX + 14, y + 248 + i * 10.5, c.f, 7.8));
-  testo(p, "@scalaweb_official", W / 2, y + 276, c.f.b, 8, NERO, "centro");
+  const rf = aCapo(fine, c.f, 9, lt);
+  rf.forEach((r, i) => scriviRiga(p, r, MX + 14, y + hBox - 46 + i * 13, c.f, 9));
+  testo(p, "@scalaweb_official", W / 2, y + hBox - 18, c.f.b, 9, NERO, "centro");
 }
 
 function chiusura(c: Ctx, sw: PDFImage) {
@@ -539,7 +709,10 @@ async function immagine(doc: PDFDocument, url: string): Promise<PDFImage> {
 }
 
 /** Prepara il PDF del report. `bozza`: scritta «BOZZA» su ogni pagina. */
-export async function generaReportMensilePdf(report: ReportMensile, opz: { bozza?: boolean } = {}): Promise<Uint8Array> {
+export async function generaReportMensilePdf(
+  report: ReportMensile,
+  opz: { bozza?: boolean; prima?: ReportMensile } = {},
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`Report ${meseReport(report.mese)} — ${report.dati.intestazione}`);
   doc.setAuthor("Scalaweb");
@@ -556,7 +729,7 @@ export async function generaReportMensilePdf(report: ReportMensile, opz: { bozza
     immagine(doc, "/report-mensile/inside-2.jpg"),
     immagine(doc, "/report-mensile/inside-3.jpg"),
   ]);
-  const c: Ctx = { doc, f, logo, report };
+  const c: Ctx = { doc, f, logo, report, prima: opz.prima };
 
   await copertina(c, foto, logoChiaro);
   attivita(c);

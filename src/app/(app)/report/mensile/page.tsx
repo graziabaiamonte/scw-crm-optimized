@@ -423,7 +423,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
     setLavoro("Preparo il PDF…");
     try {
       const { generaReportMensilePdf } = await import("@/lib/report-mensile-pdf");
-      const byte = await generaReportMensilePdf({ ...report, dati }, { bozza: bozzaPdf });
+      const byte = await generaReportMensilePdf({ ...report, dati }, { bozza: bozzaPdf, prima });
       const url = URL.createObjectURL(new Blob([byte as BlobPart], { type: "application/pdf" }));
       const a = document.createElement("a");
       a.href = url;
@@ -453,7 +453,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
     setErrore(null);
     try {
       const { generaReportMensilePdf } = await import("@/lib/report-mensile-pdf");
-      const byte = await generaReportMensilePdf({ ...report, dati });
+      const byte = await generaReportMensilePdf({ ...report, dati }, { prima });
       let bin = "";
       const passo = 0x8000;
       for (let i = 0; i < byte.length; i += passo) bin += String.fromCharCode(...byte.subarray(i, i + passo));
