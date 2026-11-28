@@ -50,7 +50,12 @@ import {
   type MetricaReport,
   type ReportMensile,
   type TipoCanale,
+  pctCrescita,
+  previstoSim,
+  propostaCrescita,
+  type CrescitaReport,
 } from "@/lib/report-mensili-store";
+import { useSituazioni } from "@/lib/situazioni-store";
 
 export default function Pagina() {
   return (
@@ -598,6 +603,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
       <SezioneAttivita dati={dati} set={set} bloccato={bloccato} />
       <SezioneCanali dati={dati} set={set} bloccato={bloccato} mese={mese} />
       <SezioneTrend dati={dati} set={set} bloccato={bloccato} prima={prima} />
+      <SezioneCrescita dati={dati} set={set} bloccato={bloccato} mese={mese} aziendaId={aziendaId} />
       <SezioneConsiglio dati={dati} set={set} bloccato={bloccato} />
 
       {/* la barra in fondo: salva e i passaggi di stato */}
@@ -1119,6 +1125,158 @@ function SezioneConsiglio({ dati, set, bloccato }: PropsSezione) {
       <Campo etichetta="Frase finale">
         <input value={k.chiusura ?? ""} disabled={bloccato} onChange={(e) => cambia({ chiusura: e.target.value })} className="input" />
       </Campo>
+    </Sezione>
+  );
+}
+
+/** LA CRESCITA DA QUANDO SIAMO INSIEME + SIMULAZIONE (28/11/2026): pagina
+ *  facoltativa prima dei consigli. Si decide report per report se metterla. */
+function SezioneCrescita({ dati, set, bloccato, mese, aziendaId }: PropsSezione & { mese: string; aziendaId: string }) {
+  const reports = useReportMensili().filter((r) => r.aziendaId === aziendaId);
+  const situazione = useSituazioni().find((s) => s.aziendaId === aziendaId);
+  const k = dati.crescita;
+  const proponi = () => set({ crescita: propostaCrescita(dati, mese, reports, situazione?.dati) });
+  const cambia = (patch: Partial<CrescitaReport>) => {
+    if (k) set({ crescita: { ...k, ...patch } });
+  };
+  return (
+    <Sezione
+      titolo="La crescita da quando siamo insieme (pagina facoltativa)"
+      destra={
+        !bloccato && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-sm">
+              <input
+                type="checkbox"
+                checked={!!k?.incluso}
+                onChange={(e) => {
+                  if (k) cambia({ incluso: e.target.checked });
+                  else if (e.target.checked) proponi();
+                }}
+              />
+              Inserisci questa pagina nel report
+            </label>
+            {k && (
+              <button
+                type="button"
+                onClick={proponi}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-sm hover:bg-slate-50"
+              >
+                <RefreshCw className="h-4 w-4" /> Ricalcola
+              </button>
+            )}
+          </div>
+        )
+      }
+    >
+      <p className="text-xs text-slate-500">
+        Prima dei consigli: i numeri del primo mese che conosciamo a confronto con quelli di oggi, e una simulazione
+        di come possono crescere con la proposta del consiglio. Il punto di partenza viene dalla Situazione del
+        cliente (i report di Canva) o dal primo report fatto nel CRM. Tutto si può correggere.
+      </p>
+      {k?.incluso && (
+        <div className="space-y-3">
+          <Campo etichetta="Frase d'apertura">
+            <input value={k.intro ?? ""} disabled={bloccato} onChange={(e) => cambia({ intro: e.target.value })} className="input text-sm" />
+          </Campo>
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-slate-600">La crescita</p>
+            {k.righe.length === 0 && (
+              <p className="text-xs text-amber-700">
+                Il CRM non conosce ancora i numeri dei mesi passati di questo cliente: aggiungi le righe a mano.
+              </p>
+            )}
+            {k.righe.map((r) => {
+              const pct = pctCrescita(r.da, r.a);
+              const camb = (p: Partial<typeof r>) => cambia({ righe: k.righe.map((x) => (x.id === r.id ? { ...x, ...p } : x)) });
+              return (
+                <div key={r.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <input value={r.nome} disabled={bloccato} onChange={(e) => camb({ nome: e.target.value })} className="input w-64 py-1 text-xs" />
+                  <span className="text-xs text-slate-500">da</span>
+                  <input value={r.da} disabled={bloccato} onChange={(e) => camb({ da: e.target.value })} className="input w-24 py-1 text-xs" />
+                  <input
+                    type="month"
+                    value={r.meseDa ?? ""}
+                    disabled={bloccato}
+                    onChange={(e) => camb({ meseDa: e.target.value })}
+                    className="input w-36 py-1 text-xs"
+                  />
+                  <span className="text-xs text-slate-500">a oggi</span>
+                  <input value={r.a} disabled={bloccato} onChange={(e) => camb({ a: e.target.value })} className="input w-24 py-1 text-xs" />
+                  {pct != null && (
+                    <span className={cn("text-xs font-semibold", pct >= 0 ? "text-emerald-700" : "text-red-600")}>
+                      {pct >= 0 ? "+" : ""}
+                      {testoNumero(pct, 1)}%
+                    </span>
+                  )}
+                  {!bloccato && (
+                    <button type="button" onClick={() => cambia({ righe: k.righe.filter((x) => x.id !== r.id) })} className="text-slate-300 hover:text-red-600">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {!bloccato && (
+              <button
+                type="button"
+                onClick={() =>
+                  cambia({ righe: [...k.righe, { id: crypto.randomUUID().slice(0, 6), tipo: "instagram", nome: "Nuovo numero", da: "", a: "" }] })
+                }
+                className="rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
+              >
+                + Aggiungi una riga
+              </button>
+            )}
+          </div>
+          <div className="space-y-2 rounded-lg border border-red-100 bg-red-50/40 p-3">
+            <p className="text-xs font-semibold text-slate-600">La simulazione</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Campo etichetta="Titolo">
+                <input value={k.simTitolo ?? ""} disabled={bloccato} onChange={(e) => cambia({ simTitolo: e.target.value })} className="input text-sm" />
+              </Campo>
+              <Campo etichetta="In quanto tempo">
+                <input value={k.simOrizzonte ?? ""} disabled={bloccato} onChange={(e) => cambia({ simOrizzonte: e.target.value })} className="input text-sm" />
+              </Campo>
+            </div>
+            <Campo etichetta="Testo">
+              <textarea value={k.simTesto ?? ""} disabled={bloccato} onChange={(e) => cambia({ simTesto: e.target.value })} rows={2} className="input text-sm" />
+            </Campo>
+            {k.sim.map((r) => {
+              const camb = (p: Partial<typeof r>) => cambia({ sim: k.sim.map((x) => (x.id === r.id ? { ...x, ...p } : x)) });
+              return (
+                <div key={r.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <input value={r.nome} disabled={bloccato} onChange={(e) => camb({ nome: e.target.value })} className="input w-64 py-1 text-xs" />
+                  <span className="text-xs text-slate-500">oggi</span>
+                  <input value={r.oggi} disabled={bloccato} onChange={(e) => camb({ oggi: e.target.value })} className="input w-24 py-1 text-xs" />
+                  <span className="text-xs text-slate-500">crescita stimata +</span>
+                  <input value={r.pct} disabled={bloccato} onChange={(e) => camb({ pct: e.target.value })} className="input w-16 py-1 text-xs" />
+                  <span className="text-xs text-slate-500">%</span>
+                  <span className="text-xs font-semibold text-red-700">→ {previstoSim(r) || "—"}</span>
+                  {!bloccato && (
+                    <button type="button" onClick={() => cambia({ sim: k.sim.filter((x) => x.id !== r.id) })} className="text-slate-300 hover:text-red-600">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {!bloccato && k.sim.length < 6 && (
+              <button
+                type="button"
+                onClick={() => cambia({ sim: [...k.sim, { id: crypto.randomUUID().slice(0, 6), nome: "Nuovo numero", oggi: "", pct: "20" }] })}
+                className="rounded-lg border border-dashed border-slate-300 px-2 py-1 text-xs text-slate-500 hover:bg-white"
+              >
+                + Aggiungi una riga
+              </button>
+            )}
+            <p className="text-[11px] text-slate-500">
+              Nel PDF sotto la simulazione si stampa: «Stima indicativa: i risultati dipendono dal mercato e dalle scelte
+              condivise insieme».
+            </p>
+          </div>
+        </div>
+      )}
     </Sezione>
   );
 }

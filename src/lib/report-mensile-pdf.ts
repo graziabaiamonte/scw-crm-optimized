@@ -11,6 +11,8 @@ import {
   canaliRisultati,
   introTrend,
   meseReport,
+  pctCrescita,
+  previstoSim,
   numeroDi,
   testoNumero,
   pezziGrassetto,
@@ -394,20 +396,20 @@ function confrontoDi(c: Ctx, ch: CanaleReport, id: string, evidenza = false): Co
 }
 
 /** Le due barre (mese prima / questo mese) e la variazione. */
-function barre(c: Ctx, p: PDFPage, k: Confronto, x: number, top: number, w: number) {
+function barre(c: Ctx, p: PDFPage, k: Confronto, x: number, top: number, w: number, etichette?: [string, string], alto = 7) {
   const max = Math.max(k.prima, k.ora, 1);
-  const etW = 34;
+  const etW = etichette ? 40 : 34;
   const valW = 46;
   const barW = w - etW - valW - 8;
   const righe: [string, number, RGB][] = [
-    [meseBreve(k.mesePrima), k.prima, rgb(0.78, 0.76, 0.72)],
-    [meseBreve(k.meseOra), k.ora, ROSSO],
+    [etichette?.[0] ?? meseBreve(k.mesePrima), k.prima, rgb(0.78, 0.76, 0.72)],
+    [etichette?.[1] ?? meseBreve(k.meseOra), k.ora, ROSSO],
   ];
   righe.forEach(([et, v, col], i) => {
-    const t = top + i * 13;
+    const t = top + i * (alto + 6);
     testo(p, et, x, t + 1, c.f.n, 6.8, GRIGIO);
-    p.drawRectangle({ x: x + etW, y: H - t - 8, width: barW, height: 7, color: rgb(0.94, 0.92, 0.88) });
-    p.drawRectangle({ x: x + etW, y: H - t - 8, width: Math.max(1.5, (barW * v) / max), height: 7, color: col });
+    p.drawRectangle({ x: x + etW, y: H - t - alto - 1, width: barW, height: alto, color: rgb(0.94, 0.92, 0.88) });
+    p.drawRectangle({ x: x + etW, y: H - t - alto - 1, width: Math.max(1.5, (barW * v) / max), height: alto, color: col });
     testo(p, testoNumero(v, v % 1 ? 2 : 0), x + w, t + 1, c.f.b, 6.8, NERO, "dx");
   });
 }
@@ -616,6 +618,113 @@ function risultati(c: Ctx) {
   });
 }
 
+/** LA CRESCITA DA QUANDO SIAMO INSIEME + SIMULAZIONE (28/11/2026): pagina
+ *  facoltativa prima dei consigli. In alto i numeri del primo mese contro
+ *  quelli di oggi, sotto la simulazione con la proposta del consiglio. Se
+ *  la simulazione non ci sta intera, va sulla pagina dopo (mai spezzata). */
+function paginaCrescita(c: Ctx) {
+  const k = c.report.dati.crescita;
+  if (!k) return;
+  const righe = k.righe.filter((r) => r.da.trim() && r.a.trim());
+  const sim = k.sim.filter((r) => r.oggi.trim() && previstoSim(r));
+  if (!righe.length && !sim.length) return;
+  let p = c.doc.addPage([W, H]);
+  testata(c, p);
+  let y = titolo(c, p, ["LA TUA CRESCITA"], "DA QUANDO SIAMO INSIEME", 120) + 12;
+  const pieno = W - 2 * MX;
+  if (k.intro?.trim()) {
+    const ri = aCapo(k.intro, c.f, 10, pieno);
+    ri.forEach((r, i) => scriviRiga(p, r, MX, y + i * 14, c.f, 10, NERO));
+    y += ri.length * 14 + 12;
+  }
+
+  // l'altezza della simulazione, per sapere se ci sta sotto
+  const lt = pieno - 28;
+  const simTesto = k.simTesto?.trim() ? aCapo(k.simTesto, c.f, 8.8, lt) : [];
+  const altSim = sim.length ? 54 + simTesto.length * 12.5 + sim.length * 52 + 26 : 0;
+
+  // LA CRESCITA: riquadri due per riga
+  if (righe.length) {
+    const gap = 12;
+    const cw = (pieno - gap) / 2;
+    const nRighe = Math.ceil(righe.length / 2);
+    const spazio = FONDO - y - (altSim && altSim + 24 <= FONDO - y - nRighe * 96 ? altSim + 24 : 0);
+    const ch = Math.max(92, Math.min(150, (spazio - gap * (nRighe - 1)) / nRighe));
+    righe.forEach((r, i) => {
+      const x = MX + (i % 2) * (cw + gap);
+      const top = y + Math.floor(i / 2) * (ch + gap);
+      riquadro(p, x, top, cw, ch);
+      icona(c, p, r.tipo, x + 22, top + 22, 11);
+      testoAdatta(p, r.nome, x + 40, top + 15, c.f.n, 10, cw - 130);
+      const pct = pctCrescita(r.da, r.a);
+      if (pct != null)
+        testoAdatta(
+          p,
+          `${pct >= 0 ? "+" : "-"}${testoNumero(Math.abs(pct), 1)}%`,
+          x + cw - 12, top + 10, c.f.b, ch >= 120 ? 26 : 22, 110, pct >= 0 ? VERDE_SCURO : ROSSO, "dx",
+        );
+      const da = r.meseDa ? `da ${r.da} (${meseReport(r.meseDa).toLowerCase()})` : `da ${r.da}`;
+      testoAdatta(p, `${da} a ${r.a} oggi`, x + 12, top + 44, c.f.n, 8.5, cw - 24, GRIGIO);
+      const vDa = numeroDi(r.da), vA = numeroDi(r.a);
+      // in mezzo la differenza in numeri: «+80 follower in più»
+      if (vDa != null && vA != null && vA !== vDa && ch >= 110) {
+        const cosa = (r.nome.split("·").pop() ?? "").trim().toLowerCase();
+        const diff = vA - vDa;
+        testoAdatta(
+          p,
+          `${diff > 0 ? "+" : "-"}${testoNumero(Math.abs(diff), diff % 1 ? 2 : 0)} ${cosa} ${diff > 0 ? "in più" : "in meno"}`,
+          x + 12, top + 62, c.f.b, 13, cw - 24, NERO,
+        );
+      }
+      if (vDa != null && vA != null)
+        barre(
+          c, p,
+          { prima: vDa, ora: vA, mesePrima: r.meseDa ?? c.report.mese, meseOra: c.report.mese },
+          x + 12, top + ch - 34, cw - 24,
+          [r.meseDa ? meseBreve(r.meseDa) : "Inizio", "Oggi"], 8,
+        );
+    });
+    y += nRighe * (ch + gap) + 12;
+  }
+
+  // LA SIMULAZIONE: intera, qui o sulla pagina dopo
+  if (sim.length) {
+    if (y + altSim > FONDO) {
+      p = c.doc.addPage([W, H]);
+      testata(c, p);
+      y = titolo(c, p, ["LA TUA CRESCITA"], "SIMULAZIONE", 120) + 12;
+    }
+    riquadro(p, MX, y, pieno, altSim, rgb(0.996, 0.95, 0.94), rgb(0.95, 0.8, 0.78));
+    let yy = y + 16;
+    testoAdatta(p, (k.simTitolo || "Simulazione").toUpperCase(), MX + 14, yy, c.f.b, 12.5, lt, ROSSO);
+    yy += 24;
+    simTesto.forEach((r) => {
+      scriviRiga(p, r, MX + 14, yy, c.f, 8.8);
+      yy += 12.5;
+    });
+    yy += 8;
+    for (const r of sim) {
+      const o = numeroDi(r.oggi) ?? 0;
+      const prev = numeroDi(previstoSim(r)) ?? 0;
+      testoAdatta(p, r.nome, MX + 14, yy, c.f.b, 10, lt - 170);
+      const pct = numeroDi(r.pct) ?? 0;
+      testoAdatta(
+        p,
+        `da ${r.oggi} a ${previstoSim(r)} (+${testoNumero(pct, 1)}% ${k.simOrizzonte ?? ""})`.replace(" )", ")"),
+        MX + pieno - 14, yy, c.f.b, 9.5, 260, VERDE_SCURO, "dx",
+      );
+      barre(c, p, { prima: o, ora: prev, mesePrima: c.report.mese, meseOra: c.report.mese }, MX + 14, yy + 16, lt, ["Oggi", "Stima"], 8);
+      yy += 52;
+    }
+    testo(
+      p,
+      "Stima indicativa: i risultati dipendono dal mercato e dalle scelte condivise insieme.",
+      MX + 14, y + altSim - 18, c.f.n, 7.2, GRIGIO,
+    );
+  }
+}
+
+
 /** CONSIGLI DEGLI ESPERTI + INSIDE SCALAWEB: se insieme non ci stanno,
  *  Inside Scalaweb va intero sulla pagina dopo (mai spezzato). */
 function consigli(c: Ctx, inside: PDFImage[]) {
@@ -739,6 +848,7 @@ export async function generaReportMensilePdf(
   for (const ch of social) paginaCanale(c, ch);
   risultati(c);
   for (const ch of altri) paginaCanale(c, ch);
+  if (report.dati.crescita?.incluso) paginaCrescita(c);
   consigli(c, inside);
   chiusura(c, sw);
 

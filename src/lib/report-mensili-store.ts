@@ -90,6 +90,8 @@ export type DatiReport = {
   canali: CanaleReport[];
   trend: TrendReport[];
   consiglio?: ConsiglioReport;
+  /** la pagina facoltativa «La crescita da quando siamo insieme» + simulazione */
+  crescita?: CrescitaReport;
   /** la nota della Proprietà quando rimanda indietro il report */
   notaRevisione?: string;
 };
@@ -437,7 +439,13 @@ export function numeroDi(v?: string): number | null {
 
 /** 1798 → «1.798» · 27.48 → «27,48» */
 export function testoNumero(n: number, decimali = 0): string {
-  return n.toLocaleString("it-IT", { minimumFractionDigits: 0, maximumFractionDigits: decimali });
+  // «always»: in italiano i numeri di 4 cifre non avrebbero il punto (1798),
+  // nei report invece si scrive sempre 1.798
+  return n.toLocaleString("it-IT", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimali,
+    useGrouping: "always",
+  } as Intl.NumberFormatOptions);
 }
 
 // ── IL TREND SUL MESE PRIMA ─────────────────────────────────────────────
@@ -598,4 +606,155 @@ export function pezziGrassetto(riga: string): { testo: string; grassetto: boolea
     else out.push({ testo: p, grassetto: false });
   });
   return out;
+}
+
+// ── LA CRESCITA DA QUANDO SIAMO INSIEME + LA SIMULAZIONE (28/11/2026) ───
+// Pagina facoltativa prima dei Consigli degli esperti (richiesta di Simone):
+// i numeri del primo mese a confronto con quelli di oggi, canale per canale,
+// e una simulazione di come potrebbero crescere con la proposta del
+// consiglio. Il punto di partenza viene dal primo dato che il CRM conosce:
+// la Situazione del cliente (letta dai report di Canva, da febbraio 2026)
+// o il primo report mensile fatto nel CRM. Tutto si può correggere.
+export type RigaCrescita = { id: string; tipo: TipoCanale; nome: string; da: string; a: string; meseDa?: string };
+export type RigaSimulazione = { id: string; tipo?: TipoCanale; nome: string; oggi: string; pct: string };
+export type CrescitaReport = {
+  incluso: boolean;
+  intro?: string;
+  righe: RigaCrescita[];
+  simTitolo?: string;
+  simTesto?: string;
+  simOrizzonte?: string;
+  sim: RigaSimulazione[];
+};
+
+/** I canali della Situazione del cliente hanno nomi un po' diversi. */
+const DA_SITUAZIONE: Record<string, { tipo: TipoCanale; metriche?: Record<string, string> }> = {
+  instagram: { tipo: "instagram" },
+  facebook: { tipo: "facebook" },
+  linkedin: { tipo: "linkedin" },
+  gbp: { tipo: "gbp" },
+  newsletter: { tipo: "brevo" },
+  googleads: { tipo: "googleads", metriche: { impression: "impressioni", clic: "click" } },
+  seo: { tipo: "sito", metriche: { clic: "click", impression: "impressioni" } },
+};
+
+export type StoricoSituazione = {
+  mesi: string[];
+  canali: { id: string; metriche: { id: string; valori: (number | null)[] }[] }[];
+};
+
+/** Le metriche che contano per la crescita (in quest'ordine). */
+const METRICHE_CRESCITA: Partial<Record<TipoCanale, string[]>> = {
+  instagram: ["follower", "visualizzazioni", "interazioni"],
+  facebook: ["follower", "visualizzazioni", "interazioni"],
+  linkedin: ["follower", "impression"],
+  tiktok: ["follower", "visualizzazioni"],
+  gbp: ["visualizzazioni", "interazioni", "chiamate"],
+  brevo: ["destinatari", "aperture"],
+  sito: ["click", "impressioni"],
+  googleads: ["click", "impressioni"],
+};
+
+/** Il valore di oggi di una metrica (anche se sta nel riquadro in evidenza). */
+function valoreOggi(c: CanaleReport, id: string): MetricaReport | undefined {
+  if (c.inEvidenza?.id === id) return c.inEvidenza;
+  return c.metriche.find((m) => m.id === id);
+}
+
+/** Calcola le righe della crescita: primo dato conosciuto → oggi. */
+export function calcolaCrescita(
+  d: DatiReport,
+  mese: string,
+  precedenti: ReportMensile[],
+  storico?: StoricoSituazione,
+): RigaCrescita[] {
+  const righe: RigaCrescita[] = [];
+  const vecchi = precedenti.filter((r) => r.mese < mese).sort((a, b) => a.mese.localeCompare(b.mese));
+  for (const c of d.canali) {
+    if (!c.incluso || c.tipo === "campagna") continue;
+    for (const id of METRICHE_CRESCITA[c.tipo] ?? []) {
+      const oggi = valoreOggi(c, id);
+      if (!oggi || numeroDi(oggi.valore) == null) continue;
+      // il primo dato: prima la Situazione (più indietro nel tempo), poi i report del CRM
+      let da: { valore: number; mese: string } | undefined;
+      for (const sc of storico?.canali ?? []) {
+        const map = DA_SITUAZIONE[sc.id];
+        if (!map || map.tipo !== c.tipo) continue;
+        const sm = sc.metriche.find((m) => (map.metriche?.[m.id] ?? m.id) === id);
+        const i = sm ? sm.valori.findIndex((v) => v != null) : -1;
+        if (sm && i >= 0 && storico!.mesi[i] < mese) da = { valore: sm.valori[i]!, mese: storico!.mesi[i] };
+      }
+      for (const r of vecchi) {
+        if (da && da.mese <= r.mese) break;
+        const rc = r.dati.canali.find((x) => x.tipo === c.tipo && x.incluso);
+        const v = rc ? numeroDi(valoreOggi(rc, id)?.valore) : null;
+        if (v != null) {
+          da = { valore: v, mese: r.mese };
+          break;
+        }
+      }
+      if (!da) continue;
+      righe.push({
+        id: `${c.tipo}-${id}`,
+        tipo: c.tipo,
+        nome: `${MODELLI_CANALE[c.tipo].nome} · ${oggi.nome.replace(" con i contenuti", "")}`,
+        da: testoNumero(da.valore, da.valore % 1 ? 2 : 0),
+        a: oggi.valore,
+        meseDa: da.mese,
+      });
+    }
+  }
+  return righe.slice(0, 8);
+}
+
+/** La crescita in percentuale (null se non si può dire). */
+export function pctCrescita(da: string, a: string): number | null {
+  const x = numeroDi(da), y = numeroDi(a);
+  if (x == null || y == null || x === 0) return null;
+  return ((y - x) / x) * 100;
+}
+
+/** Il valore previsto della simulazione. */
+export function previstoSim(r: RigaSimulazione): string {
+  const o = numeroDi(r.oggi), p = numeroDi(r.pct);
+  if (o == null || p == null) return "";
+  const v = o * (1 + p / 100);
+  return testoNumero(v, o % 1 ? 2 : 0);
+}
+
+/** La prima versione della pagina: crescita calcolata + simulazione sulle
+ *  tre metriche più importanti (+20% di partenza, da ritoccare). */
+export function propostaCrescita(
+  d: DatiReport,
+  mese: string,
+  precedenti: ReportMensile[],
+  storico?: StoricoSituazione,
+): CrescitaReport {
+  // nella pagina della crescita vanno i numeri CRESCIUTI (gli altri si
+  // possono aggiungere a mano, ma non si propongono)
+  const righe = calcolaCrescita(d, mese, precedenti, storico).filter((r) => (pctCrescita(r.da, r.a) ?? 0) > 0);
+  const primo = righe.reduce<string | undefined>((m, r) => (!m || (r.meseDa && r.meseDa < m) ? r.meseDa : m), undefined);
+  const base = righe.length
+    ? righe
+    : d.canali
+        .filter((c) => c.incluso && c.tipo !== "campagna")
+        .flatMap((c) =>
+          (METRICHE_CRESCITA[c.tipo] ?? []).slice(0, 1).map((id) => {
+            const m = valoreOggi(c, id);
+            return m?.valore ? { id: `${c.tipo}-${id}`, tipo: c.tipo, nome: `${MODELLI_CANALE[c.tipo].nome} · ${m.nome}`, a: m.valore } : null;
+          }),
+        )
+        .filter((x): x is { id: string; tipo: TipoCanale; nome: string; a: string } => !!x);
+  return {
+    incluso: true,
+    intro: primo
+      ? `Da ${meseReport(primo).toLowerCase()} a oggi il lavoro fatto insieme ha portato questi risultati.`
+      : "Ecco come sono cresciuti i tuoi canali da quando lavoriamo insieme.",
+    righe,
+    simTitolo: d.consiglio?.titolo ? `Cosa può succedere con: ${d.consiglio.titolo}` : "Cosa può succedere nei prossimi mesi",
+    simTesto:
+      "Una stima di come potrebbero crescere i tuoi numeri con la proposta di questo mese, basata sull'andamento dei mesi scorsi e sui risultati che otteniamo di solito con questo servizio.",
+    simOrizzonte: "nei prossimi 3 mesi",
+    sim: base.slice(0, 4).map((r) => ({ id: r.id, tipo: r.tipo, nome: r.nome, oggi: r.a, pct: "20" })),
+  };
 }
