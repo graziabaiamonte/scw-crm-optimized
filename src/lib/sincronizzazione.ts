@@ -1267,6 +1267,46 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── IL REPORT MENSILE DEL CLIENTE (28/11/2026, blocco 152): un report
+  // per cliente e mese (attività, numeri, trend, consiglio) e la libreria
+  // dei testi (attività standard e consigli degli esperti).
+  {
+    chiave: "crm-report-mensili",
+    tabella: "report_mensili",
+    colonne: [
+      ...BASE,
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["mese", "mese"],
+      ["stato", "stato", "bozza"],
+      ["dati", "dati", {}],
+      ["inviatoDaNome", "inviato_da_nome"],
+      ["inviatoAt", "inviato_at"],
+      ["approvatoDaNome", "approvato_da_nome"],
+      ["approvatoAt", "approvato_at"],
+      ["pdfNome", "pdf_nome"],
+      ["pdfUrl", "pdf_url"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
+  {
+    chiave: "crm-report-testi",
+    tabella: "report_testi",
+    colonne: [
+      ...BASE,
+      ["tipo", "tipo"],
+      ["titolo", "titolo"],
+      ["testo", "testo"],
+      ["prefissi", "prefissi"],
+      ["evidenza", "evidenza"],
+      ["chiusura", "chiusura"],
+      ["ordine", "ordine", 0],
+      ["ritirato", "ritirato", false],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
   // Il modello dell'ordine: testi fissi del PDF e timbro con la firma.
   // Un oggetto {chiave: testo}, come le impostazioni, ma solo la Proprietà
   // lo scarica (la firma non deve girare per tutti i browser).

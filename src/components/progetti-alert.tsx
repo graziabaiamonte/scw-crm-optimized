@@ -861,6 +861,18 @@ function RigaProgetto({
         puoScrivere={isAdmin}
       />
 
+      {/* IL REPORT MENSILE (28/11/2026): dal promemoria si apre il report
+          di quel cliente e di quel mese, già pronto da preparare */}
+      {l.servizioCodice === "REPORT" && l.clienteId && l.mese && (
+        <Link
+          href={`/report/mensile?azienda=${l.clienteId}&mese=${l.mese}`}
+          className="shrink-0 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-red-700"
+          title="Apre il report mensile di questo cliente"
+        >
+          Prepara il report
+        </Link>
+      )}
+
       {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
           il progetto nasce senza data: qui si sceglie, e in quel momento va
           a calendario come fine di questo lavoro. Poi si sposta anche

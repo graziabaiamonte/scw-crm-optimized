@@ -51,6 +51,7 @@ import { PannelloCollegamenti } from "@/components/salute-collegamenti";
 import { PannelloPeriodi } from "@/components/periodo-voce";
 import { PannelloModalitaPagamento } from "@/components/modalita-pagamento";
 import { PannelloObiettivi } from "@/components/libreria-obiettivi";
+import { PannelloReportMensile } from "@/components/libreria-report-mensile";
 import { useRole } from "@/components/role-context";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import {
@@ -125,6 +126,8 @@ const TABS: Tab[] = [
   { key: "motivi", label: "Motivi duplica" },
   // GLI OBIETTIVI DEI CLIENTI (18/10/2026): la libreria obiettivo → prodotti
   { key: "obiettivi", label: "Obiettivi" },
+  // IL REPORT MENSILE DEL CLIENTE (28/11/2026): testi delle attività e consigli
+  { key: "report-mensile", label: "Report mensile" },
   { key: "parametri", label: "Parametri" },
   // I CONTRATTI (08/10/2026): scadenze, rinnovo automatico e giri a confronto
   { key: "contratti", label: "Contratti" },
@@ -206,6 +209,7 @@ export default function SuperAdminPage() {
       {tab === "argomenti" && <PannelloArgomenti />}
       {tab === "motivi" && <PannelloMotivi />}
       {tab === "obiettivi" && <PannelloObiettivi />}
+      {tab === "report-mensile" && <PannelloReportMensile />}
       {tab === "parametri" && <PannelloParametri />}
       {tab === "contratti" && <PannelloScadenzeContratti />}
       {tab === "step" && <PannelloStepPreventivi />}

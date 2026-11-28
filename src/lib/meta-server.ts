@@ -188,7 +188,7 @@ export async function insightsPagina(
   // le metriche col gettone della pagina
   const qs = new URLSearchParams({
     metric:
-      "page_post_engagements,page_follows,page_views_total,page_video_views",
+      "page_post_engagements,page_daily_follows_unique,page_views_total,page_video_views",
     period: "day",
     since: dal,
     until: al,
@@ -221,7 +221,9 @@ export async function insightsPagina(
     ok: true,
     dati: {
       interazioni: somma("page_post_engagements"),
-      followerNuovi: somma("page_follows"),
+      // 28/11/2026: page_follows è il TOTALE di ogni giorno (sommato dava
+      // migliaia): i nuovi del periodo sono page_daily_follows_unique
+      followerNuovi: somma("page_daily_follows_unique"),
       visitePagina: somma("page_views_total"),
       videoViste: somma("page_video_views"),
       followerTotali: scheda.ok
@@ -277,4 +279,117 @@ export async function insightsInstagram(
       copertura,
     },
   };
+}
+
+// ── I NUMERI SOCIAL DEL REPORT MENSILE (28/11/2026) ─────────────────────
+// Le metriche dei report Canva, provate sui clienti veri: Facebook
+// (page_media_view = visualizzazioni, page_total_media_view_unique =
+// copertura, page_views_total = visite, page_post_engagements =
+// interazioni, page_daily_follows_unique = nuovi follower) e Instagram
+// (views, reach, total_interactions, profile_views, demografia per genere).
+// Ogni metrica si chiede da sola: se una manca, le altre arrivano lo stesso.
+export type NumeriSocial = {
+  follower?: number;
+  visualizzazioni?: number;
+  copertura?: number;
+  interazioni?: number;
+  visite?: number;
+  nuovi?: number;
+  /** percentuali sul totale dei follower di cui si sa il genere */
+  uomini?: number;
+  donne?: number;
+};
+
+/** Il giorno dopo («until» di Meta esclude l'ultimo giorno). */
+function giornoDopo(g: string): string {
+  const d = new Date(`${g}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function numeriSocialReport(
+  paginaId: string,
+  dal: string,
+  al: string,
+): Promise<EsitoMeta<{ facebook: NumeriSocial; instagram: NumeriSocial | null; username?: string }>> {
+  const until = giornoDopo(al);
+  const pag = await graph<{
+    access_token?: string;
+    followers_count?: number;
+    fan_count?: number;
+    instagram_business_account?: { id: string; username?: string; followers_count?: number };
+  }>(`/${paginaId}`, {
+    fields: "access_token,followers_count,fan_count,instagram_business_account{id,username,followers_count}",
+  });
+  if (!pag.ok) return pag;
+
+  // FACEBOOK, col gettone della pagina
+  const facebook: NumeriSocial = {
+    follower: pag.dati.followers_count ?? pag.dati.fan_count,
+  };
+  const tp = pag.dati.access_token;
+  if (tp) {
+    const somma = async (metrica: string) => {
+      const qs = new URLSearchParams({ metric: metrica, period: "day", since: dal, until, access_token: tp });
+      const r = await fetch(`${GRAPH}/${paginaId}/insights?${qs}`, { cache: "no-store" });
+      const j = (await r.json().catch(() => null)) as {
+        data?: { values?: { value?: unknown }[] }[];
+      } | null;
+      const v = j?.data?.[0]?.values;
+      return v ? v.reduce((t, x) => t + (typeof x.value === "number" ? x.value : 0), 0) : undefined;
+    };
+    const [vis, cop, visite, inter, nuovi] = await Promise.all([
+      somma("page_media_view"),
+      somma("page_total_media_view_unique"),
+      somma("page_views_total"),
+      somma("page_post_engagements"),
+      somma("page_daily_follows_unique"),
+    ]);
+    Object.assign(facebook, { visualizzazioni: vis, copertura: cop, visite, interazioni: inter, nuovi });
+  }
+
+  // INSTAGRAM collegato
+  const ig = pag.dati.instagram_business_account;
+  if (!ig) return { ok: true, dati: { facebook, instagram: null } };
+  const totale = async (metrica: string) => {
+    const r = await graph<{ data?: { total_value?: { value?: number } }[] }>(`/${ig.id}/insights`, {
+      metric: metrica,
+      period: "day",
+      metric_type: "total_value",
+      since: dal,
+      until,
+    });
+    return r.ok ? r.dati.data?.[0]?.total_value?.value : undefined;
+  };
+  const [vis, cop, inter, visite] = await Promise.all([
+    totale("views"),
+    totale("reach"),
+    totale("total_interactions"),
+    totale("profile_views"),
+  ]);
+  const instagram: NumeriSocial = {
+    follower: ig.followers_count,
+    visualizzazioni: vis,
+    copertura: cop,
+    interazioni: inter,
+    visite,
+  };
+  const demo = await graph<{
+    data?: { total_value?: { breakdowns?: { results?: { dimension_values?: string[]; value?: number }[] }[] } }[];
+  }>(`/${ig.id}/insights`, {
+    metric: "follower_demographics",
+    period: "lifetime",
+    metric_type: "total_value",
+    breakdown: "gender",
+  });
+  if (demo.ok) {
+    const ris = demo.dati.data?.[0]?.total_value?.breakdowns?.[0]?.results ?? [];
+    const di = (g: string) => ris.find((x) => x.dimension_values?.[0] === g)?.value ?? 0;
+    const m = di("M"), f = di("F");
+    if (m + f > 0) {
+      instagram.uomini = Math.round((m / (m + f)) * 1000) / 10;
+      instagram.donne = Math.round((f / (m + f)) * 1000) / 10;
+    }
+  }
+  return { ok: true, dati: { facebook, instagram, username: ig.username } };
 }

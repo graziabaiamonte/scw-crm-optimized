@@ -131,6 +131,14 @@ const VOCE_SITUAZIONE: VoceFissa = {
   situazione: true,
 };
 
+// IL REPORT MENSILE DEL CLIENTE (28/11/2026): lo preparano gli operativi,
+// lo approva la Proprietà — in cima al gruppo Marketing, per tutti.
+const VOCE_REPORT_MENSILE: VoceFissa = {
+  href: "/report/mensile",
+  nome: "Report mensile del cliente",
+  sotto: "Il report da mandare al cliente ogni mese, con la grafica di sempre · attività, numeri, consigli",
+};
+
 // L'ECONOMIA (17/10/2026): redditività dei lavori e incassi, SOLO per la
 // Proprietà — il gruppo «Economia» compare solo a lei.
 const VOCI_ECONOMIA: VoceFissa[] = [
@@ -264,7 +272,7 @@ function Pagina() {
                 report={report}
                 vociMeta={
                   tipologia.trim().toLowerCase() === "marketing"
-                    ? [...(vedeSituazione ? [VOCE_SITUAZIONE] : []), ...VOCI_META]
+                    ? [VOCE_REPORT_MENSILE, ...(vedeSituazione ? [VOCE_SITUAZIONE] : []), ...VOCI_META]
                     : tipologia.trim().toLowerCase() === "economia" && isAdmin
                       ? VOCI_ECONOMIA
                       : undefined
