@@ -347,28 +347,17 @@ function ProvaServiziGoogle() {
                         s.chiave === "ads" ? clientiAds.get(x.id) : undefined;
                       return (
                         <li key={x.id} className="truncate">
-                          {cliente ? (
-                            <>
-                              <span className="font-medium">{cliente}</span>
-                              <span className="text-slate-400">
-                                {" "}
-                                · {x.nome}
-                                {x.dettaglio && x.dettaglio !== x.nome
-                                  ? ` · ${x.dettaglio}`
-                                  : ""}
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              {x.nome}
-                              {x.dettaglio && (
-                                <span className="text-slate-400"> · {x.dettaglio}</span>
-                              )}
-                              {s.chiave === "ads" && (
-                                <span className="text-amber-600"> · nessuna azienda</span>
-                              )}
-                            </>
+                          {/* il codice resta sempre per primo, per confrontarlo */}
+                          {x.nome}
+                          {x.dettaglio && (
+                            <span className="text-slate-400"> · {x.dettaglio}</span>
                           )}
+                          {s.chiave === "ads" &&
+                            (cliente ? (
+                              <span className="font-medium text-slate-800"> · {cliente}</span>
+                            ) : (
+                              <span className="text-amber-600"> · nessuna azienda</span>
+                            ))}
                         </li>
                       );
                     })}
