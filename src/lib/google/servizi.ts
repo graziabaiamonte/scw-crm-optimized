@@ -130,14 +130,60 @@ async function provaSearchConsole(accesso: string): Promise<EsitoServizio> {
 // si prova dalla più recente, e se una non esiste si scende.
 export const VERSIONI_ADS = ["v23", "v22", "v21", "v20"];
 
-/** Il nome di un account Google Ads (o perché non si riesce a leggerlo). */
-async function nomeAccountAds(
+/**
+ * 🩺 IL MOTIVO VERO DI UN RIFIUTO DI GOOGLE ADS (26/09/2026). Il messaggio
+ * di superficie è quasi sempre «The caller does not have permission», che
+ * copre casi diversissimi; il codice preciso sta nei dettagli
+ * (GoogleAdsFailure → errors[].errorCode). Qui si legge e si traduce.
+ */
+export function spiegaErroreAds(
+  errore: { message?: string; details?: unknown } | undefined,
+  stato: number,
+): string {
+  const c = codiciErroreAds(errore).join(", ");
+  const spiegazioni: [RegExp, string][] = [
+    [/DEVELOPER_TOKEN_NOT_APPROVED|DEVELOPER_TOKEN_PROHIBITED/, "il developer token non ha ancora l'approvazione di Google per gli account veri (accesso «Explorer»/«Basic» in attesa)"],
+    [/DEVELOPER_TOKEN|DEVELOPER_TOKEN_PARAMETER_MISSING/, "Google Ads chiede il developer token (Google Ads › Strumenti › Centro API), da mettere su Vercel come GOOGLE_ADS_DEVELOPER_TOKEN"],
+    [/USER_PERMISSION_DENIED/, "l'account non è collegato sotto il gestore Scalaweb AMM (701-263-5388) e l'account Google centrale non lo può leggere da solo: va collegato al gestore (richiesta dal gestore, accettata dall'account del cliente)"],
+    [/CUSTOMER_NOT_ENABLED/, "l'account Google Ads è chiuso o sospeso"],
+    [/NOT_ADS_USER|OAUTH_TOKEN/, "l'account Google collegato non risulta utente di Google Ads"],
+  ];
+  const trovata = spiegazioni.find(([re]) => re.test(c));
+  if (trovata) return `Google Ads: ${trovata[1]}. (codice: ${c})`;
+  return `Google Ads: ${errore?.message ?? `HTTP ${stato}`}${c ? ` (codice: ${c})` : ""}`;
+}
+
+function codiciErroreAds(errore: { details?: unknown } | undefined): string[] {
+  const codici: string[] = [];
+  for (const d of (errore?.details as { errors?: { errorCode?: Record<string, string> }[] }[]) ?? [])
+    for (const e of d.errors ?? [])
+      for (const v of Object.values(e.errorCode ?? {})) codici.push(v);
+  return codici;
+}
+
+export type EsitoRicercaAds =
+  | { ok: true; risultati: Record<string, unknown>[] }
+  | { ok: false; stato: number; errore?: { message?: string; details?: unknown } };
+
+/**
+ * Una domanda (GAQL) a un account Google Ads. 28/11/2026: si entra dal
+ * gestore (GOOGLE_ADS_LOGIN_CUSTOMER_ID); se Google risponde che dal gestore
+ * quell'account non si vede (USER_PERMISSION_DENIED: account non collegato
+ * sotto l'MCC), si riprova entrando dall'account stesso, con l'accesso
+ * diretto dell'account Google centrale.
+ */
+export async function cercaAds(
   versione: string,
   id: string,
   accesso: string,
-  intestazioni: Record<string, string>,
-): Promise<{ nome?: string; chiuso?: boolean; errore?: string }> {
-  try {
+  query: string,
+  msAttesa = 25_000,
+): Promise<EsitoRicercaAds> {
+  const token = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
+  const gestore = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim();
+  const ingressi = gestore && gestore !== id ? [gestore, id] : [id];
+  let ultimo: EsitoRicercaAds = { ok: false, stato: 0 };
+  for (const ingresso of ingressi) {
     const r = await fetch(
       `https://googleads.googleapis.com/${versione}/customers/${id}/googleAds:search`,
       {
@@ -145,30 +191,49 @@ async function nomeAccountAds(
         headers: {
           Authorization: `Bearer ${accesso}`,
           "Content-Type": "application/json",
-          // senza gestore l'account si interroga «da sé»
-          "login-customer-id": intestazioni["login-customer-id"] ?? id,
-          ...(intestazioni["developer-token"]
-            ? { "developer-token": intestazioni["developer-token"] }
-            : {}),
+          "login-customer-id": ingresso,
+          ...(token ? { "developer-token": token } : {}),
         },
-        body: JSON.stringify({
-          query: "SELECT customer.descriptive_name, customer.status FROM customer LIMIT 1",
-        }),
+        body: JSON.stringify({ query }),
         cache: "no-store",
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(msAttesa),
       },
     );
     const j = (await r.json().catch(() => ({}))) as {
-      results?: { customer?: { descriptiveName?: string; status?: string } }[];
+      results?: Record<string, unknown>[];
       error?: { message?: string; details?: unknown };
     };
+    if (r.ok) return { ok: true, risultati: j.results ?? [] };
+    ultimo = { ok: false, stato: r.status, errore: j.error };
+    // dal gestore non si vede: si riprova dall'account stesso
+    if (!codiciErroreAds(j.error).includes("USER_PERMISSION_DENIED")) break;
+  }
+  return ultimo;
+}
+
+/** Il nome di un account Google Ads (o perché non si riesce a leggerlo). */
+async function nomeAccountAds(
+  versione: string,
+  id: string,
+  accesso: string,
+): Promise<{ nome?: string; chiuso?: boolean; errore?: string }> {
+  try {
+    const r = await cercaAds(
+      versione,
+      id,
+      accesso,
+      "SELECT customer.descriptive_name, customer.status FROM customer LIMIT 1",
+      20_000,
+    );
     if (!r.ok) {
-      const testo = JSON.stringify(j.error ?? j);
+      const testo = JSON.stringify(r.errore ?? "");
       if (/CUSTOMER_NOT_ENABLED|not yet enabled or has been deactivated/i.test(testo))
         return { chiuso: true };
-      return { errore: /DEVELOPER_TOKEN/i.test(testo) ? "DEVELOPER_TOKEN" : j.error?.message ?? `HTTP ${r.status}` };
+      return { errore: spiegaErroreAds(r.errore, r.stato) };
     }
-    const c = j.results?.[0]?.customer;
+    const c = r.risultati[0]?.customer as
+      | { descriptiveName?: string; status?: string }
+      | undefined;
     return { nome: c?.descriptiveName, chiuso: c?.status === "CANCELED" };
   } catch (e) {
     return { errore: (e as Error).message };
@@ -196,10 +261,15 @@ async function provaAds(accesso: string): Promise<EsitoServizio> {
       // i NOMI degli account: una domanda per account. È anche la prova di
       // cosa serve per leggere i dati veri (developer token sì o no).
       const nomi = await Promise.all(
-        ids.map((id) => nomeAccountAds(v, id, accesso, intestazioni)),
+        ids.map((id) => nomeAccountAds(v, id, accesso)),
       );
       const bloccati = nomi.filter((n) => n.errore);
-      const tokenRichiesto = bloccati.some((n) => /DEVELOPER_TOKEN/i.test(n.errore ?? ""));
+      const tokenRichiesto =
+        !tokenSviluppatore && bloccati.some((n) => /DEVELOPER_TOKEN/i.test(n.errore ?? ""));
+      // i motivi diversi, ognuno col numero di account che lo hanno
+      const motivi = new Map<string, number>();
+      for (const n of bloccati) motivi.set(n.errore!, (motivi.get(n.errore!) ?? 0) + 1);
+      const leggibili = nomi.filter((n) => n.nome).length;
       return {
         ok: true,
         risorse: ids.map((id, i) => ({
@@ -209,12 +279,15 @@ async function provaAds(accesso: string): Promise<EsitoServizio> {
             ? id.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")
             : nomi[i].chiuso
               ? "account chiuso"
-              : undefined,
+              : nomi[i].errore
+                ? "non leggibile"
+                : undefined,
         })),
         nota: tokenRichiesto
           ? "L'elenco si legge, ma per i NOMI e i NUMERI degli account Google Ads chiede il developer token (Google Ads › Strumenti › Centro API): va messo su Vercel come GOOGLE_ADS_DEVELOPER_TOKEN."
           : bloccati.length > 0
-            ? `API ${v}: ${bloccati.length} account non leggibili (${bloccati[0].errore}).`
+            ? `API ${v}: ${leggibili} account leggibili, ${bloccati.length} no. ` +
+              [...motivi].map(([m, quanti]) => `${quanti} × ${m}`).join(" · ")
             : `API Google Ads ${v}${tokenSviluppatore ? "" : ", senza developer token"}: nomi e dati leggibili.`,
       };
     }

@@ -14,7 +14,7 @@
 // I numeri escono GREZZI: la formattazione la fa la pagina, come per Meta.
 // SOLO LATO SERVER.
 import { accessoGoogle } from "./oauth";
-import { VERSIONI_ADS } from "./servizi";
+import { VERSIONI_ADS, cercaAds, spiegaErroreAds } from "./servizi";
 
 // ── SEARCH CONSOLE ──────────────────────────────────────────────────────
 export type TotaliSC = { click: number; impressioni: number; ctr: number; posizione: number };
@@ -131,65 +131,18 @@ export type RigaAds = {
 };
 export type RisultatiAds = { valuta: string; campagne: RigaAds[] };
 
-/**
- * 🩺 IL MOTIVO VERO DI UN RIFIUTO DI GOOGLE ADS (26/09/2026). Il messaggio
- * di superficie è quasi sempre «The caller does not have permission», che
- * copre casi diversissimi; il codice preciso sta nei dettagli
- * (GoogleAdsFailure → errors[].errorCode). Qui si legge e si traduce.
- */
-function spiegaErroreAds(
-  errore: { message?: string; details?: unknown } | undefined,
-  stato: number,
-): string {
-  const codici: string[] = [];
-  for (const d of (errore?.details as { errors?: { errorCode?: Record<string, string> }[] }[]) ?? [])
-    for (const e of d.errors ?? [])
-      for (const v of Object.values(e.errorCode ?? {})) codici.push(v);
-  const c = codici.join(", ");
-  const spiegazioni: [RegExp, string][] = [
-    [/DEVELOPER_TOKEN_NOT_APPROVED|DEVELOPER_TOKEN_PROHIBITED/, "il progetto non ha ancora l'approvazione di Google per l'API di Google Ads (accesso «Explorer»/«Basic» in attesa)"],
-    [/DEVELOPER_TOKEN|DEVELOPER_TOKEN_PARAMETER_MISSING/, "Google Ads chiede il developer token (Google Ads › Strumenti › Centro API), da mettere su Vercel come GOOGLE_ADS_DEVELOPER_TOKEN"],
-    [/USER_PERMISSION_DENIED/, "l'account centrale non può leggere questo account da solo: di solito l'accesso passa da un account gestore, da indicare in GOOGLE_ADS_LOGIN_CUSTOMER_ID"],
-    [/CUSTOMER_NOT_ENABLED/, "l'account Google Ads è chiuso o sospeso"],
-    [/NOT_ADS_USER|OAUTH_TOKEN/, "l'account Google collegato non risulta utente di Google Ads"],
-  ];
-  const trovata = spiegazioni.find(([re]) => re.test(c));
-  if (trovata) return `Google Ads: ${trovata[1]}. (codice: ${c})`;
-  return `Google Ads: ${errore?.message ?? `HTTP ${stato}`}${c ? ` (codice: ${c})` : ""}`;
-}
-
 async function interrogaAds(
   accesso: string,
   cliente: string,
   query: string,
 ): Promise<Record<string, unknown>[]> {
-  const intestazioni: Record<string, string> = {
-    Authorization: `Bearer ${accesso}`,
-    "Content-Type": "application/json",
-    "login-customer-id": process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim() || cliente,
-  };
-  const token = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim();
-  if (token) intestazioni["developer-token"] = token;
-
   let ultimoErrore = "";
   for (const v of VERSIONI_ADS) {
-    const r = await fetch(
-      `https://googleads.googleapis.com/${v}/customers/${cliente}/googleAds:search`,
-      {
-        method: "POST",
-        headers: intestazioni,
-        body: JSON.stringify({ query }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(25_000),
-      },
-    );
-    if (r.status === 404) continue; // versione spenta: si prova la precedente
-    const j = (await r.json().catch(() => ({}))) as {
-      results?: Record<string, unknown>[];
-      error?: { message?: string; details?: unknown };
-    };
-    if (r.ok) return j.results ?? [];
-    ultimoErrore = spiegaErroreAds(j.error, r.status);
+    // dal gestore, e se di lì l account non si vede, dall account stesso
+    const r = await cercaAds(v, cliente, accesso, query);
+    if (r.ok) return r.risultati;
+    if (r.stato === 404) continue; // versione spenta: si prova la precedente
+    ultimoErrore = spiegaErroreAds(r.errore, r.stato);
     break;
   }
   throw new Error(ultimoErrore || "Google Ads non risponde.");
