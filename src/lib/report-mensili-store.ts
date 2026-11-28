@@ -488,8 +488,27 @@ export function calcolaTrend(c: CanaleReport, prima?: CanaleReport): TrendReport
     righe.push(`${pct > 0 ? "+" : "−"} ${testoNumero(Math.abs(pct), 1)}% ${m.nome.toLowerCase().replace(" con i contenuti", "")}`);
     if (righe.length >= 4) break;
   }
-  return { canaleId: c.id, titolo, righe };
+  return { canaleId: c.id, titolo: titoloTrend(righe), righe };
 }
+
+// TREND IN CRESCITA O IN DECRESCITA (28/11/2026, richiesta di Simone): se le
+// righe che scendono sono più di quelle che salgono, il riquadro diventa
+// rosso e dice «Trend in decrescita». Un titolo scritto a mano resta.
+export const TITOLI_TREND = ["Trend in crescita", "Trend in decrescita"];
+/** +1 se prevale la crescita, -1 se prevale il calo, 0 se pari. */
+export function segnoTrend(righe: string[]): number {
+  let su = 0, giu = 0;
+  for (const r of righe) {
+    const t = r.trim();
+    if (t.startsWith("+")) su++;
+    else if (/^[-−–]/.test(t)) giu++;
+  }
+  return Math.sign(su - giu);
+}
+export const titoloTrend = (righe: string[]) => (segnoTrend(righe) < 0 ? "Trend in decrescita" : "Trend in crescita");
+/** Il titolo da stampare: quello automatico se non è stato scritto a mano. */
+export const titoloTrendDa = (t: TrendReport | undefined, righe: string[]) =>
+  !t?.titolo?.trim() || TITOLI_TREND.includes(t.titolo.trim()) ? titoloTrend(righe) : t.titolo;
 
 export const introTrend = (c: CanaleReport) => `${NOME_PAGINA[c.tipo] ?? c.sottotitolo} ha registrato:`;
 

@@ -54,6 +54,8 @@ import {
   previstoSim,
   propostaCrescita,
   riepilogoDelMese,
+  segnoTrend,
+  titoloTrendDa,
   TITOLO_RIEPILOGO,
   serieStoriche,
   type CrescitaReport,
@@ -268,6 +270,8 @@ function riempiNumeri(d: DatiReport, r: RispostaNumeri, mese: string): DatiRepor
       };
     }
     if (c.tipo === "googleads" && r.ads) {
+      // nessuna campagna nel mese: la pagina non va nel report (tutti zeri)
+      if (!r.ads.campagne.length) return { ...c, incluso: false, fonte: "google" as const };
       const t = r.ads.campagne.reduce(
         (a, x) => ({ i: a.i + x.impressioni, c: a.c + x.click, s: a.s + x.spesa, v: a.v + x.conversioni }),
         { i: 0, c: 0, s: 0, v: 0 },
@@ -1109,11 +1113,20 @@ function SezioneTrend({ dati, set, bloccato, prima }: PropsSezione & { prima?: R
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {canali.map((c) => {
           const t = trovaTrend(c.id);
+          const righe = (t?.righe ?? []).filter((r) => r.trim());
+          // in calo: riquadro rosso e «Trend in decrescita» (come nel PDF)
+          const giu = segnoTrend(righe) < 0;
           return (
-            <div key={c.id} className="space-y-1.5 rounded-lg border border-lime-300 bg-lime-50 p-2">
+            <div
+              key={c.id}
+              className={cn(
+                "space-y-1.5 rounded-lg border p-2",
+                giu ? "border-red-300 bg-red-50" : "border-lime-300 bg-lime-50",
+              )}
+            >
               <p className="text-xs font-semibold text-slate-700">{MODELLI_CANALE[c.tipo].nome}</p>
               <input
-                value={t?.titolo ?? "Trend in crescita"}
+                value={titoloTrendDa(t, righe)}
                 disabled={bloccato}
                 onChange={(e) => cambia(c.id, { titolo: e.target.value })}
                 className="input py-1 text-sm font-semibold"

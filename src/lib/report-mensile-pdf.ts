@@ -11,6 +11,8 @@ import {
   canaliRisultati,
   introTrend,
   meseReport,
+  segnoTrend,
+  titoloTrendDa,
   pctCrescita,
   previstoSim,
   numeroDi,
@@ -676,11 +678,14 @@ function sezioneRisultati(c: Ctx, pos: Pos): Pos {
     if (righe.length) {
       const t = y0 + altVoci + GAP;
       const tr = c.report.dati.trend.find((z) => z.canaleId === ch.id);
-      riquadro(pos.p, x, t, w, altTrend, VERDE, null, 6);
-      pos.p.drawSvgPath("M 0 0 L 7 -6 L 11 -2 L 19 -10 M 14 -10 L 19 -10 L 19 -5", {
-        x: x + 12, y: H - t - 21, borderColor: NERO, borderWidth: 1.8,
-      });
-      testoAdatta(pos.p, tr?.titolo || "Trend in crescita", x + 38, t + 11, c.f.b, 11, w - 46);
+      // in calo: riquadro rosso, freccia in giù e «Trend in decrescita»
+      const giu = segnoTrend(righe) < 0;
+      riquadro(pos.p, x, t, w, altTrend, giu ? rgb(0.97, 0.67, 0.66) : VERDE, null, 6);
+      pos.p.drawSvgPath(
+        giu ? "M 0 -10 L 7 -4 L 11 -8 L 19 0 M 14 0 L 19 0 L 19 -5" : "M 0 0 L 7 -6 L 11 -2 L 19 -10 M 14 -10 L 19 -10 L 19 -5",
+        { x: x + 12, y: H - t - 21, borderColor: NERO, borderWidth: 1.8 },
+      );
+      testoAdatta(pos.p, titoloTrendDa(tr, righe), x + 38, t + 11, c.f.b, 11, w - 46);
       testoAdatta(pos.p, introTrend(ch), x + 12, t + 32, c.f.n, 7.5, w - 24, NERO);
       righe.forEach((r, z) => testoAdatta(pos.p, r, x + 12, t + 46 + z * 13, c.f.b, 8.8, w - 24));
     }
