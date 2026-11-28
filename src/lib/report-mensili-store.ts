@@ -66,7 +66,15 @@ export type CanaleReport = {
   newsletter?: NewsletterReport[];
 };
 
-export type AttivitaReport = { id: string; titolo: string; testo: string; daTestoId?: string; altro?: boolean };
+export type AttivitaReport = {
+  id: string;
+  titolo: string;
+  testo: string;
+  daTestoId?: string;
+  altro?: boolean;
+  /** il blocco «Il mese in breve», rifatto dal CRM a richiesta */
+  riepilogo?: boolean;
+};
 
 /** Il riquadro verde «Trend in crescita» di un canale. */
 export type TrendReport = { canaleId: string; titolo: string; righe: string[] };
@@ -496,6 +504,7 @@ export type LavoroPerProposta = {
   mese?: string;
   numeroGiro?: number;
   completatoAt?: string;
+  sezioni?: LavoroRiepilogo["sezioni"];
 };
 
 /** Il testo della libreria che copre un codice servizio (per prefisso). */
@@ -541,6 +550,8 @@ export function propostaReport(p: {
   lavori: LavoroPerProposta[];
   testi: TestoReport[];
   risorse: Parameters<typeof canaliProposti>[1];
+  /** i piani editoriali del cliente (per «Il mese in breve») */
+  piani?: PianoRiepilogo[];
 }): DatiReport {
   const delMese = p.lavori.filter(
     (l) =>
@@ -572,6 +583,9 @@ export function propostaReport(p: {
     testo: scoperti.length ? scoperti.map((l) => `È stato completato: ${l.titolo}.`).join("\n") : "",
     altro: true,
   });
+  // IL MESE IN BREVE in cima: tutto quello che il CRM sa del mese
+  const breve = riepilogoDelMese(p.mese, p.lavori, p.piani ?? []);
+  if (breve) attivita.unshift({ id: crypto.randomUUID().slice(0, 8), titolo: TITOLO_RIEPILOGO, testo: breve, riepilogo: true });
   return {
     emissione: p.emissione,
     intestazione: p.intestazione,
@@ -803,4 +817,74 @@ export function serieStoriche(
   }
   for (const k of Object.keys(out)) out[k] = out[k].sort((a, b) => a.mese.localeCompare(b.mese)).slice(-quanti);
   return out;
+}
+
+// ── IL MESE IN BREVE (28/11/2026, richiesta di Simone): il riepilogo di
+// tutto quello che è stato fatto per il cliente nel mese, preso dal CRM:
+// i contenuti del piano editoriale (per canale e con gli argomenti), gli
+// step completati nel mese progetto per progetto, i lavori una tantum
+// chiusi. Diventa il primo blocco delle Attività; si corregge come gli altri.
+export type LavoroRiepilogo = {
+  titolo: string;
+  servizioCodice?: string;
+  numeroGiro?: number;
+  completatoAt?: string;
+  sezioni?: { step: { testo: string; fatto: boolean; fattoAt?: string }[] }[];
+};
+export type PianoRiepilogo = {
+  mese: string;
+  servizioNome?: string;
+  righe: { stato: string; canali?: string[]; argomento?: string; data?: string }[];
+};
+
+const NOME_CANALE_PED: Record<string, string> = {
+  facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", tiktok: "TikTok",
+  google: "Google", gbp: "Google Business Profile", blog: "Blog", newsletter: "Newsletter",
+  telegram: "Telegram", youtube: "YouTube",
+};
+
+export const TITOLO_RIEPILOGO = "IL MESE IN BREVE";
+
+export function riepilogoDelMese(mese: string, lavori: LavoroRiepilogo[], piani: PianoRiepilogo[]): string {
+  const righe: string[] = [];
+  // 1. il piano editoriale del mese
+  const contenuti = piani.filter((p) => p.mese === mese).flatMap((p) => p.righe);
+  if (contenuti.length) {
+    const usciti = contenuti.filter((r) => r.stato === "pubblicato" || r.stato === "programmato");
+    const base = usciti.length ? usciti : contenuti;
+    const perCanale = new Map<string, number>();
+    for (const r of base) for (const c of r.canali ?? []) perCanale.set(c, (perCanale.get(c) ?? 0) + 1);
+    const canali = [...perCanale]
+      .sort((a, b) => b[1] - a[1])
+      .map(([c, n]) => `${NOME_CANALE_PED[c.toLowerCase()] ?? c} ${n}`)
+      .join(", ");
+    const argomenti = [...new Set(base.map((r) => r.argomento?.trim()).filter((x): x is string => !!x))].slice(0, 5);
+    righe.push(
+      `- ${usciti.length ? "Pubblicati" : "Preparati"} **${base.length} contenuti** del piano editoriale` +
+        (canali ? ` (${canali})` : "") +
+        (argomenti.length ? `, sui temi: ${argomenti.join(", ")}.` : "."),
+    );
+  }
+  // 2. gli step completati nel mese, progetto per progetto
+  const nelMese = (d?: string) => !!d && d.slice(0, 7) === mese;
+  for (const l of lavori) {
+    if (l.servizioCodice === "REPORT") continue;
+    const fatti = (l.sezioni ?? []).flatMap((s) => s.step).filter((s) => s.fatto && nelMese(s.fattoAt));
+    if (!fatti.length) continue;
+    // «Pubblicazione post 1…5» → «Pubblicazione post (5)»
+    const gruppi = new Map<string, number>();
+    for (const s of fatti) {
+      const chiave = s.testo.replace(/\s*\d+\s*$/, "").replace(/\s+/g, " ").trim();
+      gruppi.set(chiave, (gruppi.get(chiave) ?? 0) + 1);
+    }
+    const voci = [...gruppi].map(([t, n]) => (n > 1 ? `${t} (${n})` : t));
+    const titolo = l.titolo.replace(/\s*·.*$/, "").trim();
+    righe.push(`- **${titolo}**: ${voci.slice(0, 6).join(", ")}${voci.length > 6 ? ` e altre ${voci.length - 6} attività` : ""}.`);
+  }
+  // 3. i lavori una tantum chiusi nel mese
+  for (const l of lavori) {
+    if (l.numeroGiro == null && l.servizioCodice !== "REPORT" && nelMese(l.completatoAt))
+      righe.push(`- Completato il lavoro **${l.titolo.replace(/\s*·.*$/, "").trim()}**.`);
+  }
+  return [...new Set(righe)].join("\n");
 }

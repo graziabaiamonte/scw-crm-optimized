@@ -53,10 +53,13 @@ import {
   pctCrescita,
   previstoSim,
   propostaCrescita,
+  riepilogoDelMese,
+  TITOLO_RIEPILOGO,
   serieStoriche,
   type CrescitaReport,
 } from "@/lib/report-mensili-store";
 import { useSituazioni } from "@/lib/situazioni-store";
+import { usePiani } from "@/lib/piani-store";
 
 export default function Pagina() {
   return (
@@ -325,6 +328,10 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
   const azienda = aziende.find((a) => a.id === aziendaId);
   const report = reports.find((r) => r.id === idReport(aziendaId, mese));
   const prima = reports.find((r) => r.id === idReport(aziendaId, piuMesi(mese, -1)));
+  // il piano editoriale del cliente e i suoi lavori, per «Il mese in breve»
+  const pianiCliente = usePiani().filter((p) => p.clienteId === aziendaId);
+  const lavoriCliente = lavori.filter((l) => l.clienteId === aziendaId);
+  const rifaiRiepilogo = () => riepilogoDelMese(mese, lavoriCliente, pianiCliente);
   // lo storico per i grafici del PDF: Situazione del cliente + report già fatti
   const situazioneCliente = useSituazioni().find((s) => s.aziendaId === aziendaId);
   const serieDelReport = (d: DatiReport) =>
@@ -387,7 +394,8 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
       mese,
       intestazione: nomeAzienda(azienda),
       emissione: emissioneDi(mese),
-      lavori: lavori.filter((l) => l.clienteId === aziendaId),
+      lavori: lavoriCliente,
+      piani: pianiCliente,
       testi,
       risorse: {
         metaPagina: !!azienda.metaPaginaId,
@@ -605,8 +613,8 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
         </div>
       </Sezione>
 
-      <SezioneAttivita dati={dati} set={set} bloccato={bloccato} />
-      <SezioneCanali dati={dati} set={set} bloccato={bloccato} mese={mese} />
+      <SezioneAttivita dati={dati} set={set} bloccato={bloccato} rifaiRiepilogo={rifaiRiepilogo} />
+      <SezioneCanali dati={dati} set={set} bloccato={bloccato} mese={mese} azienda={azienda} />
       <SezioneTrend dati={dati} set={set} bloccato={bloccato} prima={prima} />
       <SezioneCrescita dati={dati} set={set} bloccato={bloccato} mese={mese} aziendaId={aziendaId} />
       <SezioneConsiglio dati={dati} set={set} bloccato={bloccato} />
@@ -627,11 +635,17 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
               Salva modifiche
             </button>
           )}
+          {report.stato === "bozza" && numeriMancanti(dati).length > 0 && (
+            <span className="text-xs font-medium text-amber-700">
+              Mancano {numeriMancanti(dati).length} numeri: scrivili o togli quelli che non servono
+            </span>
+          )}
           {report.stato === "bozza" && (
             <button
               type="button"
               onClick={manda}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700"
+              disabled={numeriMancanti(dati).length > 0}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-40"
             >
               <Send className="h-4 w-4" /> Pronto: manda alla Proprietà
             </button>
@@ -707,7 +721,13 @@ function Campo({ etichetta, children }: { etichetta: string; children: React.Rea
 
 type PropsSezione = { dati: DatiReport; set: (p: Partial<DatiReport>) => void; bloccato: boolean };
 
-function SezioneAttivita({ dati, set, bloccato }: PropsSezione) {
+function SezioneAttivita({ dati, set, bloccato, rifaiRiepilogo }: PropsSezione & { rifaiRiepilogo: () => string }) {
+  const aggiornaRiepilogo = () => {
+    const testo = rifaiRiepilogo();
+    const c = dati.attivita.find((a) => a.riepilogo);
+    if (c) set({ attivita: dati.attivita.map((a) => (a.riepilogo ? { ...a, testo } : a)) });
+    else set({ attivita: [{ id: crypto.randomUUID().slice(0, 8), titolo: TITOLO_RIEPILOGO, testo, riepilogo: true }, ...dati.attivita] });
+  };
   const testi = useTestiReport().filter((t) => t.tipo === "attivita" && !t.ritirato);
   const mancanti = testi.filter((t) => !dati.attivita.some((a) => a.daTestoId === t.id));
   const cambia = (id: string, patch: { titolo?: string; testo?: string }) =>
@@ -718,6 +738,14 @@ function SezioneAttivita({ dati, set, bloccato }: PropsSezione) {
       destra={
         !bloccato && (
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={aggiornaRiepilogo}
+              title="Rilegge dal CRM piano editoriale, step completati e lavori chiusi del mese"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2 py-1 text-sm hover:bg-slate-50"
+            >
+              <RefreshCw className="h-4 w-4" /> Aggiorna «Il mese in breve»
+            </button>
             <select
               value=""
               onChange={(e) => {
@@ -806,7 +834,14 @@ function SezioneAttivita({ dati, set, bloccato }: PropsSezione) {
   );
 }
 
-function SezioneCanali({ dati, set, bloccato, mese }: PropsSezione & { mese: string }) {
+function SezioneCanali({ dati, set, bloccato, mese, azienda }: PropsSezione & { mese: string; azienda: Contatto }) {
+  const mancanti = numeriMancanti(dati);
+  const perCanale = new Map<string, { c: CanaleReport; n: number }>();
+  for (const x of mancanti) {
+    const v = perCanale.get(x.c.id) ?? { c: x.c, n: 0 };
+    v.n++;
+    perCanale.set(x.c.id, v);
+  }
   const cambia = (id: string, patch: Partial<CanaleReport>) =>
     set({ canali: dati.canali.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
   const tipi = Object.keys(MODELLI_CANALE) as TipoCanale[];
@@ -837,6 +872,19 @@ function SezioneCanali({ dati, set, bloccato, mese }: PropsSezione & { mese: str
         Ogni riquadro è una pagina del report. I numeri arrivati dai collegamenti hanno l&apos;etichetta blu: si possono
         correggere. I numeri lasciati vuoti non si stampano.
       </p>
+      {perCanale.size > 0 && (
+        <div className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p className="font-semibold">Questi numeri non sono arrivati da soli: vanno scritti a mano (le caselle gialle).</p>
+          {[...perCanale.values()].map(({ c, n }) => (
+            <p key={c.id} className="text-xs">
+              · <b>{MODELLI_CANALE[c.tipo].nome}</b>: {n} {n === 1 ? "numero" : "numeri"} — {motivoManuale(c, azienda)}
+            </p>
+          ))}
+          <p className="text-xs">
+            Se un numero non serve, toglilo col cestino; se tutta la pagina non serve, togli la sua spunta.
+          </p>
+        </div>
+      )}
       {dati.canali.length === 0 && <p className="text-sm text-slate-500">Nessuna pagina di numeri.</p>}
       {dati.canali.map((c) => (
         <div key={c.id} className={cn("space-y-2 rounded-lg border p-3", c.incluso ? "border-slate-200" : "border-dashed border-slate-300 opacity-60")}>
@@ -955,8 +1003,8 @@ function RigaMetrica({
         value={m.valore}
         disabled={bloccato}
         onChange={(e) => onChange({ ...m, valore: e.target.value })}
-        placeholder="—"
-        className="input mt-1 py-1 text-sm font-semibold"
+        placeholder="da scrivere"
+        className={cn("input mt-1 py-1 text-sm font-semibold", !m.valore.trim() && !bloccato && "border-amber-400 bg-amber-50")}
       />
     </div>
   );
@@ -1284,4 +1332,42 @@ function SezioneCrescita({ dati, set, bloccato, mese, aziendaId }: PropsSezione 
       )}
     </Sezione>
   );
+}
+
+/** I numeri ancora vuoti nelle pagine incluse (quelli da scrivere a mano). */
+function numeriMancanti(d: DatiReport): { c: CanaleReport; m: MetricaReport }[] {
+  const out: { c: CanaleReport; m: MetricaReport }[] = [];
+  for (const c of d.canali) {
+    if (!c.incluso) continue;
+    if (c.inEvidenza && !c.inEvidenza.valore.trim()) out.push({ c, m: c.inEvidenza });
+    for (const m of c.metriche) if (!m.valore.trim()) out.push({ c, m });
+  }
+  return out;
+}
+
+/** Perché un canale va scritto a mano: cosa manca e dove si sistema. */
+function motivoManuale(c: CanaleReport, a: Contatto): string {
+  switch (c.tipo) {
+    case "instagram":
+    case "facebook":
+      return a.metaPaginaId
+        ? "la pagina è collegata ma Meta non ha dato questi numeri: leggili da Meta Business Suite"
+        : "la pagina Facebook/Instagram non è collegata a questo cliente (scheda azienda › Report automatici; se non compare nell'elenco, va assegnata all'utente di sistema in Meta Business Manager)";
+    case "campagna":
+      return a.metaAdAccount ? "Meta non ha dato questi numeri: leggili da Gestione inserzioni" : "l'account pubblicitario Meta non è collegato a questo cliente";
+    case "sito":
+      return a.googleScSito ? "Search Console non ha dato questi numeri" : "il sito non è collegato a Search Console in questo cliente (scheda azienda › Report automatici)";
+    case "googleads":
+      return "Google Ads aspetta ancora l'approvazione di Google (accesso Explorer): leggili da Google Ads";
+    case "gbp":
+      return "Google Business Profile aspetta ancora l'approvazione di Google: leggili dalla scheda dell'attività (Rendimento)";
+    case "linkedin":
+      return "LinkedIn non ha un collegamento automatico: leggili dalla pagina LinkedIn (Analisi)";
+    case "tiktok":
+      return "TikTok non ha un collegamento automatico: leggili da TikTok Studio";
+    case "brevo":
+      return "leggili dalle statistiche delle campagne in Brevo";
+    default:
+      return "da scrivere a mano";
+  }
 }
