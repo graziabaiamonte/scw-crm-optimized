@@ -255,9 +255,10 @@ async function provaAds(accesso: string): Promise<EsitoServizio> {
       intestazioni,
     );
     if (r.ok) {
-      const ids = ((r.corpo as { resourceNames?: string[] }).resourceNames ?? []).map(
-        (n) => n.replace("customers/", ""),
-      );
+      // il gestore (Scalaweb AMM) non è un cliente: fuori dall'elenco (28/11)
+      const ids = ((r.corpo as { resourceNames?: string[] }).resourceNames ?? [])
+        .map((n) => n.replace("customers/", ""))
+        .filter((id) => id !== gestore);
       // i NOMI degli account: una domanda per account. È anche la prova di
       // cosa serve per leggere i dati veri (developer token sì o no).
       const nomi = await Promise.all(

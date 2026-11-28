@@ -263,6 +263,12 @@ function ProvaServiziGoogle() {
     | { errore: string }
     | Record<"analytics" | "searchConsole" | "ads" | "business", EsitoServizioGoogle>
   >(null);
+  const aziende = useContatti();
+  const clientiAds = new Map(
+    aziende
+      .filter((a) => a.googleAdsCliente)
+      .map((a) => [a.googleAdsCliente!, a.azienda || a.nome || "azienda senza nome"]),
+  );
 
   const prova = async () => {
     setEsito("in-corso");
@@ -334,14 +340,38 @@ function ProvaServiziGoogle() {
                 {e.nota && <p className="text-slate-500">{e.nota}</p>}
                 {e.risorse.length > 0 && (
                   <ul className="max-h-40 space-y-0.5 overflow-y-auto text-slate-700">
-                    {e.risorse.map((x) => (
-                      <li key={x.id} className="truncate">
-                        {x.nome}
-                        {x.dettaglio && (
-                          <span className="text-slate-400"> · {x.dettaglio}</span>
-                        )}
-                      </li>
-                    ))}
+                    {e.risorse.map((x) => {
+                      // 28/11/2026: se Google non dà il nome dell'account,
+                      // si mostra l'azienda del CRM agganciata a quel codice
+                      const cliente =
+                        s.chiave === "ads" ? clientiAds.get(x.id) : undefined;
+                      return (
+                        <li key={x.id} className="truncate">
+                          {cliente ? (
+                            <>
+                              <span className="font-medium">{cliente}</span>
+                              <span className="text-slate-400">
+                                {" "}
+                                · {x.nome}
+                                {x.dettaglio && x.dettaglio !== x.nome
+                                  ? ` · ${x.dettaglio}`
+                                  : ""}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              {x.nome}
+                              {x.dettaglio && (
+                                <span className="text-slate-400"> · {x.dettaglio}</span>
+                              )}
+                              {s.chiave === "ads" && (
+                                <span className="text-amber-600"> · nessuna azienda</span>
+                              )}
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
