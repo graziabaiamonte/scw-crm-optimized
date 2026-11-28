@@ -246,7 +246,7 @@ function riempiNumeri(d: DatiReport, r: RispostaNumeri, mese: string): DatiRepor
       const s = r.social.instagram;
       const out = imposta(c, {
         follower: num(s.follower), visualizzazioni: num(s.visualizzazioni), copertura: num(s.copertura),
-        interazioni: num(s.interazioni), visite: num(s.visite),
+        interazioni: num(s.interazioni), visite: num(s.visite), nuovi: num(s.nuovi),
       });
       return { ...out, uomini: pct(s.uomini) ?? out.uomini, donne: pct(s.donne) ?? out.donne };
     }

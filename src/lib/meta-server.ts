@@ -300,6 +300,21 @@ export type NumeriSocial = {
   donne?: number;
 };
 
+/** Un periodo [dal, until) diviso in pezzi da massimo 30 giorni (limite di Meta). */
+function pezziDi30(dal: string, until: string): [string, string][] {
+  const out: [string, string][] = [];
+  let da = new Date(`${dal}T12:00:00Z`);
+  const fine = new Date(`${until}T12:00:00Z`);
+  while (da < fine) {
+    const a = new Date(da);
+    a.setUTCDate(a.getUTCDate() + 30);
+    const fino = a < fine ? a : fine;
+    out.push([da.toISOString().slice(0, 10), fino.toISOString().slice(0, 10)]);
+    da = fino;
+  }
+  return out;
+}
+
 /** Il giorno dopo («until» di Meta esclude l'ultimo giorno). */
 function giornoDopo(g: string): string {
   const d = new Date(`${g}T12:00:00Z`);
@@ -351,21 +366,40 @@ export async function numeriSocialReport(
   // INSTAGRAM collegato
   const ig = pag.dati.instagram_business_account;
   if (!ig) return { ok: true, dati: { facebook, instagram: null } };
-  const totale = async (metrica: string) => {
-    const r = await graph<{ data?: { total_value?: { value?: number } }[] }>(`/${ig.id}/insights`, {
-      metric: metrica,
-      period: "day",
-      metric_type: "total_value",
-      since: dal,
-      until,
-    });
-    return r.ok ? r.dati.data?.[0]?.total_value?.value : undefined;
+  // 28/11/2026: Meta non accetta periodi più lunghi di 30 giorni (nei mesi
+  // da 31 tornava tutto vuoto). Il mese si legge a pezzi da massimo 30
+  // giorni e si somma; la copertura (persone uniche, non si somma) si legge
+  // sugli ultimi 30 giorni del mese.
+  const pezzi = pezziDi30(dal, until);
+  const una = async (metrica: string, da: string, a: string, extra: Record<string, string> = {}) => {
+    const r = await graph<{
+      data?: {
+        total_value?: { value?: number; breakdowns?: { results?: { dimension_values?: string[]; value?: number }[] }[] };
+      }[];
+    }>(`/${ig.id}/insights`, { metric: metrica, period: "day", metric_type: "total_value", since: da, until: a, ...extra });
+    return r.ok ? r.dati.data?.[0]?.total_value : undefined;
   };
-  const [vis, cop, inter, visite] = await Promise.all([
-    totale("views"),
-    totale("reach"),
-    totale("total_interactions"),
-    totale("profile_views"),
+  const somma = async (metrica: string) => {
+    const v = await Promise.all(pezzi.map(([da, a]) => una(metrica, da, a)));
+    return v.every((x) => x?.value == null) ? undefined : v.reduce((t, x) => t + (x?.value ?? 0), 0);
+  };
+  // i nuovi follower: «follows_and_unfollows» diviso per tipo, la parte FOLLOWER
+  const nuoviFollower = async () => {
+    const v = await Promise.all(pezzi.map(([da, a]) => una("follows_and_unfollows", da, a, { breakdown: "follow_type" })));
+    const di = (x: (typeof v)[number]) =>
+      x?.breakdowns?.[0]?.results?.find((r) => r.dimension_values?.[0] === "FOLLOWER")?.value;
+    return v.every((x) => di(x) == null) ? undefined : v.reduce((t, x) => t + (di(x) ?? 0), 0);
+  };
+  // gli ultimi 30 giorni del mese (o tutto il mese, se è più corto)
+  const inizio30 = new Date(`${until}T12:00:00Z`);
+  inizio30.setUTCDate(inizio30.getUTCDate() - 30);
+  const ultimi30: [string, string] = [inizio30.toISOString().slice(0, 10) > dal ? inizio30.toISOString().slice(0, 10) : dal, until];
+  const [vis, cop, inter, visite, nuovi] = await Promise.all([
+    somma("views"),
+    una("reach", ultimi30[0], ultimi30[1]).then((x) => x?.value),
+    somma("total_interactions"),
+    somma("profile_views"),
+    nuoviFollower(),
   ]);
   const instagram: NumeriSocial = {
     follower: ig.followers_count,
@@ -373,6 +407,7 @@ export async function numeriSocialReport(
     copertura: cop,
     interazioni: inter,
     visite,
+    nuovi,
   };
   const demo = await graph<{
     data?: { total_value?: { breakdowns?: { results?: { dimension_values?: string[]; value?: number }[] }[] } }[];
