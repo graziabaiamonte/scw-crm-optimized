@@ -13,6 +13,8 @@
 // step le decidono sempre le operative. Il periodo è la cornice, e sarà la
 // fonte dello scadenziario unico (fase 5).
 import {
+  completaProgettiDiPreventivo,
+  statoPreventivo,
   fineContratto,
   getInviato,
   updateInviato,
@@ -164,9 +166,19 @@ export function scriviPeriodo(
 ) {
   const p = getInviato(preventivoId);
   if (!p) return;
+  const prima = p.righe.find((r) => r.id === rigaId);
   updateInviato(preventivoId, {
     righe: p.righe.map((r) => (r.id === rigaId ? { ...r, periodo } : r)),
   });
+  // UN CANONE CHE PARTE DOPO (04/12/2026): il «Dal» di una voce mensile
+  // decide da che mese partono i suoi giri, quindi la sveglia si riallinea
+  // (i giri in più si tolgono solo se nessuno li ha toccati)
+  if (
+    prima?.ricorrenza === "mensile" &&
+    (prima.periodo?.inizio ?? "") !== (periodo?.inizio ?? "") &&
+    statoPreventivo(p) === "accettato"
+  )
+    return completaProgettiDiPreventivo(preventivoId);
 }
 
 /** «Va bene così»: la voce non si ripresenta più nell'elenco. */

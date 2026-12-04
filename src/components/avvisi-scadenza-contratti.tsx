@@ -21,6 +21,8 @@ import {
   inizioGiri,
   completaProgettiDiPreventivo,
   giriExtraDi,
+  correzioniGiri,
+  partenzeVoci,
   impostaGiriExtra,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
@@ -354,6 +356,9 @@ export function PannelloScadenzeContratti() {
         serie.set(k, (serie.get(k) ?? 0) + 1);
       }
       const attesi = p.durataMesi ? mesiDelContratto(p) : 0;
+      // per servizio: i giri in più e i canoni che partono dopo (04/12/2026)
+      const correz = correzioniGiri(p);
+      const attesiDi = (k: string) => attesi + (correz[k.split("|")[0]] ?? 0);
       // progetti intestati a un'altra azienda (preventivo cambiato dopo
       // l'accettazione): anche loro si sistemano con «Allinea»
       const altraAzienda = lavori.some(
@@ -364,11 +369,11 @@ export function PannelloScadenzeContratti() {
           l.clienteId !== p.contattoId,
       );
       const fuori =
-        [...serie.values()].filter((n) => n !== attesi).length +
+        [...serie.entries()].filter(([k, n]) => n !== attesiDi(k)).length +
         (altraAzienda ? 1 : 0) +
         // servizi diventati mensili dopo l'accettazione (progetto singolo)
         (p.durataMesi ? singoliDaRendereMensili(p.id).length : 0);
-      return { p, fine: fineContratto(p)!, serie, attesi, fuori };
+      return { p, fine: fineContratto(p)!, serie, attesiDi, fuori };
     })
     .sort((a, b) => a.fine.getTime() - b.fine.getTime());
   const daAllineare = contratti.filter((c) => c.fuori > 0);
@@ -423,7 +428,7 @@ export function PannelloScadenzeContratti() {
             </tr>
           </thead>
           <tbody>
-            {contratti.map(({ p, fine, serie, attesi, fuori }) => {
+            {contratti.map(({ p, fine, serie, attesiDi, fuori }) => {
               const g = giorniAllaFine(fine);
               return (
                 <tr key={p.id} className="border-t border-slate-100">
@@ -468,10 +473,10 @@ export function PannelloScadenzeContratti() {
                               key={k}
                               className={cn(
                                 "mr-1.5 inline-block",
-                                n !== attesi && "font-semibold text-amber-700",
+                                n !== attesiDi(k) && "font-semibold text-amber-700",
                               )}
                             >
-                              {k.split("|")[0]} {n}/{attesi}
+                              {k.split("|")[0]} {n}/{attesiDi(k)}
                             </span>
                           ))}
                   </td>
@@ -647,7 +652,11 @@ function contrattiPerMesi(preventivi: PreventivoInviato[]): ContrattoPerMesi[] {
         cliente: p.cliente,
         inizioGiri: chiaveMese(da),
         mesi: mesiDelContratto(p),
-        extra: giriExtraDi(p),
+        // i giri in più e i canoni che partono dopo (04/12/2026)
+        extra: correzioniGiri(p),
+        partenze: Object.fromEntries(
+          Object.entries(partenzeVoci(p)).map(([codice, x]) => [codice, x.mese]),
+        ),
       };
     });
 }
@@ -661,9 +670,18 @@ function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
   const meseAperto = chiaveMese(new Date());
   const [anteprima, setAnteprima] = useState<EsitoMesiPassati[] | null>(null);
   const [fatto, setFatto] = useState("");
+  // SOLO I CONTRATTI SCELTI (04/12/2026, richiesta dell'utente): si spuntano
+  // quelli da sistemare, gli altri restano come sono
+  const [scelti, setScelti] = useState<string[]>([]);
   const prova = () =>
     sistemaMesiPassati(contrattiPerMesi(preventivi), meseAperto, false);
   const daFare = anteprima?.filter((e) => !e.daGuardare) ?? [];
+  // i contratti con qualcosa da fare, ognuno con le sue righe
+  const contratti = [...new Map(daFare.map((e) => [e.preventivoId, e.cliente])).entries()]
+    .map(([id, cliente]) => ({ id, cliente, righe: daFare.filter((e) => e.preventivoId === id) }))
+    .sort((a, b) => a.cliente.localeCompare(b.cliente, "it", { sensitivity: "base" }));
+  const scegli = (id: string) =>
+    setScelti((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
   const daGuardare = anteprima?.filter((e) => e.daGuardare) ?? [];
   const riga = (e: EsitoMesiPassati) =>
     [
@@ -690,6 +708,7 @@ function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
           type="button"
           onClick={() => {
             setFatto("");
+            setScelti([]);
             setAnteprima(prova());
           }}
           className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
@@ -702,14 +721,50 @@ function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
           {daFare.length === 0 && daGuardare.length === 0 && (
             <p>Niente da sistemare: è già tutto a posto.</p>
           )}
-          {daFare.length > 0 && (
-            <ul className="space-y-0.5">
-              {daFare.map((e) => (
-                <li key={`${e.preventivoId}${e.servizio}`}>
-                  <strong>{e.cliente}</strong> · {e.servizio}: {riga(e)}
-                </li>
-              ))}
-            </ul>
+          {contratti.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">
+                  Spunta i contratti da sistemare: gli altri non si toccano.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setScelti(contratti.map((c) => c.id))}
+                  className="rounded px-1.5 py-0.5 text-amber-900 underline hover:bg-amber-100"
+                >
+                  tutti
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScelti([])}
+                  className="rounded px-1.5 py-0.5 text-amber-900 underline hover:bg-amber-100"
+                >
+                  nessuno
+                </button>
+              </div>
+              <ul className="space-y-1">
+                {contratti.map((c) => (
+                  <li key={c.id}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-md bg-white/70 px-2 py-1 ring-1 ring-amber-200 hover:bg-white">
+                      <input
+                        type="checkbox"
+                        checked={scelti.includes(c.id)}
+                        onChange={() => scegli(c.id)}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <strong>{c.cliente}</strong>
+                        {c.righe.map((e) => (
+                          <span key={e.servizio} className="block">
+                            {e.servizio}: {riga(e)}
+                          </span>
+                        ))}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
           {daGuardare.length > 0 && (
             <ul className="space-y-0.5 text-red-800">
@@ -724,21 +779,25 @@ function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
           {daFare.length > 0 && (
             <button
               type="button"
+              disabled={scelti.length === 0}
               onClick={() => {
                 const fatti = sistemaMesiPassati(
-                  contrattiPerMesi(preventivi),
+                  contrattiPerMesi(preventivi).filter((c) => scelti.includes(c.preventivoId)),
                   meseAperto,
                   true,
                 );
                 const n = fatti.reduce((t, e) => t + e.chiusi, 0);
                 setAnteprima(null);
+                setScelti([]);
                 setFatto(
                   `✓ Fatto: ${n} giri dei mesi passati chiusi, ${fatti.reduce((t, e) => t + e.tolti, 0)} tolti perché in più.`,
                 );
               }}
-              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Sì, chiudi i mesi passati
+              {scelti.length === 0
+                ? "Spunta almeno un contratto"
+                : `Sì, chiudi i mesi passati di ${scelti.length} ${scelti.length === 1 ? "contratto" : "contratti"}`}
             </button>
           )}
         </>

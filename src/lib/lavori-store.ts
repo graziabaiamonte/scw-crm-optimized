@@ -1155,6 +1155,9 @@ export function generaTaskDaPreventivo(params: {
     /** la scadenza della voce (06/11/2026): i lavori una tantum nascono con
      *  questa data in sveglia */
     scadenza?: string;
+    /** i giri di QUESTA voce, se diversi dalla durata (04/12/2026: un
+     *  canone che parte dopo l'inizio del contratto) */
+    mesi?: number;
   }[];
   team: { id: string; nome: string; ruolo: string; capabilities?: string[] }[];
   /** i membri di un gruppo (anche dei sotto-gruppi): serve a scegliere
@@ -1259,7 +1262,7 @@ export function generaTaskDaPreventivo(params: {
     const ricorrente =
       !campagna && (servizio ? ricorrenteMensileDi(servizio) : false);
     const mesi = ricorrente
-      ? Math.max(1, Math.round(params.durataMesi ?? 1))
+      ? Math.max(1, Math.round(riga.mesi ?? params.durataMesi ?? 1))
       : 1;
     // IL MESE DEL PRIMO GIRO (31/08/2026, corretto su prova dell'utente):
     // è il MESE IN CUI SI ACCETTA. Per una settimana la partenza l'aveva
@@ -2322,8 +2325,11 @@ export type ContrattoPerMesi = {
   inizioGiri: string;
   /** quanti giri (mesi) vanno nel CRM */
   mesi: number;
-  /** i giri in più decisi a parte, per servizio (16/10/2026) */
+  /** i giri in più decisi a parte, per servizio (16/10/2026); negativi
+   *  per i canoni che partono dopo (04/12/2026) */
   extra?: Record<string, number>;
+  /** i canoni che partono dopo: codice → mese del primo giro */
+  partenze?: Record<string, string>;
 };
 export type EsitoMesiPassati = {
   preventivoId: string;
@@ -2382,9 +2388,11 @@ export function sistemaMesiPassati(
     for (const elenco of serie.values()) {
       elenco.sort((a, b) => (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0));
       // i mesi della serie: quelli del contratto, più i giri in più
+      // un canone che parte dopo (04/12/2026) ha i suoi mesi dal suo inizio
+      const partenza = c.partenze?.[elenco[0].servizioCodice ?? ""] ?? c.inizioGiri;
       const mesi = Array.from(
-        { length: c.mesi + (c.extra?.[elenco[0].servizioCodice ?? ""] ?? 0) },
-        (_, i) => piuMesi(c.inizioGiri, i),
+        { length: Math.max(0, c.mesi + (c.extra?.[elenco[0].servizioCodice ?? ""] ?? 0)) },
+        (_, i) => piuMesi(partenza, i),
       );
       const e: EsitoMesiPassati = {
         preventivoId: c.preventivoId,

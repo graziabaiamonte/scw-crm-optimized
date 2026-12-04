@@ -113,7 +113,9 @@ function Correzione({
         Annulla
       </button>
       <p className="w-full text-[11px] text-slate-400">
-        Il periodo non cambia prezzi, PDF, giri né step: è la cornice della voce.
+        Il periodo non cambia prezzi, PDF né step: è la cornice della voce. Solo nei
+        canoni mensili un «Dal» scritto dopo l&apos;inizio dei giri fa partire i giri da
+        quel mese (i mesi prima non si contano).
       </p>
     </div>
   );

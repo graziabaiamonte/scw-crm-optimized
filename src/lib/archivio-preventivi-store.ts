@@ -347,6 +347,39 @@ export function giriExtraDi(p: PreventivoInviato): Record<string, number> {
     : {};
 }
 
+/**
+ * I CANONI CHE PARTONO DOPO (04/12/2026, caso Canobbio: «Gestione Web»
+ * aggiunta a dicembre a un contratto entrato nel CRM a settembre, «i mesi
+ * passati non li contiamo»). Una voce mensile col periodo «Dal» scritto a
+ * mano DOPO l'inizio dei giri ha meno giri: partono da quel mese. Per
+ * codice del servizio: il mese di partenza e quanti mesi in meno.
+ */
+export function partenzeVoci(p: PreventivoInviato): Record<string, { mese: string; meno: number }> {
+  const da = inizioGiri(p);
+  if (!da) return {};
+  const chiave = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const inizio = chiave(da);
+  const out: Record<string, { mese: string; meno: number }> = {};
+  for (const r of p.righe) {
+    if (r.ricorrenza !== "mensile" || !r.periodo?.inizio) continue;
+    const mese = r.periodo.inizio.slice(0, 7);
+    if (mese <= inizio) continue;
+    const [a1, m1] = inizio.split("-").map(Number);
+    const [a2, m2] = mese.split("-").map(Number);
+    out[r.codice] = { mese, meno: (a2 - a1) * 12 + (m2 - m1) };
+  }
+  return out;
+}
+
+/** Quanti giri in più (o in meno) per servizio: l'eccezione dei giri in
+ *  più e i canoni che partono dopo, insieme. */
+export function correzioniGiri(p: PreventivoInviato): Record<string, number> {
+  const out = { ...giriExtraDi(p) };
+  for (const [codice, x] of Object.entries(partenzeVoci(p)))
+    out[codice] = (out[codice] ?? 0) - x.meno;
+  return out;
+}
+
 /** Cambia i giri in più di un servizio (l'eccezione) e allinea subito la
  *  sveglia: il giro nasce (o, se intatto, se ne va). */
 export function impostaGiriExtra(
@@ -730,7 +763,8 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
         p.id,
         mesi,
         da ? chiaveMese(da) : undefined,
-        taglio ? {} : giriExtraDi(p),
+        // i giri in più, e i canoni che partono dopo (04/12/2026)
+        taglio ? {} : correzioniGiri(p),
         taglio?.fino,
       )
     : { aggiunti: 0, tolti: 0, tenuti: 0 };
@@ -746,6 +780,7 @@ export function completaProgettiDiPreventivo(id: string): EsitoCompleta {
 
 function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): number {
   const chi = chiSeiAdesso();
+  const partenze = partenzeVoci(p);
   const creati = generaTaskDaPreventivo({
     soloMancanti,
     preventivoId: p.id,
@@ -762,6 +797,10 @@ function generaPerPreventivo(p: PreventivoInviato, soloMancanti: boolean): numbe
       quantita: r.quantita,
       rigaId: r.id,
       scadenza: r.scadenza,
+      // un canone che parte dopo nasce già con i suoi mesi (04/12/2026)
+      mesi: partenze[r.codice]
+        ? Math.max(1, mesiDelContratto(p) - partenze[r.codice].meno)
+        : undefined,
     })),
     team: elencoTeam().map((x) => ({
       id: x.id,
