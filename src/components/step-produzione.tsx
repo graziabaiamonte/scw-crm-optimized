@@ -21,6 +21,8 @@ import {
   passaInProduzione,
   updateInviato,
   impostaStepEscluso,
+  noteDellaVoce,
+  stepEsclusiDellaVoce,
   type PreventivoInviato,
 } from "@/lib/archivio-preventivi-store";
 import { ricorrenteMensileDi } from "@/lib/servizi-store";
@@ -40,44 +42,37 @@ const bottone =
  *  per cambiare gli step se serve»). I prezzi restano nascosti a loro. */
 const puoCambiareStep = (role: string) => role === "admin" || role === "operativo";
 
-/** I prodotti del preventivo, una volta sola ciascuno, coi loro step.
- *  `voci`: i nomi delle voci del preventivo con quel prodotto — ognuna
- *  diventa un progetto (es. «Impaginazione Professional» e «Horeca», 04/12/2026). */
+/**
+ * I PROGETTI DEL PREVENTIVO, UNO PER VOCE (04/12/2026, richiesta dell'utente:
+ * «ci siano tutti i progetti come da preventivo, non mi raggruppare»). Due
+ * voci con lo stesso prodotto (Mobil Plastic: Impaginazione Professional e
+ * Horeca) sono due progetti, ognuno coi suoi step tolti e le sue note
+ * (`rigaId`); una voce sola col suo prodotto resta com'era (scelte del
+ * prodotto, `rigaId` vuoto), così nessuna nota già scritta si sposta.
+ */
 function prodottiDi(p: PreventivoInviato) {
-  const visti = new Set<string>();
-  const righe = p.righe ?? [];
-  return righe
-    .filter((r) => r.codice && !visti.has(r.codice) && visti.add(r.codice))
-    .map((r) => {
-      const s = getServizioByCodice(r.codice);
-      const sezioni = s ? sezioniDi(s) : [];
-      return {
-        codice: r.codice,
-        nome: s?.nome ?? r.nome,
-        id: s?.id,
-        sezioni,
-        quanti: sezioni.reduce((n, x) => n + x.step.length, 0),
-        voci: righe.filter((x) => x.codice === r.codice).map((x) => x.nome),
-      };
-    });
+  const righe = (p.righe ?? []).filter((r) => r.codice);
+  return righe.map((r, i) => {
+    const s = getServizioByCodice(r.codice);
+    const sezioni = s ? sezioniDi(s) : [];
+    const doppio = righe.filter((x) => x.codice === r.codice).length > 1;
+    return {
+      chiave: r.id ?? `${r.codice}#${i}`,
+      codice: r.codice,
+      rigaId: doppio ? r.id : undefined,
+      nome: r.nome || s?.nome || r.codice,
+      prodotto: s?.nome ?? r.nome,
+      id: s?.id,
+      sezioni,
+      quanti: sezioni.reduce((n, x) => n + x.step.length, 0),
+    };
+  });
 }
 
-/** Sotto il nome del prodotto: le voci che diventano progetti, quando non
- *  è una sola voce con lo stesso nome del prodotto. */
-function VociDelProdotto({ nome, voci }: { nome: string; voci: string[] }) {
-  if (voci.length === 1 && voci[0] === nome) return null;
-  return (
-    <span className="basis-full text-[11px] text-slate-500">
-      {voci.length > 1 ? (
-        <>
-          <strong className="text-slate-700">{voci.length} progetti</strong> con gli stessi step:{" "}
-          {voci.join(" · ")}
-        </>
-      ) : (
-        <>nel preventivo: {voci[0]}</>
-      )}
-    </span>
-  );
+/** Sotto il nome della voce: il prodotto, se si chiama diversamente. */
+function ProdottoDellaVoce({ nome, prodotto }: { nome: string; prodotto: string }) {
+  if (!prodotto || prodotto === nome) return null;
+  return <span className="basis-full text-[11px] text-slate-500">prodotto: {prodotto}</span>;
 }
 
 export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
@@ -87,6 +82,8 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
   const [conferma, setConferma] = useState(false);
   if (!inAttesaProduzione(p)) return null;
   const prodotti = prodottiDi(p);
+  const toltiDi = (x: { codice: string; rigaId?: string }) =>
+    stepEsclusiDellaVoce(p, x.codice, x.rigaId).length;
   const admin = role === "admin";
   // le spunte degli step: Proprietà e Operativi (17/11/2026); passare in
   // produzione resta della Proprietà
@@ -105,20 +102,25 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
         correggetelo con «Modifica gli step». Quando è tutto a posto, «Ok,
         passa in produzione».
       </p>
+      <p className="leading-snug">
+        Qui c&apos;è <strong>un progetto per ogni voce</strong> del preventivo: se lo
+        stesso prodotto è in più voci, ognuna ha le sue spunte e le sue note.
+        «Modifica gli step» invece cambia il prodotto, quindi vale per tutte le
+        sue voci e per tutti i clienti.
+      </p>
       {/* LE SCADENZE DELLE VOCI (06/11/2026): i progetti nascono con questa
           data in sveglia; gli operativi la possono poi cambiare */}
       <ScadenzeDelleVoci p={p} />
       <div className="space-y-1">
         {prodotti.map((x) => (
-          <details key={x.codice} className="rounded-md border border-amber-200 bg-white">
+          <details key={x.chiave} className="rounded-md border border-amber-200 bg-white">
             <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-2.5 py-1.5 text-slate-800">
               <span className="font-medium">{x.nome}</span>
               <span className={cn("text-[11px]", x.quanti ? "text-slate-500" : "font-semibold text-red-700")}>
                 {x.quanti ? `${x.quanti} step` : "nessuno step"}
-                {(p.stepEsclusi?.[x.codice]?.length ?? 0) > 0 && (
+                {toltiDi(x) > 0 && (
                   <span className="ml-1 font-semibold text-amber-800">
-                    · {p.stepEsclusi![x.codice].length}{" "}
-                    {p.stepEsclusi![x.codice].length === 1 ? "tolto" : "tolti"} per questo cliente
+                    · {toltiDi(x)} {toltiDi(x) === 1 ? "tolto" : "tolti"} per questo cliente
                   </span>
                 )}
               </span>
@@ -132,11 +134,11 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                   Modifica gli step
                 </Link>
               )}
-              <VociDelProdotto nome={x.nome} voci={x.voci} />
+              <ProdottoDellaVoce nome={x.nome} prodotto={x.prodotto} />
             </summary>
             <div className="space-y-1.5 border-t border-amber-100 px-3 py-2 text-slate-700">
               {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
-              <NotaProgettoDaScrivere p={p} codice={x.codice} puoScrivere={admin} />
+              <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere={admin} />
               {x.sezioni.map((s) => (
                 <div key={s.id}>
                   <div className="text-[11px] font-semibold text-slate-500">
@@ -146,7 +148,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                   <ul className="space-y-0.5">
                     {s.step.map((t, i) => {
                       const k = chiaveStep(s.nome, t);
-                      const tolto = (p.stepEsclusi?.[x.codice] ?? []).includes(k);
+                      const tolto = stepEsclusiDellaVoce(p, x.codice, x.rigaId).includes(k);
                       return (
                         <li key={i}>
                           <label className="flex cursor-pointer items-start gap-1.5">
@@ -154,7 +156,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                               type="checkbox"
                               checked={!tolto}
                               disabled={!step}
-                              onChange={(e) => impostaStepEscluso(p.id, x.codice, k, !e.target.checked)}
+                              onChange={(e) => impostaStepEscluso(p.id, x.codice, k, !e.target.checked, x.rigaId)}
                               className="mt-0.5"
                             />
                             <span className={cn(tolto && "text-slate-400 line-through")}>
@@ -168,7 +170,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                           </label>
                           {/* la nota per chi lavorerà lo step, solo per
                               questo cliente (20/11/2026) */}
-                          <NotaStepDaScrivere p={p} codice={x.codice} sezione={s.nome} testo={t} puoScrivere={admin} />
+                          <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={s.nome} testo={t} puoScrivere={admin} />
                         </li>
                       );
                     })}
@@ -281,7 +283,9 @@ export function AggiornaStepCommessa({ p }: { p: PreventivoInviato }) {
     const gia = new Set<string>();
     for (const c of a)
       for (const k of c.chiaviAggiunti ?? [])
-        if ((p.stepEsclusi?.[c.servizioCodice ?? ""] ?? []).includes(k))
+        if (
+          stepEsclusiDellaVoce(p, c.servizioCodice, lavori.find((l) => l.id === c.lavoroId)?.rigaId).includes(k)
+        )
           gia.add(`${c.servizioCodice}|${k}`);
     setTogli(gia);
     setAnteprima(a);
@@ -443,13 +447,21 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
   if (!puoCambiareStep(role) || inAttesaProduzione(p)) return null;
   const prodotti = prodottiDi(p).filter((x) => x.quanti > 0);
   if (prodotti.length === 0) return null;
-  const tolti = Object.values(p.stepEsclusi ?? {}).reduce((n, l) => n + l.length, 0);
+  // un progetto per voce (04/12/2026): tolti e note si contano per voce
+  const toltiDi = (x: { codice: string; rigaId?: string }) =>
+    stepEsclusiDellaVoce(p, x.codice, x.rigaId).length;
+  const tolti = prodotti.reduce((n, x) => n + toltiDi(x), 0);
   // le note degli step si scrivono anche a lavori in corso (20/11/2026)
-  const noteDi = (codice: string) => Object.keys(p.noteStep?.[codice] ?? {}).length;
-  const note = Object.keys(p.noteStep ?? {}).reduce((n, c) => n + noteDi(c), 0);
+  const noteDi = (x: { codice: string; rigaId?: string }) => noteDellaVoce(p, x.codice, x.rigaId);
+  const note = prodotti.reduce((n, x) => n + noteDi(x), 0);
   const progetti = (n: number) => (n === 1 ? "1 progetto aperto" : `${n} progetti aperti`);
-  const cambia = (codice: string, chiave: string, togli: boolean, testo: string) => {
-    impostaStepEscluso(p.id, codice, chiave, togli);
+  const cambia = (
+    x: { codice: string; rigaId?: string },
+    chiave: string,
+    togli: boolean,
+    testo: string,
+  ) => {
+    impostaStepEscluso(p.id, x.codice, chiave, togli, x.rigaId);
     const e = applicaStepEsclusi(p.id);
     setEsito(
       togli
@@ -490,52 +502,52 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
             viola. Si scrivono anche <strong>direttamente dalla sveglia</strong>, con
             l&apos;iconcina accanto al progetto o allo step; qui con «nota sul progetto» in
             cima a ogni prodotto e «nota» sotto ogni step. La «nota sul progetto» scritta
-            qui vale per <strong>tutti</strong> i progetti di quel prodotto (nei canoni, tutti
-            i mesi); quella scritta dalla sveglia vale solo per quel progetto.
+            qui vale per <strong>tutti</strong> i progetti di quella voce (nei canoni, tutti
+            i mesi); quella scritta dalla sveglia vale solo per quel progetto. Ogni voce del
+            preventivo ha le sue spunte e le sue note, anche se il prodotto è lo stesso.
           </p>
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}
           {prodotti.map((x) => (
-            <details key={x.codice} className="rounded-md border border-slate-200">
+            <details key={x.chiave} className="rounded-md border border-slate-200">
               <summary className="flex cursor-pointer flex-wrap items-center gap-2 px-2.5 py-1.5 text-slate-800">
                 <span className="font-medium">{x.nome}</span>
                 <span className="text-[11px] text-slate-500">
                   {x.quanti} step
-                  {(p.stepEsclusi?.[x.codice]?.length ?? 0) > 0 && (
+                  {toltiDi(x) > 0 && (
                     <span className="ml-1 font-semibold text-amber-800">
-                      · {p.stepEsclusi![x.codice].length}{" "}
-                      {p.stepEsclusi![x.codice].length === 1 ? "tolto" : "tolti"}
+                      · {toltiDi(x)} {toltiDi(x) === 1 ? "tolto" : "tolti"}
                     </span>
                   )}
-                  {noteDi(x.codice) > 0 && (
+                  {noteDi(x) > 0 && (
                     <span className="ml-1 font-semibold text-violet-700">
-                      · {noteDi(x.codice)} {noteDi(x.codice) === 1 ? "nota" : "note"}
+                      · {noteDi(x)} {noteDi(x) === 1 ? "nota" : "note"}
                     </span>
                   )}
                 </span>
-                <VociDelProdotto nome={x.nome} voci={x.voci} />
+                <ProdottoDellaVoce nome={x.nome} prodotto={x.prodotto} />
               </summary>
               <div className="space-y-1.5 border-t border-slate-100 px-3 py-2">
                 {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
-                <NotaProgettoDaScrivere p={p} codice={x.codice} puoScrivere={role === "admin"} />
+                <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere={role === "admin"} />
                 {x.sezioni.map((sz) => (
                   <div key={sz.id}>
                     <div className="text-[11px] font-semibold text-slate-500">{sz.nome}</div>
                     <ul className="space-y-0.5">
                       {sz.step.map((t, i) => {
                         const k = chiaveStep(sz.nome, t);
-                        const tolto = (p.stepEsclusi?.[x.codice] ?? []).includes(k);
+                        const tolto = stepEsclusiDellaVoce(p, x.codice, x.rigaId).includes(k);
                         return (
                           <li key={i}>
                             <label className="flex cursor-pointer items-start gap-1.5">
                               <input
                                 type="checkbox"
                                 checked={!tolto}
-                                onChange={(e) => cambia(x.codice, k, !e.target.checked, t)}
+                                onChange={(e) => cambia(x, k, !e.target.checked, t)}
                                 className="mt-0.5"
                               />
                               <span className={cn(tolto && "text-slate-400 line-through")}>{t}</span>
                             </label>
-                            <NotaStepDaScrivere p={p} codice={x.codice} sezione={sz.nome} testo={t} puoScrivere={role === "admin"} />
+                            <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={sz.nome} testo={t} puoScrivere={role === "admin"} />
                           </li>
                         );
                       })}

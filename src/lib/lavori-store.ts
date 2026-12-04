@@ -305,10 +305,17 @@ export function registraStepEsclusi(
 ) {
   leggiEsclusi = fn;
 }
-/** Le chiavi degli step tolti per quel preventivo e quel prodotto. */
-export function stepEsclusiDi(preventivoId?: string, codice?: string): Set<string> {
+/** Le chiavi degli step tolti per quel preventivo e quel prodotto: quelle
+ *  della voce, se ne ha di sue (04/12/2026), altrimenti quelle del prodotto. */
+export function stepEsclusiDi(
+  preventivoId?: string,
+  codice?: string,
+  rigaId?: string,
+): Set<string> {
   if (!preventivoId || !codice) return new Set();
-  return new Set(leggiEsclusi(preventivoId)?.[codice] ?? []);
+  const tutti = leggiEsclusi(preventivoId);
+  const suoi = rigaId ? tutti?.[`${codice}#${rigaId}`] : undefined;
+  return new Set(suoi ?? tutti?.[codice] ?? []);
 }
 /** Uno step nuovo copiato dal prodotto: da fare, o «non previsto». */
 function stepDalModello(sezione: string, testo: string, esclusi: Set<string>): StepProgetto {
@@ -322,8 +329,9 @@ function stepDalModello(sezione: string, testo: string, esclusi: Set<string>): S
 function sezioniDalModello(
   servizio: Parameters<typeof sezioniDi>[0],
   preventivoId?: string,
+  rigaId?: string,
 ): SezioneProgetto[] {
-  const esclusi = stepEsclusiDi(preventivoId, servizio.codice);
+  const esclusi = stepEsclusiDi(preventivoId, servizio.codice, rigaId);
   return sezioniDi(servizio).map((sez) => ({
     id: crypto.randomUUID(),
     nome: sez.nome,
@@ -351,7 +359,7 @@ export function applicaStepEsclusi(
   for (const l of read()) {
     if (l.preventivoId !== preventivoId || !l.servizioCodice) continue;
     if (eProgettoReport(l) || progettoChiuso(l)) continue;
-    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice);
+    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice, l.rigaId);
     let cambiato = false;
     const sezioni = (l.sezioni ?? []).map((sez) => ({
       ...sez,
@@ -959,7 +967,7 @@ function riparaSezioni(elenco: Lavoro[]): boolean {
     if (!l.servizioCodice) continue; // task a mano: niente da ricostruire
     const servizio = getServizioByCodice(l.servizioCodice);
     if (!servizio) continue;
-    l.sezioni = sezioniDalModello(servizio, l.preventivoId);
+    l.sezioni = sezioniDalModello(servizio, l.preventivoId, l.rigaId);
     riparato = true;
   }
   return riparato;
@@ -1288,7 +1296,7 @@ export function generaTaskDaPreventivo(params: {
     // condividere nemmeno un id di step, altrimenti si spuntano a vicenda.
     // (10/11/2026: gli step tolti per questo cliente nascono «non previsti»)
     const sezioniServizio = (): SezioneProgetto[] | undefined =>
-      servizio ? sezioniDalModello(servizio, params.preventivoId) : undefined;
+      servizio ? sezioniDalModello(servizio, params.preventivoId, riga.rigaId) : undefined;
 
     // Un progetto per OGNI pezzo venduto (3 loghi = 3 progetti numerati) e,
     // se ricorrente, per ogni mese venduto.
@@ -1904,7 +1912,7 @@ export function allineaDurata(
         // il promemoria unico del mese (09/10/2026)
         sezioni = sezioniReport();
       } else if (servizio) {
-        sezioni = sezioniDalModello(servizio, preventivoId);
+        sezioni = sezioniDalModello(servizio, preventivoId, primo.rigaId);
       } else {
         // servizio sparito dal catalogo: la stessa struttura del primo giro
         sezioni = (primo.sezioni ?? []).map((sez) => ({
@@ -2107,7 +2115,7 @@ export function aggiornaStepDaiProdotti(
     const modello = sezioniDi(servizio);
     if (modello.reduce((n, s) => n + s.step.length, 0) === 0) continue;
     const avvioSaltato = l.numeroGiro != null && l.numeroGiro > 1 && haAvvioSaltato(l);
-    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice);
+    const esclusi = stepEsclusiDi(preventivoId, l.servizioCodice, l.rigaId);
     const adesso = new Date().toISOString();
     const cambio: CambioStep = {
       lavoroId: l.id,

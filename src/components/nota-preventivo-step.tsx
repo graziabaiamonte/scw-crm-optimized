@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { MessageSquareText, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
-import { chiaveStep } from "@/lib/lavori-store";
+import { chiaveStep, getLavoro } from "@/lib/lavori-store";
 import {
   CHIAVE_NOTA_PROGETTO,
   chiaveNotaDelProgetto,
@@ -51,17 +51,21 @@ export function NotaStepDaScrivere({
   sezione,
   testo,
   puoScrivere,
+  rigaId,
 }: {
   p: PreventivoInviato;
   codice: string;
   sezione: string;
   testo: string;
   puoScrivere: boolean;
+  /** la voce del preventivo: la nota vale solo per il suo progetto (04/12/2026) */
+  rigaId?: string;
 }) {
   return (
     <NotaDaScrivere
       p={p}
       codice={codice}
+      rigaId={rigaId}
       chiave={chiaveStep(sezione, testo)}
       puoScrivere={puoScrivere}
       segnaposto="Nota per chi lavorerà questo step, solo per questo cliente"
@@ -81,15 +85,18 @@ export function NotaProgettoDaScrivere({
   p,
   codice,
   puoScrivere,
+  rigaId,
 }: {
   p: PreventivoInviato;
   codice: string;
   puoScrivere: boolean;
+  rigaId?: string;
 }) {
   return (
     <NotaDaScrivere
       p={p}
       codice={codice}
+      rigaId={rigaId}
       chiave={CHIAVE_NOTA_PROGETTO}
       puoScrivere={puoScrivere}
       segnaposto="Nota sul progetto intero, per chi ci lavorerà (solo per questo cliente)"
@@ -108,9 +115,11 @@ function NotaDaScrivere({
   etichetta,
   spiegazione,
   rientro,
+  rigaId,
 }: {
   p: PreventivoInviato;
   codice: string;
+  rigaId?: string;
   chiave: string;
   puoScrivere: boolean;
   segnaposto: string;
@@ -119,7 +128,7 @@ function NotaDaScrivere({
   rientro?: boolean;
 }) {
   const chiSei = useChiSei();
-  const nota = notaStepDi(p, codice, chiave);
+  const nota = notaStepDi(p, codice, chiave, rigaId);
   const [aperta, setAperta] = useState(false);
   const [bozza, setBozza] = useState("");
 
@@ -128,7 +137,7 @@ function NotaDaScrivere({
     setAperta(true);
   };
   const salva = (t: string) => {
-    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome);
+    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome, rigaId);
     setAperta(false);
   };
 
@@ -240,6 +249,7 @@ export function IconaNotaPreventivo({
     <IconaNota
       preventivoId={preventivoId}
       codice={codice}
+      lavoroId={lavoroId}
       chiave={chiaveNotaStepDelProgetto(k, lavoroId)}
       // quella scritta nel preventivo vale per lo step di tutti i progetti
       chiaveDiTutti={k}
@@ -275,6 +285,7 @@ export function IconaNotaProgetto({
     <IconaNota
       preventivoId={preventivoId}
       codice={codice}
+      lavoroId={lavoroId}
       chiave={chiaveNotaDelProgetto(lavoroId)}
       // quella scritta nel preventivo vale per tutti i progetti del prodotto
       chiaveDiTutti={CHIAVE_NOTA_PROGETTO}
@@ -292,6 +303,7 @@ export function IconaNotaProgetto({
 function IconaNota({
   preventivoId,
   codice,
+  lavoroId,
   chiave,
   chiaveDiTutti,
   sottotitolo,
@@ -305,6 +317,8 @@ function IconaNota({
 }: {
   preventivoId?: string;
   codice?: string;
+  /** il progetto: dice la sua voce del preventivo */
+  lavoroId?: string;
   chiave: string;
   /** la nota comune a tutti i progetti del prodotto (scritta nel
    *  preventivo): si mostra se questo progetto non ne ha una sua */
@@ -326,8 +340,10 @@ function IconaNota({
   const [scrivendo, setScrivendo] = useState(false);
   const [bozza, setBozza] = useState("");
   const p = preventivoId ? archivio.find((x) => x.id === preventivoId) : undefined;
-  const sua = notaStepDi(p, codice, chiave);
-  const diTutti = chiaveDiTutti ? notaStepDi(p, codice, chiaveDiTutti) : undefined;
+  // la voce del progetto: le sue note, se ne ha di sue (04/12/2026)
+  const rigaId = lavoroId ? getLavoro(lavoroId)?.rigaId : undefined;
+  const sua = notaStepDi(p, codice, chiave, rigaId);
+  const diTutti = chiaveDiTutti ? notaStepDi(p, codice, chiaveDiTutti, rigaId) : undefined;
   const nota = sua ?? diTutti;
   // si cambia quella che si vede: la sua, oppure quella comune
   const chiaveDaScrivere = !sua && diTutti && chiaveDiTutti ? chiaveDiTutti : chiave;
@@ -355,7 +371,7 @@ function IconaNota({
   };
   const salva = (t: string) => {
     if (!p || !codice) return;
-    impostaNotaStep(p.id, codice, chiaveDaScrivere, t, chiSei?.nome);
+    impostaNotaStep(p.id, codice, chiaveDaScrivere, t, chiSei?.nome, rigaId);
     setScrivendo(false);
     if (!t.trim()) setAperta(false);
   };

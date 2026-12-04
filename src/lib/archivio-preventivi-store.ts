@@ -904,22 +904,93 @@ export function getInviato(id: string): PreventivoInviato | undefined {
 // lavori-store debba importare questo file)
 registraStepEsclusi((id) => getInviato(id)?.stepEsclusi);
 
-/** Toglie o rimette uno step per questo preventivo (prodotto × chiave). */
+/**
+ * OGNI VOCE È UN PROGETTO, ANCHE COL PRODOTTO UGUALE (04/12/2026, richiesta
+ * dell'utente: Mobil Plastic ha «Impaginazione Professional» e «Horeca»,
+ * stesso prodotto, e gli step si devono poter cambiare per l'una o per
+ * l'altra). Step tolti e note stanno sotto il codice del prodotto e valgono
+ * per tutte le sue voci; quando si cambia qualcosa su UNA voce di un
+ * prodotto che nel preventivo compare più volte, le scelte del prodotto si
+ * copiano su ognuna delle sue voci (sotto «codice#id della voce») e da lì
+ * in poi ogni voce ha le sue. Niente si perde: chi non ha ancora le sue
+ * scelte legge quelle del prodotto.
+ */
+export const chiaveDellaVoce = (codice: string, rigaId: string) => `${codice}#${rigaId}`;
+
+/** Le voci del preventivo con quel prodotto (con un id). */
+function vociDelCodice(p: PreventivoInviato, codice: string): string[] {
+  return (p.righe ?? []).filter((r) => r.codice === codice && r.id).map((r) => r.id!);
+}
+
+/** Quello che vale per una voce: il suo, altrimenti quello del prodotto. */
+export function perLaVoce<T>(
+  mappa: Record<string, T> | undefined,
+  codice: string | undefined,
+  rigaId?: string,
+): T | undefined {
+  if (!mappa || !codice) return undefined;
+  if (rigaId) {
+    const suo = mappa[chiaveDellaVoce(codice, rigaId)];
+    if (suo !== undefined) return suo;
+  }
+  return mappa[codice];
+}
+
+/** Le chiavi da scrivere: la voce sola (dopo aver dato a ogni voce del
+ *  prodotto le scelte comuni) o il prodotto. Senza voce, su un prodotto già
+ *  diviso, tutte le sue voci. */
+function doveScrivere<T>(
+  p: PreventivoInviato,
+  mappa: Record<string, T>,
+  codice: string,
+  rigaId: string | undefined,
+  copia: (t: T) => T,
+): string[] {
+  const voci = vociDelCodice(p, codice);
+  if (voci.length < 2) return [codice];
+  const divise = voci.some((id) => mappa[chiaveDellaVoce(codice, id)] !== undefined);
+  if (!rigaId && !divise) return [codice];
+  const comune = mappa[codice];
+  for (const id of voci) {
+    const k = chiaveDellaVoce(codice, id);
+    if (mappa[k] === undefined && comune !== undefined) mappa[k] = copia(comune);
+  }
+  delete mappa[codice];
+  return rigaId && voci.includes(rigaId)
+    ? [chiaveDellaVoce(codice, rigaId)]
+    : voci.map((id) => chiaveDellaVoce(codice, id));
+}
+
+/** Toglie o rimette uno step per questo preventivo (prodotto × chiave),
+ *  per una voce sola se si dice quale. */
 export function impostaStepEscluso(
   preventivoId: string,
   codice: string,
   chiave: string,
   escluso: boolean,
+  rigaId?: string,
 ) {
   const p = getInviato(preventivoId);
   if (!p) return;
   const tutti = { ...(p.stepEsclusi ?? {}) };
-  const qui = new Set(tutti[codice] ?? []);
-  if (escluso) qui.add(chiave);
-  else qui.delete(chiave);
-  if (qui.size) tutti[codice] = [...qui];
-  else delete tutti[codice];
+  for (const k of doveScrivere(p, tutti, codice, rigaId, (l) => [...l])) {
+    const qui = new Set(tutti[k] ?? []);
+    if (escluso) qui.add(chiave);
+    else qui.delete(chiave);
+    // la voce tiene la sua lista anche vuota: «niente tolto» è una scelta
+    if (qui.size || k !== codice) tutti[k] = [...qui];
+    else delete tutti[k];
+  }
   updateInviato(preventivoId, { stepEsclusi: tutti });
+}
+
+/** Gli step tolti di una voce (o del prodotto, se la voce non li ha suoi). */
+export function stepEsclusiDellaVoce(
+  p: PreventivoInviato | undefined,
+  codice: string | undefined,
+  rigaId?: string,
+): string[] {
+  return perLaVoce(p?.stepEsclusi, codice, rigaId) ?? [];
 }
 
 export type NotaStepPreventivo = { testo: string; at: string; daNome?: string };
@@ -931,16 +1002,20 @@ export function impostaNotaStep(
   chiave: string,
   testo: string,
   daNome?: string,
+  rigaId?: string,
 ) {
   const p = getInviato(preventivoId);
   if (!p) return;
   const tutte = { ...(p.noteStep ?? {}) };
-  const qui = { ...(tutte[codice] ?? {}) };
   const t = testo.trim();
-  if (t) qui[chiave] = { testo: t, at: new Date().toISOString(), ...(daNome ? { daNome } : {}) };
-  else delete qui[chiave];
-  if (Object.keys(qui).length) tutte[codice] = qui;
-  else delete tutte[codice];
+  for (const k of doveScrivere(p, tutte, codice, rigaId, (n) => ({ ...n }))) {
+    const qui = { ...(tutte[k] ?? {}) };
+    if (t) qui[chiave] = { testo: t, at: new Date().toISOString(), ...(daNome ? { daNome } : {}) };
+    else delete qui[chiave];
+    // la voce tiene il suo elenco anche vuoto (una nota tolta resta tolta)
+    if (Object.keys(qui).length || k !== codice) tutte[k] = qui;
+    else delete tutte[k];
+  }
   updateInviato(preventivoId, { noteStep: tutte });
 }
 
@@ -970,18 +1045,30 @@ export const chiaveNotaStepDelProgetto = (chiaveDelloStep: string, lavoroId: str
 export function notaProgettoDi(
   p: PreventivoInviato | undefined,
   codice: string | undefined,
+  rigaId?: string,
 ): NotaStepPreventivo | undefined {
-  return notaStepDi(p, codice, CHIAVE_NOTA_PROGETTO);
+  return notaStepDi(p, codice, CHIAVE_NOTA_PROGETTO, rigaId);
 }
 
-/** La nota di uno step di un progetto, se il suo preventivo ne ha una. */
+/** La nota di uno step di un progetto, se il suo preventivo ne ha una
+ *  (quella della sua voce, altrimenti quella del prodotto). */
 export function notaStepDi(
   p: PreventivoInviato | undefined,
   codice: string | undefined,
   chiave: string,
+  rigaId?: string,
 ): NotaStepPreventivo | undefined {
   if (!p || !codice) return undefined;
-  return p.noteStep?.[codice]?.[chiave];
+  return perLaVoce(p.noteStep, codice, rigaId)?.[chiave];
+}
+
+/** Quante note ha una voce (o il prodotto, se la voce non ha le sue). */
+export function noteDellaVoce(
+  p: PreventivoInviato | undefined,
+  codice: string | undefined,
+  rigaId?: string,
+): number {
+  return Object.keys(perLaVoce(p?.noteStep, codice, rigaId) ?? {}).length;
 }
 
 export function removeInviato(id: string) {
