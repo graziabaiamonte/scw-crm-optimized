@@ -40,10 +40,13 @@ const bottone =
  *  per cambiare gli step se serve»). I prezzi restano nascosti a loro. */
 const puoCambiareStep = (role: string) => role === "admin" || role === "operativo";
 
-/** I prodotti del preventivo, una volta sola ciascuno, coi loro step. */
+/** I prodotti del preventivo, una volta sola ciascuno, coi loro step.
+ *  `voci`: i nomi delle voci del preventivo con quel prodotto — ognuna
+ *  diventa un progetto (es. «Impaginazione Professional» e «Horeca», 04/12/2026). */
 function prodottiDi(p: PreventivoInviato) {
   const visti = new Set<string>();
-  return (p.righe ?? [])
+  const righe = p.righe ?? [];
+  return righe
     .filter((r) => r.codice && !visti.has(r.codice) && visti.add(r.codice))
     .map((r) => {
       const s = getServizioByCodice(r.codice);
@@ -54,8 +57,27 @@ function prodottiDi(p: PreventivoInviato) {
         id: s?.id,
         sezioni,
         quanti: sezioni.reduce((n, x) => n + x.step.length, 0),
+        voci: righe.filter((x) => x.codice === r.codice).map((x) => x.nome),
       };
     });
+}
+
+/** Sotto il nome del prodotto: le voci che diventano progetti, quando non
+ *  è una sola voce con lo stesso nome del prodotto. */
+function VociDelProdotto({ nome, voci }: { nome: string; voci: string[] }) {
+  if (voci.length === 1 && voci[0] === nome) return null;
+  return (
+    <span className="basis-full text-[11px] text-slate-500">
+      {voci.length > 1 ? (
+        <>
+          <strong className="text-slate-700">{voci.length} progetti</strong> con gli stessi step:{" "}
+          {voci.join(" · ")}
+        </>
+      ) : (
+        <>nel preventivo: {voci[0]}</>
+      )}
+    </span>
+  );
 }
 
 export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
@@ -110,6 +132,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                   Modifica gli step
                 </Link>
               )}
+              <VociDelProdotto nome={x.nome} voci={x.voci} />
             </summary>
             <div className="space-y-1.5 border-t border-amber-100 px-3 py-2 text-slate-700">
               {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
@@ -489,6 +512,7 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                     </span>
                   )}
                 </span>
+                <VociDelProdotto nome={x.nome} voci={x.voci} />
               </summary>
               <div className="space-y-1.5 border-t border-slate-100 px-3 py-2">
                 {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
