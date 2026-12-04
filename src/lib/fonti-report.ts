@@ -34,6 +34,7 @@ import {
   progettoConPiano,
   type Lavoro,
 } from "@/lib/lavori-store";
+import { filtroSospesi } from "@/lib/sospensioni";
 import { useNoteDiario, type NotaDiario } from "@/lib/note-diario-store";
 import type { ModoNote } from "@/lib/report-store";
 import {
@@ -211,6 +212,12 @@ export type DatiFonti = {
   /** il diario delle note di progetti, appuntamenti… (05/11/2026) */
   noteDiario: NotaDiario[];
 };
+
+/** Per filtrare i progetti sospesi (04/12/2026): calcolato una volta sola. */
+function nonSospeso(d: DatiFonti): (l: Lavoro) => boolean {
+  const sospeso = filtroSospesi(d.preventivi);
+  return (l) => !sospeso(l);
+}
 
 /** Tutti gli store in un colpo: si chiama UNA volta nel componente. */
 export function useDatiFonti(): DatiFonti {
@@ -990,7 +997,9 @@ export const FONTI: FonteReport[] = [
       { id: "noteStep", nome: "Note dello step", tipo: "testo", nota: true },
     ],
     righe: (d) => conUrgenza([
-      ...d.lavori.flatMap((l) => {
+      // i progetti dei preventivi o delle voci SOSPESI non si vedono
+      // (04/12/2026): restano salvati e tornano con «Riprendi»
+      ...d.lavori.filter(nonSospeso(d)).flatMap((l) => {
         const { base, piano, conPed } = baseDiProgetto(d, l);
         // (10/11/2026: i «non previsti» per questo cliente non sono righe)
         const step: Record<string, unknown>[] = (l.sezioni ?? []).flatMap((sez) =>

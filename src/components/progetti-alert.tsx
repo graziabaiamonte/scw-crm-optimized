@@ -53,6 +53,7 @@ import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { IconaNotaPreventivo, IconaNotaProgetto } from "@/components/nota-preventivo-step";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
+import { filtroSospesi } from "@/lib/sospensioni";
 import {
   useLavori,
   progettoSenzaPiano,
@@ -262,7 +263,10 @@ export function ProgettiAlert() {
   }, [lavori, pathname]);
 
   const vedeTutto = role === "admin" || role === "responsabile";
+  // i progetti dei preventivi (o delle voci) sospesi non si vedono (04/12/2026)
+  const sospeso = filtroSospesi(archivio);
   const progetti = lavori
+    .filter((l) => !sospeso(l))
     // Solo progetti con del lavoro dentro. Uno senza step non deve
     // proprio esistere (11/09/2026, richiesta dell'utente): da oggi il CRM
     // non lascia accettare un preventivo se un suo prodotto non ha

@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import type { Capability, Role } from "@/lib/roles";
 import { useContatti, type Contatto } from "@/lib/contatti-store";
-import { useLavori, DEST_LABELS, type Lavoro } from "@/lib/lavori-store";
+import { DEST_LABELS, type Lavoro } from "@/lib/lavori-store";
+import { useLavoriAttivi } from "@/lib/sospensioni";
 import {
   useContratti,
   statoEffettivo,
@@ -211,7 +212,8 @@ export function NotificheBell({
 } = {}) {
   const { role, capabilities } = useRole();
   const contatti = useContatti();
-  const lavori = useLavori();
+  // senza i progetti sospesi (04/12/2026)
+  const lavori = useLavoriAttivi();
   const contratti = useContratti();
   const note = useNote();
   const tickets = useTickets();

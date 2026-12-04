@@ -26,6 +26,7 @@ import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
 import { DomandaMotivo, ModificaInAttesa, StoricoCommessa } from "@/components/storico-commessa";
 import { PeriodoDellaVoce } from "@/components/periodo-voce";
 import { AvanzamentoCommessa } from "@/components/avanzamento-commessa";
+import { SospensioneLavori } from "@/components/sospensione-lavori";
 import { CostiCommessa } from "@/components/costi-commessa";
 import { OrdiniDelPreventivo } from "@/components/ordini-del-preventivo";
 import { AggiornaStepCommessa, StepDelCliente, ControlloStepProduzione } from "@/components/step-produzione";
@@ -1478,6 +1479,8 @@ export function PreventivoBuilder() {
       {inArchivio && <ScadenzaDelContratto p={inArchivio} />}
       {/* 🧰 gli step si controllano prima della sveglia (05/11/2026) */}
       {inArchivio && <ControlloStepProduzione p={inArchivio} />}
+      {/* ⏸ sospendere il preventivo o alcune voci (04/12/2026) */}
+      {inArchivio && role === "admin" && <SospensioneLavori p={inArchivio} />}
       {/* 📈 l'avanzamento della commessa (24/10/2026, fase 2) */}
       {inArchivio && statoPreventivo(inArchivio) === "accettato" && (
         <AvanzamentoCommessa p={inArchivio} prezzi={role === "admin"} />

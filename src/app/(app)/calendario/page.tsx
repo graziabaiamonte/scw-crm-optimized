@@ -56,7 +56,6 @@ import {
   type Contatto,
 } from "@/lib/contatti-store";
 import {
-  useLavori,
   setStatoLavoro,
   removeLavoro,
   updateLavoro,
@@ -82,6 +81,7 @@ import {
   type Lavoro,
   type StepProgetto,
 } from "@/lib/lavori-store";
+import { useLavoriAttivi } from "@/lib/sospensioni";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
 import { useNumeri } from "@/lib/progressivi-store";
 import {
@@ -540,7 +540,8 @@ export default function CalendarioPage() {
   const chiSei = useChiSei();
   const team = useTeam();
   const contatti = useContatti();
-  const lavori = useLavori();
+  // senza i progetti sospesi (04/12/2026)
+  const lavori = useLavoriAttivi();
   const note = useNote();
   const eventi = useEventi();
   const compiti = useCompiti();

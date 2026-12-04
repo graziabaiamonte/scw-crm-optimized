@@ -785,6 +785,8 @@ const TABELLE: Tabella[] = [
       ["stepEsclusi", "step_esclusi"],
       // 20/11/2026: le note degli step per questo cliente (blocco 141)
       ["noteStep", "note_step"],
+      // 04/12/2026: il preventivo o alcune voci sospesi (blocco 156)
+      ["sospensioni", "sospensioni"],
       ...FIRMA,
     ],
     figli: [

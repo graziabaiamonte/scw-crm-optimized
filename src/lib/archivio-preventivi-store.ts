@@ -175,6 +175,16 @@ export type PreventivoInviato = {
    */
   noteStep?: Record<string, Record<string, NotaStepPreventivo>>;
   /**
+   * I LAVORI SOSPESI (04/12/2026, richiesta dell'utente: clienti che ci
+   * bloccano i lavori, o lavori fermati da noi). Si sospende il preventivo
+   * intero (`tutto`) o alcune sue voci (`voci`, per codice fisso della
+   * riga): i loro progetti spariscono da sveglia, calendario, avvisi e
+   * report di avanzamento, ma restano tutti salvati (step fatti compresi)
+   * e tornano con «Riprendi». Ogni sospensione è un periodo dal/al: lo
+   * storico resta. Colonna `sospensioni` (blocco 156).
+   */
+  sospensioni?: SospensioniPreventivo;
+  /**
    * I GIRI IN PIÙ (16/10/2026, caso Elena Kolt): un'ECCEZIONE decisa a
    * parte, giri oltre la fine del contratto per alcuni servizi, senza
    * spostare la scadenza. `servizi` = codice → quanti in più; `fine` = la
@@ -202,6 +212,25 @@ export type PreventivoInviato = {
   creatoDaId?: string;
   creatoDaNome?: string;
 };
+
+/** Un periodo di sospensione: aperto finché non ha `al`. */
+export type PeriodoSospensione = {
+  dal: string;
+  daNome?: string;
+  motivo?: string;
+  al?: string;
+  ripresoDaNome?: string;
+};
+export type SospensioniPreventivo = {
+  tutto?: PeriodoSospensione[];
+  voci?: Record<string, PeriodoSospensione[]>;
+};
+
+/** Salva le sospensioni senza toccare «modificato il»: non è una modifica
+ *  del preventivo, è lo stato dei lavori. */
+export function impostaSospensioni(id: string, s: SospensioniPreventivo) {
+  write(read().map((p) => (p.id === id ? { ...p, sospensioni: s } : p)));
+}
 
 /** La scelta fatta con la disdetta. */
 export type FineLavori = {

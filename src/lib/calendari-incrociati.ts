@@ -17,13 +17,13 @@ import { useRole } from "@/components/role-context";
 import { useChiSei } from "@/lib/team-store";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import {
-  useLavori,
   puoVedereProgetto,
   stepProgrammati,
   durataStep,
   titoloProgetto,
   statoDi,
 } from "@/lib/lavori-store";
+import { useLavoriAttivi } from "@/lib/sospensioni";
 import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
 import { chiVedeStep, chiVedeCompito } from "@/lib/lo-vedono";
@@ -130,7 +130,8 @@ export function useImpegniProduzione(): ImpegnoProduzione[] {
   const { role } = useRole();
   const chiSei = useChiSei();
   const gruppi = useGruppi();
-  const lavori = useLavori();
+  // senza i progetti sospesi (04/12/2026)
+  const lavori = useLavoriAttivi();
   const eventi = useEventi();
   const compiti = useCompiti();
   const note = useNote();

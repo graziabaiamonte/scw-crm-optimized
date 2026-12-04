@@ -8,7 +8,8 @@
 // Gira in ogni CRM aperto; l'id fisso della notifica fa sì che due browser
 // scrivano la stessa riga, non due.
 import { useEffect, useRef } from "react";
-import { useLavori, progettoChiuso, eProgettoReport } from "@/lib/lavori-store";
+import { progettoChiuso, eProgettoReport } from "@/lib/lavori-store";
+import { useLavoriAttivi } from "@/lib/sospensioni";
 import { addNotificaSeNuova } from "@/lib/notifiche-store";
 import { elencoTeam } from "@/lib/team-store";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
@@ -16,7 +17,8 @@ import { useSincronizzazione } from "@/lib/sincronizzazione";
 const GIORNO = 86_400_000;
 
 export function AvvisiScadenzaProgetti() {
-  const lavori = useLavori();
+  // senza i progetti sospesi (04/12/2026)
+  const lavori = useLavoriAttivi();
   const fase = useSincronizzazione().fase;
   const pronto = process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" ? fase === "attiva" : true;
   const fatti = useRef(new Set<string>());

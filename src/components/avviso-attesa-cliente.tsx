@@ -6,13 +6,15 @@
 // Una volta sola per ogni attesa: l'id fisso fa sì che due browser scrivano
 // la stessa notifica, non due.
 import { useEffect } from "react";
-import { GIORNI_ATTESA_CLIENTE, statoDi, useLavori } from "@/lib/lavori-store";
+import { GIORNI_ATTESA_CLIENTE, statoDi } from "@/lib/lavori-store";
+import { useLavoriAttivi } from "@/lib/sospensioni";
 import { addNotificaSeNuova } from "@/lib/notifiche-store";
 import { elencoTeam } from "@/lib/team-store";
 import { useSincronizzazione } from "@/lib/sincronizzazione";
 
 export function AvvisoAttesaCliente() {
-  const lavori = useLavori();
+  // senza i progetti sospesi (04/12/2026)
+  const lavori = useLavoriAttivi();
   const fase = useSincronizzazione().fase;
   // con una copia ancora in arrivo dal database non si avvisa nessuno
   const pronto = process.env.NEXT_PUBLIC_AUTH_ATTIVA === "true" ? fase === "attiva" : true;
