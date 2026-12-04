@@ -171,10 +171,23 @@ export function cambiaStatoLettura(
   else segnaNotificaNonLetta(id, personaId);
 }
 
+/**
+ * FUORI DALLA CAMPANA (04/12/2026, richiesta dell'utente): gli avvisi delle
+ * scadenze dei contratti non si vedono più nella campana. La notifica però
+ * resta: è lei che ricorda il «Visto» della fascia gialla ⏳ in cima alle
+ * pagine (avvisi-scadenza-contratti), che c'è ancora. Per questo i
+ * «segna tutte lette / non lette» della campana non la toccano.
+ * Il prefisso è quello di `chiaveAvviso` in scadenze-contratti.
+ */
+export const fuoriDallaCampana = (n: Notifica) =>
+  n.id.startsWith("scadenza-contratto:");
+
 export function segnaTutteLette(personaId: string) {
   write(
     read().map((n) =>
-      n.perIds.includes(personaId) && !n.lettoDa.includes(personaId)
+      n.perIds.includes(personaId) &&
+      !n.lettoDa.includes(personaId) &&
+      !fuoriDallaCampana(n)
         ? { ...n, lettoDa: [...n.lettoDa, personaId] }
         : n,
     ),
@@ -185,7 +198,7 @@ export function segnaTutteLette(personaId: string) {
 export function segnaTutteNonLette(personaId: string) {
   write(
     read().map((n) =>
-      n.perIds.includes(personaId)
+      n.perIds.includes(personaId) && !fuoriDallaCampana(n)
         ? { ...n, lettoDa: n.lettoDa.filter((x) => x !== personaId) }
         : n,
     ),

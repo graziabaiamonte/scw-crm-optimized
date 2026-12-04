@@ -15,6 +15,7 @@ import {
   segnaTutteLette,
   segnaTutteNonLette,
   cambiaStatoLettura,
+  fuoriDallaCampana,
   TIPO_NOTIFICA_LABELS,
   type Notifica,
 } from "@/lib/notifiche-store";
@@ -53,7 +54,9 @@ export function AlertCenter() {
     aperto === "notifiche",
     () => setAperto(""),
   );
-  const feed = useNotifiche(chiSei?.id ?? null);
+  // le scadenze dei contratti stanno solo nella fascia gialla in cima
+  // (04/12/2026): nella campana non si contano e non si vedono
+  const feed = useNotifiche(chiSei?.id ?? null).filter((n) => !fuoriDallaCampana(n));
   // Cambiando pagina i pannelli si chiudono: un pannello rimasto aperto
   // lascia un velo invisibile che intercetta i tocchi (tasti "morti").
   useEffect(() => {
