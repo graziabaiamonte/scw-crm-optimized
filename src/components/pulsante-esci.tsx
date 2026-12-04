@@ -5,6 +5,7 @@
 // browser. Se qualcosa non è salito lo dice e lascia scegliere.
 import { useState } from "react";
 import { esciInSicurezza, type EsitoUscita } from "@/lib/uscita-sicura";
+import { primaDiUscire } from "@/lib/uscita-protetta";
 
 export function PulsanteEsci() {
   const [inCorso, setInCorso] = useState(false);
@@ -57,7 +58,8 @@ export function PulsanteEsci() {
       <button
         type="button"
         disabled={inCorso}
-        onClick={() => esci(false)}
+        // se una pagina ha modifiche non salvate (report mensile), chiede prima
+        onClick={() => primaDiUscire(() => esci(false))}
         className="w-full rounded-lg border border-white/40 px-2 py-1.5 text-[11px] font-medium text-white hover:bg-white/10 disabled:opacity-60"
       >
         {inCorso ? "Salvo ed esco…" : "Esci"}

@@ -6,7 +6,7 @@
 // proposte + altre attività a mano, numeri (dai collegamenti o a mano),
 // trend sul mese prima, consiglio degli esperti. Poi «Manda alla
 // Proprietà»; la Proprietà approva e il PDF va in SharePoint.
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -62,6 +62,7 @@ import {
 } from "@/lib/report-mensili-store";
 import { useSituazioni } from "@/lib/situazioni-store";
 import { usePiani } from "@/lib/piani-store";
+import { cancellaBozza, impostaGuardiaUscita, leggiBozza, scriviBozza } from "@/lib/uscita-protetta";
 
 export default function Pagina() {
   return (
@@ -358,10 +359,81 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
   const salva = () => {
     if (!report || !bozza) return;
     aggiornaDatiReport(report.id, bozza);
+    cancellaBozza(report.id);
     setBozza(null);
+    setRipresa(null);
     setSalvato(true);
     window.setTimeout(() => setSalvato(false), 2500);
   };
+  const scarta = () => {
+    if (report) cancellaBozza(report.id);
+    setBozza(null);
+    setRipresa(null);
+  };
+
+  // ── LA BOZZA TENUTA NEL BROWSER (04/12/2026, numeri Brevo persi) ──────
+  // Ogni modifica resta nel browser anche se si cambia pagina o si chiude;
+  // riaprendo il report la bozza ricompare con «Hai modifiche non salvate».
+  const [ripresa, setRipresa] = useState<{ quando: string; cambiatoDopo: boolean } | null>(null);
+  // la bozza salvata si riprende la prima volta che il report c'è
+  // (stato aggiornato durante il render: il modo previsto da React)
+  const [bozzaCaricata, setBozzaCaricata] = useState<string | null>(null);
+  if (report && bozzaCaricata !== report.id) {
+    setBozzaCaricata(report.id);
+    const salvata = leggiBozza<DatiReport>(report.id);
+    if (salvata && JSON.stringify(salvata.dati) !== JSON.stringify(report.dati)) {
+      setBozza(salvata.dati);
+      setRipresa({
+        quando: salvata.quando,
+        // qualcuno ha salvato il report dopo che la bozza è stata scritta
+        cambiatoDopo: !!salvata.base && !!report.aggiornatoAt && salvata.base !== report.aggiornatoAt,
+      });
+    }
+  }
+  useEffect(() => {
+    if (!report || bozzaCaricata !== report.id) return;
+    if (bozza) scriviBozza(report.id, bozza, report.aggiornatoAt);
+  }, [bozza, report, bozzaCaricata]);
+
+  // ── PRIMA DI USCIRE CON MODIFICHE NON SALVATE ────────────────────────
+  // Link del menu, «Torna ai report», «Esci»: si chiede «Salva ed esci /
+  // Esci senza salvare / Resta». Chiudere la scheda o ricaricare: l'avviso
+  // del browser (e la bozza resta comunque da parte).
+  const [uscita, setUscita] = useState<null | (() => void)>(null);
+  const sporco = !!bozza && !bloccato;
+  const chiediPrima = (procedi: () => void) => {
+    if (sporco) setUscita(() => procedi);
+    else procedi();
+  };
+  useEffect(() => {
+    if (!sporco) return;
+    impostaGuardiaUscita((procedi) => {
+      setUscita(() => procedi);
+      return true;
+    });
+    const prima = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const clic = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      const url = new URL(a.href, window.location.href);
+      if (!/^https?:$/.test(url.protocol) || url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setUscita(() => () => router.push(url.pathname + url.search + url.hash));
+    };
+    window.addEventListener("beforeunload", prima);
+    document.addEventListener("click", clic, true);
+    return () => {
+      impostaGuardiaUscita(null);
+      window.removeEventListener("beforeunload", prima);
+      document.removeEventListener("click", clic, true);
+    };
+  }, [sporco, router]);
 
   const risorse = {
     paginaId: azienda?.metaPaginaId,
@@ -496,7 +568,7 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
   const indietro = (
     <button
       type="button"
-      onClick={() => router.push(`/report/mensile?mese=${mese}`)}
+      onClick={() => chiediPrima(() => router.push(`/report/mensile?mese=${mese}`))}
       className="inline-flex items-center gap-1 text-sm text-slate-600 hover:underline"
     >
       <ArrowLeft className="h-4 w-4" /> Torna ai report del mese
@@ -587,6 +659,22 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
           ))}
         </div>
       )}
+      {ripresa && bozza && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span className="mr-auto">
+            <b>Hai modifiche non salvate</b> del{" "}
+            {new Date(ripresa.quando).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}:
+            le ho tenute da parte.
+            {ripresa.cambiatoDopo && " Attenzione: dopo, qualcuno ha salvato questo report — salvando, le sue modifiche vengono sostituite."}
+          </span>
+          <button type="button" onClick={salva} className="rounded-lg bg-slate-900 px-3 py-1 text-sm font-medium text-white hover:bg-slate-800">
+            Salvale adesso
+          </button>
+          <button type="button" onClick={scarta} className="rounded-lg border border-amber-400 bg-white px-3 py-1 text-sm hover:bg-amber-100">
+            Scartale
+          </button>
+        </div>
+      )}
       {dati.notaRevisione && report.stato === "bozza" && (
         <div className="rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-900">
           <b>Da sistemare (nota della Proprietà):</b> {dati.notaRevisione}
@@ -622,6 +710,52 @@ function Scheda({ aziendaId, mese }: { aziendaId: string; mese: string }) {
       <SezioneTrend dati={dati} set={set} bloccato={bloccato} prima={prima} />
       <SezioneCrescita dati={dati} set={set} bloccato={bloccato} mese={mese} aziendaId={aziendaId} />
       <SezioneConsiglio dati={dati} set={set} bloccato={bloccato} />
+
+      {/* LA DOMANDA PRIMA DI USCIRE con modifiche non salvate */}
+      {uscita && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl">
+            <h2 className="text-base font-semibold">Modifiche non salvate</h2>
+            <p className="text-sm text-slate-600">
+              Nel report di <b>{nomeAzienda(azienda)}</b> ci sono modifiche non ancora salvate. Vuoi salvarle prima di
+              uscire?
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUscita(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50"
+              >
+                Resta nel report
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const procedi = uscita;
+                  scarta();
+                  setUscita(null);
+                  procedi();
+                }}
+                className="rounded-lg border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50"
+              >
+                Esci senza salvare
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const procedi = uscita;
+                  salva();
+                  setUscita(null);
+                  procedi();
+                }}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
+              >
+                Salva ed esci
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* la barra in fondo: salva e i passaggi di stato */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-2 backdrop-blur md:left-48">
