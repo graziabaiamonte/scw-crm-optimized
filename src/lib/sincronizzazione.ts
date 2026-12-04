@@ -454,6 +454,8 @@ const TABELLE: Tabella[] = [
     tabella: "aziende",
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["nome", "nome"],
       ["azienda", "azienda"],
       ["telefono", "telefono"],
@@ -530,6 +532,8 @@ const TABELLE: Tabella[] = [
     tabella: "contatti",
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["nome", "nome"],
       ["aziendaId", "azienda_id"],
       ["aziendaNome", "azienda_nome"],
@@ -741,6 +745,8 @@ const TABELLE: Tabella[] = [
     }),
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["cliente", "cliente"],
       ["contattoId", "azienda_id"],
       ["destinazione", "destinazione"],
@@ -845,6 +851,8 @@ const TABELLE: Tabella[] = [
     prima: (l) => ({ ...l, clienteNome: l.cliente }),
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["titolo", "titolo"],
       ["clienteId", "azienda_id"],
       ["clienteNome", "cliente_nome"],
@@ -978,6 +986,8 @@ const TABELLE: Tabella[] = [
     collegamenti: [{ campo: "servizioCodice", a: "servizi" }],
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["lavoroId", "progetto_id"],
       ["clienteId", "azienda_id"],
       ["clienteNome", "cliente_nome"],
@@ -1434,6 +1444,8 @@ const TABELLE: Tabella[] = [
     }),
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["contattoId", "azienda_id"],
       ["clienteNome", "cliente_nome"],
       ["preventivoId", "preventivo_id"],
@@ -1588,6 +1600,8 @@ const TABELLE: Tabella[] = [
     tabella: "preventivo_revisioni",
     colonne: [
       ...BASE,
+      // 04/12/2026: il timbro del database (vedi TIMBRO_DEL_DATABASE)
+      ["aggiornatoAt", "aggiornato_at"],
       ["preventivoId", "preventivo_id"],
       ["numero", "numero", 0],
       ["tipo", "tipo", "revisione"],
@@ -2495,6 +2509,28 @@ function ricordaVisti(t: Tabella, padri: Record_[]) {
   }
 }
 
+/**
+ * 🛑 LA COPIA VECCHIA NON TORNA SU (04/12/2026, le 123 note degli step di
+ * Mobil Plastic sparite alle 15:35).
+ *
+ * Preventivi, progetti, aziende, contatti, piani e contratti hanno sul
+ * database un timbro `aggiornato_at` che mette il database stesso a ogni
+ * modifica, ma il browser non lo leggeva: così la regola «fra due copie
+ * vince la più recente» (vedi `piuFresca`) per loro non scattava mai, e
+ * un browser con una copia di ore prima la rimandava su sopra a quella
+ * buona — note, step tolti e «modificato il» tornati indietro.
+ *
+ * Ora il browser tiene il timbro com'era sul database quando ha preso la
+ * riga (i negozi non lo cambiano: lo cambia solo il database). Due cose:
+ *  · alla ricarica, una riga «scritta qui» ma più vecchia di quella del
+ *    database perde (`piuFresca`);
+ *  · prima di spingere, una riga con un timbro PIÙ VECCHIO di quello che
+ *    questo browser ha già visto dal database è una copia rimasta indietro
+ *    in memoria: non sale, e la pagina chiede di ricaricarsi (novità).
+ * Nelle righe nuove il timbro non si manda: lo mette il database.
+ */
+const TIMBRO_DEL_DATABASE = new Set(["preventivi", "progetti", "aziende", "contatti", "piani", "contratti", "preventivo_revisioni"]);
+
 /** Spinge al database la differenza tra la fotografia e l'elenco attuale. */
 async function spingi(t: Tabella, elenco: Record_[]) {
   // gli archivi di governo li spinge solo la Proprietà: gli altri li
@@ -2523,6 +2559,26 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     const firma = firmaDi(t, locale);
     adesso.set(id, firma);
     if (foto.get(id) !== firma) cambiati.push(locale);
+  }
+  // la copia rimasta indietro non sale (vedi TIMBRO_DEL_DATABASE)
+  if (TIMBRO_DEL_DATABASE.has(t.tabella)) {
+    const vp = vistiPadri.get(t.tabella);
+    const indietro: string[] = [];
+    for (let i = cambiati.length - 1; i >= 0; i--) {
+      const l = cambiati[i];
+      const mio = Date.parse(String(l.aggiornatoAt ?? ""));
+      const visto = Date.parse(String(vp?.get(String(l.id ?? ""))?.aggiornato_at ?? ""));
+      if (!Number.isNaN(mio) && !Number.isNaN(visto) && mio < visto) {
+        indietro.push(String(l.id));
+        cambiati.splice(i, 1);
+      }
+    }
+    if (indietro.length > 0) {
+      console.warn(
+        `[sincronizzazione] ${t.tabella}: ${indietro.length} righe di questo browser sono più vecchie di quelle del database — non salgono, ricarica la pagina (${indietro.join(", ")})`,
+      );
+      if (!stato.novita) setStato({ novita: true });
+    }
   }
   // ── COSA SI PUÒ CANCELLARE (vedi `ultimoVisto` in cima) ──────────────
   const visti = ultimoVisto.get(t.chiave);
@@ -2639,6 +2695,10 @@ async function spingi(t: Tabella, elenco: Record_[]) {
     // progetti nati due volte: i doppioni intatti cadono prima di partire
     if (nuovi.length > 0 && (await fermaProgettiDoppi(t, nuovi, elenco))) return;
     if (nuovi.length > 0) {
+      // il timbro lo mette il database (una riga mai vista può portarsi
+      // dietro quello di un'altra, copiata con un «Duplica»)
+      if (TIMBRO_DEL_DATABASE.has(t.tabella))
+        for (const n of nuovi) delete n.aggiornato_at;
       const esito = await conPazienza(() =>
         supabase.from(t.tabella).upsert(nuovi, { onConflict: pkPadre }),
       );
