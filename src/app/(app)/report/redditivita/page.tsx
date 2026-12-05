@@ -22,7 +22,6 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { IlMese } from "@/components/economia/il-mese";
 import { ContiClienti } from "@/components/economia/conti-clienti";
 import { RendicontoClienti } from "@/components/economia/rendiconto";
 import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
@@ -93,7 +92,10 @@ const giornoIt = (iso?: string) =>
 // clienti» (incassi come arrivano + costi dei fornitori) al posto delle
 // spunte voce per voce degli «Incassi».
 // 05/12/2026: «Rendiconto» per prima, impostato come il vecchio Excel.
-type Scheda = "rendiconto" | "mese" | "conti" | "report" | "medi" | "costi";
+// «Il mese» tolta dalle schede lo stesso giorno (decisione della Proprietà:
+// fa lo stesso lavoro del Rendiconto). Il componente resta in
+// components/economia/il-mese.tsx: per rimetterla basta riaggiungerla qui.
+type Scheda = "rendiconto" | "conti" | "report" | "medi" | "costi";
 
 export default function PaginaRedditivita() {
   const { role } = useRole();
@@ -119,7 +121,6 @@ export default function PaginaRedditivita() {
           {(
             [
               ["rendiconto", "Rendiconto"],
-              ["mese", "Il mese"],
               ["conti", "Conti clienti"],
               ["report", "Report"],
               ["medi", "Costi medi"],
@@ -145,7 +146,6 @@ export default function PaginaRedditivita() {
       </div>
 
       {scheda === "rendiconto" && <RendicontoClienti />}
-      {scheda === "mese" && <IlMese />}
       {scheda === "conti" && <ContiClienti />}
       {scheda === "report" && <SchedaReport />}
       {scheda === "medi" && <SchedaCostiMedi />}
