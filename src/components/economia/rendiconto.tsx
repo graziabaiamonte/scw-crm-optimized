@@ -13,7 +13,7 @@
 // Colori: grigio = importato dall'Excel · azzurro = dal CRM · blu ✎ = ore
 // corrette a mano · giallo = scritto a mano. I conti: `lib/rendiconto.ts`.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, PackageCheck, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, FileDown, PackageCheck, Pencil, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEconomiaCompleta } from "@/lib/use-economia";
 import { useImpostazioni, costoOrarioPieno } from "@/lib/impostazioni-store";
@@ -30,6 +30,7 @@ import {
   totaleAnno,
   type Cella,
 } from "@/lib/rendiconto";
+import { esportaCliente, esportaTutto, esportaVista } from "@/lib/rendiconto-excel";
 
 const eur = (n: number | null | undefined) =>
   n == null
@@ -96,7 +97,7 @@ export function RendicontoClienti() {
           onCambia={setCliente}
         />
       ) : (
-        <TuttiIClienti r={r} aziende={aziende} nomeDi={nomeDi} onApri={(id) => setCliente(id)} />
+        <TuttiIClienti r={r} aziende={aziende} nomeDi={nomeDi} costoOrario={costoOrario} onApri={(id) => setCliente(id)} />
       )}
     </div>
   );
@@ -117,15 +118,21 @@ function TuttiIClienti({
   r,
   aziende,
   nomeDi,
+  costoOrario,
   onApri,
 }: {
   r: ReturnType<typeof calcolaRendiconto>;
   aziende: ReturnType<typeof useEconomiaCompleta>["aziende"];
   nomeDi: (id: string) => string;
+  costoOrario: number;
   onApri: (id: string) => void;
 }) {
   const anni = anniDelRendiconto(r);
   const [altri, setAltri] = useState(false);
+  // 05/12/2026: anche «mese per mese», tutti i clienti, con la misura a scelta
+  const [vista, setVista] = useState<"anni" | "mesi">("anni");
+  const [annoM, setAnnoM] = useState(new Date().getFullYear());
+  const [misura, setMisura] = useState<Misura>("profitto");
   const elenco = clientiDelRendiconto(r, aziende).map((c) => {
     const perAnno = anni.map((a) => totaleAnno(r, c.id, a));
     const excel = perAnno.reduce((s, t) => s + t.mesiExcel, 0);
@@ -143,6 +150,36 @@ function TuttiIClienti({
   const senza = elenco.filter((c) => !c.conNumeri).sort((a, b) => a.nome.localeCompare(b.nome));
   const ordini = ordiniDaDecidere(r);
   const totAnno = anni.map((_, i) => clienti.reduce((s, c) => s + c.perAnno[i].profitto, 0));
+
+  const fmt = (n: number) => Math.round(n * 100) / 100;
+  const titoloVista =
+    vista === "anni" ? "Tutti i clienti anno per anno" : `${MISURE.find(([id]) => id === misura)?.[1]} ${annoM} mese per mese`;
+  const righeVista: (string | number | null)[][] =
+    vista === "anni"
+      ? [
+          ["Cliente", ...anni.map((a) => `Profitto ${a}`), "Totale", "Da dove"],
+          ...[...clienti, ...interni].map((c) => [
+            c.nome + (c.interno ? " (interno)" : ""),
+            ...c.perAnno.map((t) => fmt(t.profitto)),
+            fmt(c.totale),
+            c.da === "mix" ? "Excel + CRM" : c.da === "excel" ? "Excel" : c.da === "crm" ? "CRM" : "",
+          ]),
+          ["Totale clienti", ...totAnno.map(fmt), fmt(totAnno.reduce((s, v) => s + v, 0)), ""],
+        ]
+      : (() => {
+          const mesi = mesiDellAnno(annoM);
+          const rigaC = (c: { id: string; nome: string; interno: boolean }) => {
+            const v = mesi.map((m) => valoreMisura(r.cella(c.id, m), misura));
+            return [c.nome + (c.interno ? " (interno)" : ""), ...v.map((x) => (x == null ? null : fmt(x))), fmt(v.reduce<number>((s, x) => s + (x ?? 0), 0))];
+          };
+          const tot = mesi.map((m) => clienti.reduce((s, c) => s + (valoreMisura(r.cella(c.id, m), misura) ?? 0), 0));
+          return [
+            ["Cliente", ...MESI_CORTI, "Totale"],
+            ...clienti.map(rigaC),
+            ["Totale clienti", ...tot.map(fmt), fmt(tot.reduce((s, x) => s + x, 0))],
+            ...interni.map(rigaC),
+          ];
+        })();
 
   const riga = (c: (typeof elenco)[number]) => (
     <tr key={c.id} onClick={() => onApri(c.id)} className="cursor-pointer hover:bg-slate-50">
@@ -209,6 +246,69 @@ function TuttiIClienti({
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
+          {(
+            [
+              ["anni", "Anno per anno"],
+              ["mesi", "Mese per mese"],
+            ] as const
+          ).map(([id, nome]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setVista(id)}
+              className={cn(
+                "rounded-md px-3 py-1 text-sm font-medium",
+                vista === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800",
+              )}
+            >
+              {nome}
+            </button>
+          ))}
+        </div>
+        {vista === "mesi" && (
+          <>
+            <select
+              aria-label="Anno"
+              value={annoM}
+              onChange={(e) => setAnnoM(Number(e.target.value))}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm"
+            >
+              {anni.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+            <select
+              aria-label="Cosa mostrare"
+              value={misura}
+              onChange={(e) => setMisura(e.target.value as Misura)}
+              className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm"
+            >
+              {MISURE.map(([id, nome]) => (
+                <option key={id} value={id}>{nome}</option>
+              ))}
+            </select>
+          </>
+        )}
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => esportaVista(titoloVista, righeVista)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          >
+            <FileDown className="h-4 w-4" /> Scarica questa tabella
+          </button>
+          <button
+            type="button"
+            onClick={() => esportaTutto(r, [...clienti, ...interni], anni, costoOrario)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-800"
+          >
+            <FileDown className="h-4 w-4" /> Esporta tutto (Excel)
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {anni.slice(-2).map((a) => (
           <Kpi key={a} titolo={`Profitto lordo ${a}`} valore={totAnno[anni.indexOf(a)]} />
@@ -220,6 +320,9 @@ function TuttiIClienti({
         </div>
       </div>
 
+      {vista === "mesi" ? (
+        <TabellaMesi r={r} clienti={clienti} interni={interni} anno={annoM} misura={misura} onApri={onApri} />
+      ) : (
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="text-xs text-slate-500">
@@ -255,6 +358,7 @@ function TuttiIClienti({
           </tbody>
         </table>
       </div>
+      )}
       <p className="text-xs text-slate-500">
         Il profitto lordo è quanto ha pagato il cliente meno ore × costo orario, fornitori e varie. Clic su un cliente = il suo foglio
         mese per mese.
@@ -280,6 +384,97 @@ function TuttiIClienti({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+type Misura = "profitto" | "pagato" | "costi" | "ore";
+const MISURE: [Misura, string][] = [
+  ["profitto", "Profitto lordo"],
+  ["pagato", "Pagato dai clienti"],
+  ["costi", "Costi totali"],
+  ["ore", "Ore lavorate"],
+];
+const valoreMisura = (c: Cella, m: Misura): number | null => {
+  if (c.vuota) return null;
+  if (m === "pagato") return c.pagato;
+  if (m === "costi") return c.costi;
+  if (m === "ore") return c.ore;
+  return c.profitto;
+};
+
+/** TUTTI I CLIENTI MESE PER MESE (05/12/2026): righe = clienti, colonne = mesi. */
+function TabellaMesi({
+  r,
+  clienti,
+  interni,
+  anno,
+  misura,
+  onApri,
+}: {
+  r: ReturnType<typeof calcolaRendiconto>;
+  clienti: { id: string; nome: string }[];
+  interni: { id: string; nome: string }[];
+  anno: number;
+  misura: Misura;
+  onApri: (id: string) => void;
+}) {
+  const mesi = mesiDellAnno(anno);
+  const mostra = (v: number | null) => (v == null ? "—" : misura === "ore" ? (v ? num(v) : "—") : eur(v));
+  const colore = (v: number | null) => (misura === "profitto" && v != null ? segno(v) : "");
+  const tot = mesi.map((m) => clienti.reduce((s, c) => s + (valoreMisura(r.cella(c.id, m), misura) ?? 0), 0));
+  const riga = (c: { id: string; nome: string }) => {
+    const celle = mesi.map((m) => r.cella(c.id, m));
+    const v = celle.map((x) => valoreMisura(x, misura));
+    const somma = v.reduce<number>((s, x) => s + (x ?? 0), 0);
+    return (
+      <tr key={c.id} onClick={() => onApri(c.id)} className="cursor-pointer hover:bg-slate-50">
+        <td className="sticky left-0 bg-white px-2 py-1.5 font-medium text-slate-800">{c.nome}</td>
+        {celle.map((x, i) => (
+          <td
+            key={x.mese}
+            className={cn("whitespace-nowrap px-1.5 py-1.5 text-right tabular-nums", x.excel && STILE.excel, colore(v[i]), v[i] == null && "text-slate-300")}
+          >
+            {mostra(v[i])}
+          </td>
+        ))}
+        <td className={cn("whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums", colore(somma))}>{mostra(somma)}</td>
+      </tr>
+    );
+  };
+  return (
+    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+      <table className="w-full text-[13px]">
+        <thead className="text-[11px] text-slate-500">
+          <tr className="border-b border-slate-200">
+            <th className="sticky left-0 bg-white px-2 py-2 text-left font-semibold">Cliente · {anno}</th>
+            {MESI_CORTI.map((m) => (
+              <th key={m} className="px-1.5 py-2 text-right font-semibold">{m}</th>
+            ))}
+            <th className="px-2 py-2 text-right font-semibold">Totale</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {clienti.map(riga)}
+          <tr className="border-t-2 border-slate-800 font-semibold">
+            <td className="sticky left-0 bg-white px-2 py-1.5">Totale clienti</td>
+            {tot.map((v, i) => (
+              <td key={i} className={cn("whitespace-nowrap px-1.5 py-1.5 text-right tabular-nums", colore(v))}>{mostra(v)}</td>
+            ))}
+            <td className={cn("whitespace-nowrap px-2 py-1.5 text-right tabular-nums", colore(tot.reduce((s, x) => s + x, 0)))}>
+              {mostra(tot.reduce((s, x) => s + x, 0))}
+            </td>
+          </tr>
+          {interni.length > 0 && (
+            <tr>
+              <td colSpan={14} className="px-2 pb-1 pt-4 text-xs font-semibold uppercase text-slate-500">
+                Progetti interni
+              </td>
+            </tr>
+          )}
+          {interni.map(riga)}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -351,6 +546,13 @@ function FoglioCliente({
             <option key={a} value={a}>{a}</option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => esportaCliente(r, { id: aziendaId, nome, interno: false }, anni, costoOrario)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+        >
+          <FileDown className="h-4 w-4" /> Scarica Excel del cliente
+        </button>
         <div className="ml-auto w-64">
           <ComboAzienda
             ariaLabel="Un altro cliente"

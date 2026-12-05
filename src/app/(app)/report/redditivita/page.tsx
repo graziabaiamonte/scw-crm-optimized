@@ -9,7 +9,7 @@
 // avanzati chiusi, clic su una riga = dettaglio; negli incassi solo ciò
 // che c'è da incassare, una riga per voce, il resto dietro la matita.
 import { useMovimenti } from "@/lib/movimenti-store";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -95,11 +95,26 @@ const giornoIt = (iso?: string) =>
 // «Il mese» tolta dalle schede lo stesso giorno (decisione della Proprietà:
 // fa lo stesso lavoro del Rendiconto). Il componente resta in
 // components/economia/il-mese.tsx: per rimetterla basta riaggiungerla qui.
+// Poi, sempre il 05/12 (decisione della Proprietà): via anche «Conti
+// clienti» e «Report», perché il pagato scritto nel Rendiconto è il conto
+// del cliente e i report si fanno e si esportano dal Rendiconto. Non si
+// vedono più fra le schede, ma restano raggiungibili dall indirizzo
+// (?scheda=conti, ?scheda=report): lì ci sono i costi dei fornitori con
+// «da pagare entro» e gli incassi segnati fino a oggi.
 type Scheda = "rendiconto" | "conti" | "report" | "medi" | "costi";
+const NASCOSTE: Scheda[] = ["conti", "report"];
 
 export default function PaginaRedditivita() {
   const { role } = useRole();
   const [scheda, setScheda] = useState<Scheda>("rendiconto");
+  // ?scheda=conti / ?scheda=report: le schede nascoste si aprono dall'indirizzo
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const s = new URLSearchParams(window.location.search).get("scheda") as Scheda | null;
+      if (s && ["rendiconto", "conti", "report", "medi", "costi"].includes(s)) setScheda(s);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   if (role !== "admin")
     return (
@@ -121,8 +136,7 @@ export default function PaginaRedditivita() {
           {(
             [
               ["rendiconto", "Rendiconto"],
-              ["conti", "Conti clienti"],
-              ["report", "Report"],
+              ...(NASCOSTE.includes(scheda) ? [[scheda, scheda === "conti" ? "Conti clienti" : "Report"]] : []),
               ["medi", "Costi medi"],
               ["costi", "Costo orario"],
             ] as [Scheda, string][]
