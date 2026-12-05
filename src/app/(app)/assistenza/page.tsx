@@ -14,10 +14,21 @@ import {
   removeTicket,
   STATO_TICKET_LABELS,
   AGENDA_LABELS,
+  AMBITI,
+  AMBITO_LABELS,
+  AMBITO_BADGE,
+  ambitoDi,
+  TIPOLOGIE,
+  TIPOLOGIA_LABELS,
+  gruppoVenditori,
+  puoVedereComunicazione,
   type Ticket,
   type StatoTicket,
   type DestinazioneAgenda,
+  type AmbitoComunicazione,
+  type TipologiaComunicazione,
 } from "@/lib/tickets-store";
+import { ScegliLavoro, type SceltaLavoro } from "@/components/scegli-lavoro";
 import { mettiInAgenda, svuotaAgenda } from "@/lib/comunicazione-agenda";
 import { ScegliArgomento } from "@/components/scegli-argomento";
 import {
@@ -32,7 +43,8 @@ import {
   avvisaAssegnati,
 } from "@/components/assegnato-a";
 import { useTeam, useChiSei } from "@/lib/team-store";
-import { useGruppi } from "@/lib/gruppi-store";
+import { useGruppi, idGruppo, type Gruppo } from "@/lib/gruppi-store";
+import type { Persona } from "@/lib/team-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
 import { PRIORITA_LABELS, type Priorita } from "@/lib/lavori-store";
 import { cn } from "@/lib/utils";
@@ -47,6 +59,14 @@ function perInput(iso: string): string {
 // "Assegnato a": le notifiche vecchie avevano una persona sola.
 const assegnatiDi = (t: Ticket) =>
   t.assegnatiA ?? (t.assegnatoA ? [t.assegnatoA] : []);
+
+/** VENDITE (05/12/2026): la comunicazione va al gruppo Venditori e alla
+ *  Proprietà (amministratori e accesso totale). */
+function destinatariVendite(gruppi: Gruppo[], team: Persona[]): string[] {
+  const v = gruppoVenditori(gruppi);
+  const capi = team.filter((p) => p.ruolo === "admin" || p.accessoTotale).map((p) => p.id);
+  return [...(v ? [idGruppo(v.id)] : []), ...capi];
+}
 
 const STATO_BADGE: Record<StatoTicket, string> = {
   aperto: "bg-red-100 text-red-700",
@@ -64,9 +84,14 @@ export default function AssistenzaPage() {
 }
 
 function PaginaAssistenza() {
-  const tickets = useTickets();
+  const tutti = useTickets();
   const team = useTeam();
   const gruppi = useGruppi();
+  const io = useChiSei();
+  // le Vendite le vede solo chi deve (anche il database le nasconde agli altri)
+  const visibili = tutti.filter((t) => puoVedereComunicazione(t, io, gruppi));
+  const [soloAmbito, setSoloAmbito] = useState<AmbitoComunicazione | "">("");
+  const tickets = soloAmbito ? visibili.filter((t) => ambitoDi(t) === soloAmbito) : visibili;
   const params = useSearchParams();
   const [formAperto, setFormAperto] = useState(false);
   // Arrivando dalle RELAZIONI (?apri=<id>) la notifica si apre già aperta.
@@ -75,7 +100,7 @@ function PaginaAssistenza() {
   );
 
   // Le RELAZIONI di destra seguono la notifica aperta.
-  const ticketAperto = tickets.find((t) => t.id === schedaId) ?? null;
+  const ticketAperto = visibili.find((t) => t.id === schedaId) ?? null;
   useContestoAttivo(
     ticketAperto
       ? {
@@ -137,6 +162,21 @@ function PaginaAssistenza() {
       ),
     },
     {
+      key: "ambito",
+      label: "Ambito",
+      filtro: (r) => `${AMBITO_LABELS[ambitoDi(r)]} ${r.tipologia ? TIPOLOGIA_LABELS[r.tipologia] : ""}`,
+      render: (r) => (
+        <span className="flex flex-col items-start gap-0.5">
+          <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", AMBITO_BADGE[ambitoDi(r)])}>
+            {AMBITO_LABELS[ambitoDi(r)]}
+          </span>
+          {r.tipologia && (
+            <span className="text-[11px] text-slate-500">{TIPOLOGIA_LABELS[r.tipologia]}</span>
+          )}
+        </span>
+      ),
+    },
+    {
       key: "argomento",
       label: "Argomento",
       filtro: (r) => r.collegatoNome ?? r.aziendaNome ?? "",
@@ -146,8 +186,13 @@ function PaginaAssistenza() {
         return (
           <span className="min-w-0">
             <span className="block truncate text-slate-700">{nome}</span>
+            {r.stepTesto && (
+              <span className="block truncate text-[11px] text-violet-700">step: {r.stepTesto}</span>
+            )}
             <span className="block text-[10px] uppercase tracking-wide text-slate-400">
-              {ARGOMENTO_LABELS[r.collegatoTipo ?? "azienda"]}
+              {r.collegatoTipo === "voce_preventivo" && ambitoDi(r) === "produzione"
+                ? "Progetto"
+                : ARGOMENTO_LABELS[r.collegatoTipo ?? "azienda"]}
             </span>
           </span>
         );
@@ -197,7 +242,7 @@ function PaginaAssistenza() {
     },
   ];
 
-  const aperti = tickets.filter((t) => t.stato !== "chiuso").length;
+  const aperti = visibili.filter((t) => t.stato !== "chiuso").length;
   // Maschera a video (creazione o notifica aperta) ⇒ niente elenco sotto.
   const aperta = formAperto || ticketAperto != null;
 
@@ -260,6 +305,28 @@ function PaginaAssistenza() {
           )}
         </>
       ) : (
+        <>
+        {/* PER AMBITO (05/12/2026): un clic e si vedono solo quelle */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(["", ...AMBITI] as const).map((a) => {
+            const n = a ? visibili.filter((t) => ambitoDi(t) === a).length : visibili.length;
+            return (
+              <button
+                key={a || "tutte"}
+                type="button"
+                onClick={() => setSoloAmbito(a)}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs font-medium",
+                  soloAmbito === a
+                    ? "border-slate-800 bg-slate-800 text-white"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+                )}
+              >
+                {a ? AMBITO_LABELS[a] : "Tutte"} <span className="opacity-60">{n}</span>
+              </button>
+            );
+          })}
+        </div>
         <ListaTabella
           righe={tickets}
           colonne={colonne}
@@ -274,6 +341,7 @@ function PaginaAssistenza() {
           }}
           vuoto="Nessuna notifica. Tocca Crea per scriverne una."
         />
+        </>
       )}
     </div>
   );
@@ -302,6 +370,21 @@ function FormNotifica({
     collegatoNome: notifica?.collegatoNome,
     aziendaId: notifica?.aziendaId,
     aziendaNome: notifica?.aziendaNome,
+  });
+  // AMBITO e TIPO (05/12/2026)
+  const [ambito, setAmbito] = useState<AmbitoComunicazione>(notifica ? ambitoDi(notifica) : "generica");
+  const [tipologia, setTipologia] = useState<TipologiaComunicazione | "">(notifica?.tipologia ?? "");
+  // PRODUZIONE: cliente → preventivo → progetto → step
+  const [lavoro, setLavoro] = useState<SceltaLavoro>({
+    aziendaId: notifica?.aziendaId,
+    aziendaNome: notifica?.aziendaNome,
+    preventivoId: notifica?.preventivoId,
+    rigaId: notifica?.rigaId,
+    stepChiave: notifica?.stepChiave,
+    stepTesto: notifica?.stepTesto,
+    collegatoTipo: notifica?.collegatoTipo,
+    collegatoId: notifica?.collegatoId,
+    collegatoNome: notifica?.collegatoNome,
   });
   const [descrizione, setDescrizione] = useState(notifica?.descrizione ?? "");
   const [priorita, setPriorita] = useState<"alta" | "media" | "bassa">(
@@ -338,8 +421,37 @@ function FormNotifica({
       );
       return;
     }
+    if (ambito === "produzione" && !lavoro.aziendaId) {
+      setErrore("Per la Produzione scegli almeno il cliente.");
+      return;
+    }
     setErrore("");
     const quandoIso = quando ? new Date(quando).toISOString() : undefined;
+    // a cosa si riferisce: il lavoro (Produzione) o l'argomento (le altre)
+    const rif =
+      ambito === "produzione"
+        ? {
+            collegatoTipo: lavoro.collegatoTipo,
+            collegatoId: lavoro.collegatoId,
+            collegatoNome: lavoro.collegatoNome,
+            aziendaId: lavoro.aziendaId,
+            aziendaNome: lavoro.aziendaNome,
+            preventivoId: lavoro.preventivoId,
+            rigaId: lavoro.rigaId,
+            stepChiave: lavoro.stepChiave,
+            stepTesto: lavoro.stepTesto,
+          }
+        : {
+            collegatoTipo: argomento.collegatoTipo,
+            collegatoId: argomento.collegatoId,
+            collegatoNome: argomento.collegatoNome,
+            aziendaId: argomento.aziendaId,
+            aziendaNome: argomento.aziendaNome,
+            preventivoId: undefined,
+            rigaId: undefined,
+            stepChiave: undefined,
+            stepTesto: undefined,
+          };
     // si rifà da capo: via quello che c'era, poi si ricrea con i dati di
     // adesso — così correggere una comunicazione non lascia doppioni
     svuotaAgenda(notifica?.agendaIds, notifica?.agenda);
@@ -353,8 +465,8 @@ function FormNotifica({
             assegnati,
             gruppi,
             team,
-            aziendaNome: argomento.aziendaNome,
-            aziendaId: argomento.aziendaId,
+            aziendaNome: rif.aziendaNome,
+            aziendaId: rif.aziendaId,
             chiId: chiSei?.id,
             chiNome: chiSei?.nome,
           })
@@ -363,11 +475,9 @@ function FormNotifica({
       quando: quandoIso,
       agenda: agenda || undefined,
       agendaIds: agendaIds.length > 0 ? agendaIds : undefined,
-      collegatoTipo: argomento.collegatoTipo,
-      collegatoId: argomento.collegatoId,
-      collegatoNome: argomento.collegatoNome,
-      aziendaId: argomento.aziendaId,
-      aziendaNome: argomento.aziendaNome,
+      ...rif,
+      ambito,
+      tipologia: tipologia || undefined,
       titolo: titolo.trim(),
       descrizione: descrizione.trim() || undefined,
       priorita,
@@ -428,6 +538,56 @@ function FormNotifica({
         )}
       </div>
 
+      {/* AMBITO (decide a chi va e dove esce) e TIPO (05/12/2026) */}
+      <div className="sm:col-span-2 lg:col-span-3">
+        <span className="mb-1 block text-xs font-medium text-slate-500">Ambito *</span>
+        <div className="flex flex-wrap gap-1.5">
+          {AMBITI.map((a) => (
+            <button
+              key={a}
+              type="button"
+              onClick={() => {
+                setAmbito(a);
+                // Vendite: a Venditori e Proprietà (si può aggiungere qualcuno)
+                if (a === "vendite") {
+                  const d = destinatariVendite(gruppi, team);
+                  setAssegnati((prima) => [...new Set([...prima, ...d])]);
+                }
+              }}
+              className={cn(
+                "rounded-lg border px-3 py-1.5 text-sm font-medium",
+                ambito === a
+                  ? cn("border-transparent ring-2 ring-slate-800", AMBITO_BADGE[a])
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+              )}
+            >
+              {AMBITO_LABELS[a]}
+            </button>
+          ))}
+        </div>
+        <span className="mt-1 block text-[11px] text-slate-400">
+          {ambito === "vendite"
+            ? "Va al gruppo Venditori e alla Proprietà: le operative non la vedono."
+            : ambito === "produzione"
+              ? "Legata al lavoro del cliente: si ritrova sul progetto e sullo step."
+              : "Resta nella campana di chi la riceve, se vuoi legata a un'azienda."}
+        </span>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-slate-500">Tipo</span>
+        <select
+          value={tipologia}
+          onChange={(e) => setTipologia(e.target.value as TipologiaComunicazione | "")}
+          className="input"
+        >
+          <option value="">— Scegli —</option>
+          {TIPOLOGIE.map((t) => (
+            <option key={t} value={t}>
+              {TIPOLOGIA_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="relative block lg:col-span-2">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Notifica *
@@ -444,14 +604,26 @@ function FormNotifica({
         />
         <AvvisoCampo testo={errore} />
       </label>
-      {/* A cosa si riferisce la notifica */}
-      <div className="sm:col-span-2 lg:col-span-2">
-        <ScegliArgomento
-          tipo={argomento.tipo}
-          id={argomento.id}
-          onChange={setArgomento}
-        />
-      </div>
+      {/* A cosa si riferisce: il lavoro per la Produzione, se no l'argomento */}
+      {ambito === "produzione" ? (
+        <div className="sm:col-span-2 lg:col-span-4">
+          <ScegliLavoro
+            valore={lavoro}
+            onChange={(s) => {
+              setLavoro(s);
+              if (errore) setErrore("");
+            }}
+          />
+        </div>
+      ) : (
+        <div className="sm:col-span-2 lg:col-span-2">
+          <ScegliArgomento
+            tipo={argomento.tipo}
+            id={argomento.id}
+            onChange={setArgomento}
+          />
+        </div>
+      )}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-slate-500">
           Priorità

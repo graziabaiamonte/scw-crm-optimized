@@ -52,7 +52,7 @@ import {
   type Contratto,
 } from "@/lib/contratti-store";
 import { useCosti, TIPO_COSTO_LABELS, type Costo } from "@/lib/costi-store";
-import { useTickets, STATO_TICKET_LABELS, type Ticket } from "@/lib/tickets-store";
+import { useTickets, STATO_TICKET_LABELS, AMBITO_LABELS, TIPOLOGIA_LABELS, ambitoDi, type Ticket } from "@/lib/tickets-store";
 import { useEventi, durataEvento, minutiDi, type Evento } from "@/lib/eventi-store";
 import { useCompiti, type Compito } from "@/lib/compiti-store";
 import { useTempiStep, type TempoStep } from "@/lib/tempi-step-store";
@@ -1520,7 +1520,13 @@ export const FONTI: FonteReport[] = [
     descrizione: "I ticket/notifiche interne, con stato e priorità.",
     campi: [
       { id: "titolo", nome: "Titolo", tipo: "testo" },
+      // 05/12/2026: ambito, tipo, il lavoro e la descrizione (blocco 161)
+      { id: "ambito", nome: "Ambito", tipo: "testo" },
+      { id: "tipologia", nome: "Tipo", tipo: "testo" },
       { id: "azienda", nome: "Azienda", tipo: "testo" },
+      { id: "riferimento", nome: "Riferito a", tipo: "testo" },
+      { id: "step", nome: "Step", tipo: "testo" },
+      { id: "descrizione", nome: "Descrizione", tipo: "testo" },
       { id: "stato", nome: "Stato", tipo: "testo" },
       { id: "priorita", nome: "Priorità", tipo: "testo" },
       { id: "creatoIl", nome: "Creato il", tipo: "data" },
@@ -1530,7 +1536,12 @@ export const FONTI: FonteReport[] = [
       d.tickets.map((t) => ({
         id: t.id,
         titolo: t.titolo,
+        ambito: AMBITO_LABELS[ambitoDi(t)],
+        tipologia: t.tipologia ? TIPOLOGIA_LABELS[t.tipologia] : "",
         azienda: nomeVivo(d, t.aziendaId, t.aziendaNome),
+        riferimento: t.collegatoNome ?? "",
+        step: t.stepTesto ?? "",
+        descrizione: t.descrizione ?? "",
         stato: STATO_TICKET_LABELS[t.stato],
         priorita: t.priorita,
         creatoIl: t.createdAt,

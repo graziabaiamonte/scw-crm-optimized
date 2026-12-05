@@ -21,7 +21,13 @@ import {
 } from "@/lib/notifiche-store";
 import { ProgettiAlert } from "@/components/progetti-alert";
 import { NotizieAlert } from "@/components/notizie-alert";
-import { useTickets } from "@/lib/tickets-store";
+import {
+  useTickets,
+  ambitoDi,
+  AMBITI,
+  AMBITO_LABELS,
+  type AmbitoComunicazione,
+} from "@/lib/tickets-store";
 import { usePersone } from "@/lib/persone-store";
 import { useRole } from "@/components/role-context";
 import { generaNotificheRicorrenze } from "@/lib/ricorrenze-notifiche";
@@ -57,6 +63,7 @@ export function AlertCenter() {
   // le scadenze dei contratti stanno solo nella fascia gialla in cima
   // (04/12/2026): nella campana non si contano e non si vedono
   const feed = useNotifiche(chiSei?.id ?? null).filter((n) => !fuoriDallaCampana(n));
+  const ticketsTutti = useTickets();
   // Cambiando pagina i pannelli si chiudono: un pannello rimasto aperto
   // lascia un velo invisibile che intercetta i tocchi (tasti "morti").
   useEffect(() => {
@@ -87,14 +94,26 @@ export function AlertCenter() {
   const letta = (n: Notifica) => !!chiSei && n.lettoDa.includes(chiSei.id);
   const recente = (n: Notifica) =>
     (Date.now() - new Date(n.createdAt).getTime()) / 86400000 <= GIORNI_LETTE;
+  // LA CAMPANA DIVISA PER AMBITO (05/12/2026): le comunicazioni si
+  // riconoscono dal loro ticket (Vendite / Produzione / Generica), tutto il
+  // resto (assegnazioni, appuntamenti, rinnovi…) sta in «Altre».
+  const [soloAmbito, setSoloAmbito] = useState<AmbitoComunicazione | "altre" | "">("");
+  const ambitoNotifica = (n: Notifica): AmbitoComunicazione | "altre" => {
+    if (n.tipo !== "ticket") return "altre";
+    const id = n.href?.match(/apri=([\w-]+)/)?.[1];
+    const t = id ? ticketsTutti.find((x) => x.id === id) : undefined;
+    return t ? ambitoDi(t) : "generica";
+  };
   const visibili = feed.filter(
-    (n) => !letta(n) || ancheVecchie || recente(n),
+    (n) =>
+      (!letta(n) || ancheVecchie || recente(n)) &&
+      (!soloAmbito || ambitoNotifica(n) === soloAmbito),
   );
-  const nascoste = feed.length - visibili.length;
+  const nascoste = feed.filter((n) => !soloAmbito || ambitoNotifica(n) === soloAmbito).length - visibili.length;
 
   // PRIORITÀ delle Comunicazioni: non si copia dentro alla notifica, si legge
   // dal ticket vero — così se qualcuno la cambia, l'alert dice la verità.
-  const tickets = useTickets();
+  const tickets = ticketsTutti;
   const prioritaDi = (n: Notifica): Priorita | undefined => {
     if (n.tipo !== "ticket") return undefined;
     const id = n.href?.match(/apri=([\w-]+)/)?.[1];
@@ -186,6 +205,32 @@ export function AlertCenter() {
                   </button>
                 )}
               </div>
+              {/* per ambito: un clic e restano solo quelle (05/12/2026) */}
+              {chiSei && feed.length > 0 && (
+                <div className="flex flex-wrap gap-1 border-b border-slate-100 px-2.5 py-1.5">
+                  {(["", ...AMBITI, "altre"] as const).map((a) => {
+                    const nonLetteQui = feed.filter(
+                      (n) => !letta(n) && (!a || ambitoNotifica(n) === a),
+                    ).length;
+                    return (
+                      <button
+                        key={a || "tutte"}
+                        type="button"
+                        onClick={() => setSoloAmbito(a)}
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                          soloAmbito === a
+                            ? "border-slate-800 bg-slate-800 text-white"
+                            : "border-slate-200 text-slate-600 hover:bg-slate-50",
+                        )}
+                      >
+                        {a === "" ? "Tutte" : a === "altre" ? "Altre" : AMBITO_LABELS[a]}
+                        {nonLetteQui > 0 && <span className="ml-1 opacity-70">{nonLetteQui}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {!chiSei ? (
                 <p className="px-4 py-8 text-center text-sm text-slate-400">
                   Imposta &quot;Chi sei&quot; nel menu per vedere le tue

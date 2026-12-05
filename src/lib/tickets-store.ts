@@ -51,9 +51,80 @@ export const ARGOMENTO_LABELS: Record<ArgomentoTipo, string> = {
   voce_preventivo: "Voce di un preventivo",
 };
 
+/**
+ * L'AMBITO (05/12/2026, richiesta della Proprietà): decide a chi va la
+ * comunicazione e dove esce.
+ *  · Vendite: al gruppo Venditori e alla Proprietà, non alle operative (lo
+ *    garantisce anche il database, blocco 161);
+ *  · Produzione: legata al lavoro di un cliente (preventivo, voce/progetto,
+ *    eventualmente lo step), così si ritrova dove si lavora;
+ *  · Generica: tutto il resto. Le comunicazioni di prima sono Generica.
+ */
+export type AmbitoComunicazione = "vendite" | "produzione" | "generica";
+export const AMBITI: AmbitoComunicazione[] = ["vendite", "produzione", "generica"];
+export const AMBITO_LABELS: Record<AmbitoComunicazione, string> = {
+  vendite: "Vendite",
+  produzione: "Produzione",
+  generica: "Generica",
+};
+export const AMBITO_BADGE: Record<AmbitoComunicazione, string> = {
+  vendite: "bg-sky-100 text-sky-800",
+  produzione: "bg-violet-100 text-violet-800",
+  generica: "bg-slate-100 text-slate-600",
+};
+export const ambitoDi = (t: { ambito?: AmbitoComunicazione }): AmbitoComunicazione =>
+  t.ambito ?? "generica";
+
+/** IL TIPO: che cos'è la comunicazione (05/12/2026). */
+export type TipologiaComunicazione = "telefonata" | "mail" | "decisione" | "richiesta" | "altro";
+export const TIPOLOGIE: TipologiaComunicazione[] = ["telefonata", "mail", "decisione", "richiesta", "altro"];
+export const TIPOLOGIA_LABELS: Record<TipologiaComunicazione, string> = {
+  telefonata: "📞 Telefonata",
+  mail: "✉️ Mail del cliente",
+  decisione: "✅ Decisione presa",
+  richiesta: "🙋 Richiesta",
+  altro: "Altro",
+};
+
+/** Il gruppo che riceve le Vendite (si riconosce dal nome, come nel database). */
+export const gruppoVenditori = (gruppi: Gruppo[]) =>
+  gruppi.find((g) => g.nome.trim().toLowerCase() === "venditori");
+
+/** Chi vede le comunicazioni di Vendite: Proprietà (amministratori o accesso
+ *  totale), il gruppo Venditori e chi le ha scritte. Stessa regola del
+ *  database (`vede_vendite`, blocco 161). */
+export function vedeVendite(
+  io: { id: string; ruolo?: string; accessoTotale?: boolean } | null | undefined,
+  gruppi: Gruppo[],
+): boolean {
+  if (!io) return false;
+  if (io.ruolo === "admin" || io.accessoTotale) return true;
+  return !!gruppoVenditori(gruppi)?.membri.includes(io.id);
+}
+export function puoVedereComunicazione(
+  t: Ticket,
+  io: { id: string; ruolo?: string; accessoTotale?: boolean } | null | undefined,
+  gruppi: Gruppo[],
+): boolean {
+  if (ambitoDi(t) !== "vendite") return true;
+  return vedeVendite(io, gruppi) || (!!io && t.creatoDaId === io.id);
+}
+
 export type Ticket = {
   id: string;
   titolo: string;
+  /** Vendite / Produzione / Generica (assente = Generica) */
+  ambito?: AmbitoComunicazione;
+  /** telefonata, mail del cliente, decisione presa, richiesta, altro */
+  tipologia?: TipologiaComunicazione;
+  /** PRODUZIONE: il lavoro a cui si riferisce. La voce (`rigaId`) è il
+   *  progetto (anche quelli che nasceranno); lo step si riconosce dalla
+   *  chiave «sezione::testo» come le note, così non si stacca se gli step
+   *  vengono rifatti. `stepTesto` è il nome da far vedere. */
+  preventivoId?: string;
+  rigaId?: string;
+  stepChiave?: string;
+  stepTesto?: string;
   /** l'argomento della notifica (tipo + record scelto) */
   collegatoTipo?: ArgomentoTipo;
   collegatoId?: string;

@@ -1790,6 +1790,13 @@ const TABELLE: Tabella[] = [
       ["quando", "quando"], // blocco 45
       ["agenda", "agenda"], // blocco 45
       ["agendaIds", "agenda_ids", []], // blocco 45
+      // 05/12/2026: ambito, tipo e il lavoro a cui si riferisce (blocco 161)
+      ["ambito", "ambito", "generica"],
+      ["tipologia", "tipologia"],
+      ["preventivoId", "preventivo_id"],
+      ["rigaId", "riga_id"],
+      ["stepChiave", "step_chiave"],
+      ["stepTesto", "step_testo"],
       ...FIRMA,
     ],
     figli: [
