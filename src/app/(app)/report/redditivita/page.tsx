@@ -24,6 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { IlMese } from "@/components/economia/il-mese";
 import { ContiClienti } from "@/components/economia/conti-clienti";
+import { RendicontoClienti } from "@/components/economia/rendiconto";
 import { useModalitaPagamento } from "@/lib/modalita-pagamento-store";
 import { useCosti } from "@/lib/costi-store";
 import { useRole } from "@/components/role-context";
@@ -91,11 +92,12 @@ const giornoIt = (iso?: string) =>
 // 07/11/2026: «Il mese» (per cliente, si apre sul mese scorso) e «Conti
 // clienti» (incassi come arrivano + costi dei fornitori) al posto delle
 // spunte voce per voce degli «Incassi».
-type Scheda = "mese" | "conti" | "report" | "medi" | "costi";
+// 05/12/2026: «Rendiconto» per prima, impostato come il vecchio Excel.
+type Scheda = "rendiconto" | "mese" | "conti" | "report" | "medi" | "costi";
 
 export default function PaginaRedditivita() {
   const { role } = useRole();
-  const [scheda, setScheda] = useState<Scheda>("mese");
+  const [scheda, setScheda] = useState<Scheda>("rendiconto");
 
   if (role !== "admin")
     return (
@@ -116,6 +118,7 @@ export default function PaginaRedditivita() {
         <div className="flex gap-1 rounded-lg bg-slate-100 p-1">
           {(
             [
+              ["rendiconto", "Rendiconto"],
               ["mese", "Il mese"],
               ["conti", "Conti clienti"],
               ["report", "Report"],
@@ -141,6 +144,7 @@ export default function PaginaRedditivita() {
         </Link>
       </div>
 
+      {scheda === "rendiconto" && <RendicontoClienti />}
       {scheda === "mese" && <IlMese />}
       {scheda === "conti" && <ContiClienti />}
       {scheda === "report" && <SchedaReport />}

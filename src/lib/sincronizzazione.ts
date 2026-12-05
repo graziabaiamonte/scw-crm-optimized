@@ -1227,6 +1227,30 @@ const TABELLE: Tabella[] = [
       ...FIRMA,
     ],
   },
+  // ── IL RENDICONTO «COME L'EXCEL» (05/12/2026, blocco 162): per cliente e
+  // mese le ore corrette, il pagato, i costi e le varie scritti a mano, le
+  // scelte sugli ordini fornitori e i numeri importati dall'Excel.
+  // Solo la Proprietà.
+  {
+    chiave: "crm-rendiconto",
+    tabella: "rendiconto_mesi",
+    soloRuoli: ["admin"],
+    colonne: [
+      ...BASE,
+      ["aziendaId", "azienda_id"],
+      ["aziendaNome", "azienda_nome"],
+      ["mese", "mese"],
+      ["ore", "ore"],
+      ["pagato", "pagato"],
+      ["costi", "costi", []],
+      ["varie", "varie", []],
+      ["ordini", "ordini", {}],
+      ["origine", "origine"],
+      ["nota", "nota"],
+      ["aggiornatoAt", "aggiornato_at"],
+      ...FIRMA,
+    ],
+  },
   // ── GLI ORDINI AI FORNITORI (14/11/2026, blocco 132): le richieste
   // d'ordine «FSW» con le loro voci. Sono soldi: solo la Proprietà.
   {
