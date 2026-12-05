@@ -6,6 +6,7 @@
 -- in grigio e in quei mesi valgono loro.
 -- Abbinamento dei fogli ai clienti del CRM controllato dalla Proprietà.
 -- Non importati: Tuttotrasporti, Il Mulino, Abagin (non sono nel CRM),
+-- «Veco - Hats» (05/12: lo divide a mano la Proprietà, vedi blocco 164),
 -- Pastore 2025 e Sweety 2025 (copie di Tuttotrasporti 2025).
 -- «on conflict do nothing»: rilanciarlo non cambia niente e non tocca
 -- quello che è già stato scritto a mano.
@@ -117,21 +118,6 @@ insert into public.rendiconto_mesi (id, azienda_id, azienda_nome, mese, ore, pag
 ('3fce416f-03d3-4650-ab90-f12ce4518e54:2025-10', '3fce416f-03d3-4650-ab90-f12ce4518e54', 'Orital', '2025-10', null, 850, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
 ('3fce416f-03d3-4650-ab90-f12ce4518e54:2025-11', '3fce416f-03d3-4650-ab90-f12ce4518e54', 'Orital', '2025-11', 10.5, 150, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
 ('3fce416f-03d3-4650-ab90-f12ce4518e54:2025-12', '3fce416f-03d3-4650-ab90-f12ce4518e54', 'Orital', '2025-12', 27.5, 150, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-01', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-01', 13.25, 782, '[{"id":"60c0e52e3678ce9a","importo":100,"descrizione":"Parte della fattura di finora content  olutio N 281 e 302"}]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-02', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-02', 7.5, 786, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-03', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-03', 26, 982, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-04', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-04', 23.75, 982, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-05', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-05', 6.5, 982, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-06', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-06', 4, 982, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-07', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-07', 23.5, 982, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2026-08', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2026-08', 1, null, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-06', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-06', null, null, '[{"id":"14452a7fe2597666","importo":250,"descrizione":"Fattura n 17 del 20/06/25"}]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-07', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-07', 0.25, 787, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-08', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-08', 8, 787, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-09', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-09', 6, 1539, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-10', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-10', 8, 1047, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-11', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-11', 15.75, 1084, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
-('d4f9c7c6-4253-415c-8012-8440dcb7f919:2025-12', 'd4f9c7c6-4253-415c-8012-8440dcb7f919', 'Hats', '2025-12', 29.5, 1285, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
 ('0ee9f36e-51fa-4967-bcd8-87a302686b7a:2026-01', '0ee9f36e-51fa-4967-bcd8-87a302686b7a', 'Mondo del ricambio', '2026-01', 1.5, 99, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
 ('0ee9f36e-51fa-4967-bcd8-87a302686b7a:2026-02', '0ee9f36e-51fa-4967-bcd8-87a302686b7a', 'Mondo del ricambio', '2026-02', 2.5, 99, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
 ('0ee9f36e-51fa-4967-bcd8-87a302686b7a:2026-03', '0ee9f36e-51fa-4967-bcd8-87a302686b7a', 'Mondo del ricambio', '2026-03', 0.5, 99, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now()),
@@ -300,6 +286,6 @@ insert into public.rendiconto_mesi (id, azienda_id, azienda_nome, mese, ore, pag
 ('8e0c45b7-8ae7-4e49-8c98-f663e515907d:2026-08', '8e0c45b7-8ae7-4e49-8c98-f663e515907d', 'Sweety Cakes', '2026-08', 0.5, null, '[]'::jsonb, '[]'::jsonb, 'excel', 'Excel Rendiconto', now(), now())
 on conflict (id) do nothing;
 
--- controllo: attese 285 righe excel, ore 3877.27, pagato 127442.70
+-- controllo: attese 270 righe excel, ore 3704.27, pagato 114435.70
 select count(*) as righe_excel, round(sum(ore), 2) as ore, round(sum(pagato), 2) as pagato, count(distinct azienda_id) as clienti
 from public.rendiconto_mesi where origine = 'excel';
