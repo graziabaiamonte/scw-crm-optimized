@@ -133,6 +133,8 @@ function TuttiIClienti({
   const [vista, setVista] = useState<"anni" | "mesi">("anni");
   const [annoM, setAnnoM] = useState(new Date().getFullYear());
   const [misura, setMisura] = useState<Misura>("profitto");
+  const [ordineAnni, setOrdineAnni] = useState<Ordine>({ col: "totale", verso: -1 });
+  const [ordineMesi, setOrdineMesi] = useState<Ordine>({ col: "totale", verso: -1 });
   const elenco = clientiDelRendiconto(r, aziende).map((c) => {
     const perAnno = anni.map((a) => totaleAnno(r, c.id, a));
     const excel = perAnno.reduce((s, t) => s + t.mesiExcel, 0);
@@ -144,9 +146,42 @@ function TuttiIClienti({
       da: excel && crm ? "mix" : excel ? "excel" : crm ? "crm" : "",
     };
   });
-  const ordina = (a: (typeof elenco)[number], b: (typeof elenco)[number]) => b.totale - a.totale || a.nome.localeCompare(b.nome);
+  // 06/12/2026: ORDINARE PER COLONNA (richiesta della Proprietà: «vedere i
+  // più redditizi, i meno redditizi… o anche per nome»). Clic su
+  // un intestazione = ordina da lì, un altro clic = al contrario. Ogni vista
+  // ricorda il suo ordine. I numeri vuoti vanno sempre in fondo. Gli
+  // interni restano sotto, ordinati allo stesso modo. L Excel della
+  // tabella esce nello stesso ordine.
+  const ordine = vista === "anni" ? ordineAnni : ordineMesi;
+  const mesiM = mesiDellAnno(annoM);
+  const chiaveDi = (c: (typeof elenco)[number]): string | number | null => {
+    if (ordine.col === "nome") return c.nome.toLowerCase();
+    if (vista === "anni") {
+      if (ordine.col === "totale") return c.conNumeri ? c.totale : null;
+      const i = anni.indexOf(Number(ordine.col.slice(2)));
+      const t = c.perAnno[i];
+      return t && t.mesiExcel + t.mesiCrm ? t.profitto : null;
+    }
+    const v = mesiM.map((m) => valoreMisura(r.cella(c.id, m), misura));
+    if (ordine.col === "totale") return v.some((x) => x != null) ? v.reduce<number>((s, x) => s + (x ?? 0), 0) : null;
+    return v[Number(ordine.col.slice(2))];
+  };
+  const ordina = (a: (typeof elenco)[number], b: (typeof elenco)[number]) => {
+    const x = chiaveDi(a);
+    const y = chiaveDi(b);
+    if (x == null && y == null) return a.nome.localeCompare(b.nome);
+    if (x == null) return 1;
+    if (y == null) return -1;
+    const d = typeof x === "string" ? x.localeCompare(String(y)) : x - Number(y);
+    return d * ordine.verso || a.nome.localeCompare(b.nome);
+  };
   const clienti = elenco.filter((c) => !c.interno && c.conNumeri).sort(ordina);
   const interni = elenco.filter((c) => c.interno && c.conNumeri).sort(ordina);
+  const cambiaOrdine = (col: string) => {
+    const setta = vista === "anni" ? setOrdineAnni : setOrdineMesi;
+    // il nome parte dalla A, i numeri dal più alto
+    setta(ordine.col === col ? { col, verso: ordine.verso === 1 ? -1 : 1 } : { col, verso: col === "nome" ? 1 : -1 });
+  };
   const senza = elenco.filter((c) => !c.conNumeri).sort((a, b) => a.nome.localeCompare(b.nome));
   const ordini = ordiniDaDecidere(r);
   const totAnno = anni.map((_, i) => clienti.reduce((s, c) => s + c.perAnno[i].profitto, 0));
@@ -321,17 +356,26 @@ function TuttiIClienti({
       </div>
 
       {vista === "mesi" ? (
-        <TabellaMesi r={r} clienti={clienti} interni={interni} anno={annoM} misura={misura} onApri={onApri} />
+        <TabellaMesi
+          r={r}
+          clienti={clienti}
+          interni={interni}
+          anno={annoM}
+          misura={misura}
+          onApri={onApri}
+          ordine={ordine}
+          onOrdina={cambiaOrdine}
+        />
       ) : (
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="text-xs text-slate-500">
             <tr className="border-b border-slate-200">
-              <th className="sticky left-0 bg-white px-2 py-2 text-left font-semibold">Cliente</th>
+              <Intestazione etichetta="Cliente" col="nome" ordine={ordine} onOrdina={cambiaOrdine} sinistra />
               {anni.map((a) => (
-                <th key={a} className="px-2 py-2 text-right font-semibold">{a}</th>
+                <Intestazione key={a} etichetta={String(a)} col={`a:${a}`} ordine={ordine} onOrdina={cambiaOrdine} />
               ))}
-              <th className="px-2 py-2 text-right font-semibold">Totale</th>
+              <Intestazione etichetta="Totale" col="totale" ordine={ordine} onOrdina={cambiaOrdine} />
               <th className="px-2 py-2 text-left font-semibold">Da dove</th>
             </tr>
           </thead>
@@ -361,7 +405,7 @@ function TuttiIClienti({
       )}
       <p className="text-xs text-slate-500">
         Il profitto lordo è quanto ha pagato il cliente meno ore × costo orario, fornitori e varie. Clic su un cliente = il suo foglio
-        mese per mese.
+        mese per mese. Clic sul titolo di una colonna = ordina da lì (un altro clic, al contrario).
       </p>
       {senza.length > 0 && (
         <div className="text-sm">
@@ -388,6 +432,51 @@ function TuttiIClienti({
   );
 }
 
+type Ordine = { col: string; verso: 1 | -1 };
+
+/** L intestazione che ordina: clic = ordina da qui, altro clic = al contrario. */
+function Intestazione({
+  etichetta,
+  col,
+  ordine,
+  onOrdina,
+  sinistra,
+  stretta,
+}: {
+  etichetta: string;
+  col: string;
+  ordine: Ordine;
+  onOrdina: (col: string) => void;
+  sinistra?: boolean;
+  stretta?: boolean;
+}) {
+  const attiva = ordine.col === col;
+  const freccia = attiva ? (ordine.verso === 1 ? "▲" : "▼") : "↕";
+  return (
+    <th
+      aria-sort={attiva ? (ordine.verso === 1 ? "ascending" : "descending") : "none"}
+      className={cn(
+        "py-2 font-semibold",
+        stretta ? "px-1.5" : "px-2",
+        sinistra ? "sticky left-0 z-10 bg-white text-left" : "text-right",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => onOrdina(col)}
+        title={col === "nome" ? "Ordina per nome" : "Ordina per questa colonna"}
+        className={cn(
+          "inline-flex items-center gap-1 rounded px-1 hover:bg-slate-100 hover:text-slate-800",
+          attiva && "text-slate-900",
+        )}
+      >
+        {etichetta}
+        <span className={cn("text-[9px]", attiva ? "text-slate-900" : "text-slate-300")}>{freccia}</span>
+      </button>
+    </th>
+  );
+}
+
 type Misura = "profitto" | "pagato" | "costi" | "ore";
 const MISURE: [Misura, string][] = [
   ["profitto", "Profitto lordo"],
@@ -411,6 +500,8 @@ function TabellaMesi({
   anno,
   misura,
   onApri,
+  ordine,
+  onOrdina,
 }: {
   r: ReturnType<typeof calcolaRendiconto>;
   clienti: { id: string; nome: string }[];
@@ -418,6 +509,8 @@ function TabellaMesi({
   anno: number;
   misura: Misura;
   onApri: (id: string) => void;
+  ordine: Ordine;
+  onOrdina: (col: string) => void;
 }) {
   const mesi = mesiDellAnno(anno);
   const mostra = (v: number | null) => (v == null ? "—" : misura === "ore" ? (v ? num(v) : "—") : eur(v));
@@ -447,11 +540,11 @@ function TabellaMesi({
       <table className="w-full text-[13px]">
         <thead className="text-[11px] text-slate-500">
           <tr className="border-b border-slate-200">
-            <th className="sticky left-0 bg-white px-2 py-2 text-left font-semibold">Cliente · {anno}</th>
-            {MESI_CORTI.map((m) => (
-              <th key={m} className="px-1.5 py-2 text-right font-semibold">{m}</th>
+            <Intestazione etichetta={`Cliente · ${anno}`} col="nome" ordine={ordine} onOrdina={onOrdina} sinistra />
+            {MESI_CORTI.map((m, i) => (
+              <Intestazione key={m} etichetta={m} col={`m:${i}`} ordine={ordine} onOrdina={onOrdina} stretta />
             ))}
-            <th className="px-2 py-2 text-right font-semibold">Totale</th>
+            <Intestazione etichetta="Totale" col="totale" ordine={ordine} onOrdina={onOrdina} />
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
