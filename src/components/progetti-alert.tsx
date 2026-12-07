@@ -861,8 +861,8 @@ function RigaProgetto({
         codice={l.servizioCodice}
         lavoroId={l.id}
         progetto={titoloSenzaCliente(l)}
-        // la Proprietà la scrive da qui (27/11/2026)
-        puoScrivere={isAdmin}
+        // la scrivono tutti da qui (Proprietà 27/11, operative 07/12/2026)
+        puoScrivere
       />
 
       {/* IL REPORT MENSILE (28/11/2026): dal promemoria si apre il report
@@ -1345,8 +1345,8 @@ function RigaStep({
           lavoroId={lavoro.id}
           sezione={sezione}
           testo={s.testo}
-          // la Proprietà la scrive da qui (27/11/2026)
-          puoScrivere={isAdmin}
+          // la scrivono tutti da qui (Proprietà 27/11, operative 07/12/2026)
+          puoScrivere
         />
         {/* il timer: solo sugli step ancora da fare e lavorabili */}
         {!s.fatto && lavorabile && (

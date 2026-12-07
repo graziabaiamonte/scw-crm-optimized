@@ -137,8 +137,8 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
               <ProdottoDellaVoce nome={x.nome} prodotto={x.prodotto} />
             </summary>
             <div className="space-y-1.5 border-t border-amber-100 px-3 py-2 text-slate-700">
-              {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
-              <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere={admin} />
+              {/* la nota sul progetto intero: la scrivono tutti (07/12/2026) */}
+              <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere />
               {x.sezioni.map((s) => (
                 <div key={s.id}>
                   <div className="text-[11px] font-semibold text-slate-500">
@@ -170,7 +170,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                           </label>
                           {/* la nota per chi lavorerà lo step, solo per
                               questo cliente (20/11/2026) */}
-                          <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={s.nome} testo={t} puoScrivere={admin} />
+                          <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={s.nome} testo={t} puoScrivere />
                         </li>
                       );
                     })}
@@ -527,8 +527,8 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                 <ProdottoDellaVoce nome={x.nome} prodotto={x.prodotto} />
               </summary>
               <div className="space-y-1.5 border-t border-slate-100 px-3 py-2">
-                {/* la nota sul progetto intero: della Proprietà (27/11/2026) */}
-                <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere={role === "admin"} />
+                {/* la nota sul progetto intero: la scrivono tutti (07/12/2026) */}
+                <NotaProgettoDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} puoScrivere />
                 {x.sezioni.map((sz) => (
                   <div key={sz.id}>
                     <div className="text-[11px] font-semibold text-slate-500">{sz.nome}</div>
@@ -547,7 +547,7 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
                               />
                               <span className={cn(tolto && "text-slate-400 line-through")}>{t}</span>
                             </label>
-                            <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={sz.nome} testo={t} puoScrivere={role === "admin"} />
+                            <NotaStepDaScrivere p={p} codice={x.codice} rigaId={x.rigaId} sezione={sz.nome} testo={t} puoScrivere />
                           </li>
                         );
                       })}

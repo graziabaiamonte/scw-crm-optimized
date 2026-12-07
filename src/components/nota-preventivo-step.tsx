@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { MessageSquareText, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
+import { useRole } from "@/components/role-context";
 import { chiaveStep, getLavoro } from "@/lib/lavori-store";
 import {
   CHIAVE_NOTA_PROGETTO,
@@ -33,6 +34,44 @@ const quandoBreve = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+/**
+ * LE NOTE ANCHE DALLE OPERATIVE (07/12/2026, richiesta della Proprietà:
+ * «vorrei che le operative possano creare note tanto quanto gli
+ * amministratori, dove hanno il permesso di guardare»). Tutti scrivono;
+ * per non perdere niente, chi non è della Proprietà su una nota scritta da
+ * un altro AGGIUNGE il suo testo sotto (con nome e data) invece di
+ * sostituirla, e «Togli la nota» resta a chi l'ha scritta e alla Proprietà.
+ */
+function usePermessiNota(nota: NotaStepPreventivo | undefined) {
+  const { role } = useRole();
+  const chiSei = useChiSei();
+  const proprieta = role === "admin";
+  // «sua» solo se dentro non c'è il testo di qualcun altro (dopo un'aggiunta
+  // l'ultima firma è di chi ha aggiunto, ma la parte sopra resta dell'altro)
+  const altri = [...(nota?.testo ?? "").matchAll(/\[([^,\]]+),/g)].some(
+    (m) => m[1].trim() !== chiSei?.nome,
+  );
+  const mia = !!nota?.daNome && nota.daNome === chiSei?.nome && !altri;
+  return {
+    /** può riscrivere la nota com'è (altrimenti la sua parte va sotto) */
+    riscrive: proprieta || !nota || mia,
+    /** può togliere la nota */
+    toglie: proprieta || mia,
+  };
+}
+
+const giorno = (iso: string) => new Date(iso).toLocaleDateString("it-IT");
+
+/** La nota di un altro con il testo nuovo sotto, ognuno col suo nome e data. */
+function accoda(vecchia: NotaStepPreventivo, nuovo: string, nome?: string): string {
+  const testa = vecchia.testo.startsWith("[")
+    ? vecchia.testo
+    : `[${vecchia.daNome ?? "—"}, ${giorno(vecchia.at)}] ${vecchia.testo}`;
+  return `${testa}\n\n[${nome ?? "—"}, ${giorno(new Date().toISOString())}] ${nuovo.trim()}`;
+}
+
+const SEGNAPOSTO_AGGIUNTA = "Scrivi la tua aggiunta: andrà sotto la nota, col tuo nome";
 
 /** Chi e quando, sotto la nota. */
 function Firma({ n }: { n: NotaStepPreventivo }) {
@@ -129,15 +168,20 @@ function NotaDaScrivere({
 }) {
   const chiSei = useChiSei();
   const nota = notaStepDi(p, codice, chiave, rigaId);
+  const permessi = usePermessiNota(nota);
+  const aggiunta = !permessi.riscrive && !!nota;
   const [aperta, setAperta] = useState(false);
   const [bozza, setBozza] = useState("");
 
   const apri = () => {
-    setBozza(nota?.testo ?? "");
+    // sulla nota di un altro si scrive solo la propria aggiunta
+    setBozza(aggiunta ? "" : (nota?.testo ?? ""));
     setAperta(true);
   };
   const salva = (t: string) => {
-    impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome, rigaId);
+    if (aggiunta && nota) {
+      if (t.trim()) impostaNotaStep(p.id, codice, chiave, accoda(nota, t, chiSei?.nome), chiSei?.nome, rigaId);
+    } else impostaNotaStep(p.id, codice, chiave, t, chiSei?.nome, rigaId);
     setAperta(false);
   };
 
@@ -153,7 +197,7 @@ function NotaDaScrivere({
             if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) salva(bozza);
           }}
           rows={3}
-          placeholder={segnaposto}
+          placeholder={aggiunta ? SEGNAPOSTO_AGGIUNTA : segnaposto}
           className="w-full rounded border border-violet-200 bg-white px-1.5 py-1 text-[11px] text-slate-800"
         />
         <div className="flex flex-wrap items-center gap-1.5">
@@ -171,7 +215,7 @@ function NotaDaScrivere({
           >
             Annulla
           </button>
-          {nota && (
+          {nota && permessi.toglie && (
             <button
               type="button"
               onClick={() => salva("")}
@@ -198,7 +242,7 @@ function NotaDaScrivere({
             onClick={apri}
             className="shrink-0 text-[10px] font-semibold text-violet-700 hover:underline"
           >
-            cambia
+            {aggiunta ? "aggiungi" : "cambia"}
           </button>
         )}
       </div>
@@ -350,6 +394,8 @@ function IconaNota({
   const comune = !sua && !!diTutti;
   // si scrive solo dove c'è un preventivo a cui appoggiarla
   const scrivibile = !!puoScrivere && !!p && !!codice;
+  const permessi = usePermessiNota(nota);
+  const aggiunta = !permessi.riscrive && !!nota;
 
   // MENTRE SI SCRIVE NON SI CHIUDE PER SBAGLIO (27/11/2026, richiesta
   // dell'utente): un clic fuori o Esc facevano perdere il testo non ancora
@@ -371,6 +417,11 @@ function IconaNota({
   };
   const salva = (t: string) => {
     if (!p || !codice) return;
+    if (aggiunta && nota) {
+      if (t.trim()) impostaNotaStep(p.id, codice, chiaveDaScrivere, accoda(nota, t, chiSei?.nome), chiSei?.nome, rigaId);
+      setScrivendo(false);
+      return;
+    }
     impostaNotaStep(p.id, codice, chiaveDaScrivere, t, chiSei?.nome, rigaId);
     setScrivendo(false);
     if (!t.trim()) setAperta(false);
@@ -420,7 +471,7 @@ function IconaNota({
                 if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) salva(bozza);
               }}
               rows={4}
-              placeholder={segnaposto}
+              placeholder={aggiunta ? SEGNAPOSTO_AGGIUNTA : segnaposto}
               className="w-full rounded-md border border-violet-200 bg-violet-50/40 px-2 py-1.5 text-sm text-slate-800"
             />
             <div className="flex flex-wrap items-center gap-1.5">
@@ -438,7 +489,7 @@ function IconaNota({
               >
                 Annulla
               </button>
-              {nota && (
+              {nota && permessi.toglie && (
                 <button
                   type="button"
                   onClick={() => salva("")}
@@ -468,12 +519,12 @@ function IconaNota({
                     <button
                       type="button"
                       onClick={() => {
-                        setBozza(nota.testo);
+                        setBozza(aggiunta ? "" : nota.testo);
                         setScrivendo(true);
                       }}
                       className="rounded-md bg-white px-3 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-300 hover:bg-violet-50"
                     >
-                      Cambia
+                      {aggiunta ? "Aggiungi" : "Cambia"}
                     </button>
                   )}
                   <button
@@ -505,7 +556,7 @@ function IconaNota({
           "inline-flex shrink-0 items-center gap-1 rounded font-semibold",
           nota
             ? "bg-violet-600 text-white hover:bg-violet-700"
-            : // senza nota: un segno leggero, solo per la Proprietà
+            : // senza nota: un segno leggero per aggiungerla
               "text-slate-300 hover:bg-violet-50 hover:text-violet-700",
           grande ? "px-2 py-1 text-xs" : "h-5 px-1 text-[10px]",
         )}

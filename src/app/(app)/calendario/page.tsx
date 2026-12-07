@@ -4392,6 +4392,8 @@ function PannelloStep({
             sezione={sezione}
             testo={s.testo}
             grande
+            // anche dal calendario la scrivono tutti (07/12/2026)
+            puoScrivere
           />
         </span>
       </div>
