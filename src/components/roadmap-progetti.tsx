@@ -72,6 +72,13 @@ const media = (l: Progetto[]) => (l.length ? Math.round(l.reduce((t, p) => t + p
 const peggiore = (l: Progetto[]): Colore => ORDINE.find((k) => l.some((p) => p.colore === k)) ?? "nodata";
 const perUrgenza = (a: Progetto, b: Progetto) =>
   ORDINE.indexOf(a.colore) - ORDINE.indexOf(b.colore) || a.pct - b.pct || a.titolo.localeCompare(b.titolo);
+// IN ORDINE DI DATA (07/12/2026, richiesta della Proprietà: «i progetti
+// che stanno scadendo o sono scaduti siano in ordine di data»): prima quelli
+// aperti dalla scadenza più vecchia (gli scaduti da più tempo in cima), poi
+// quelli senza data, in fondo i fatti. A parità di data, il più indietro.
+const chiaveData = (p: Progetto) => (p.fatto ? 2e9 : p.giorni == null ? 1e9 : p.giorni);
+const perData = (a: Progetto, b: Progetto) =>
+  chiaveData(a) - chiaveData(b) || perUrgenza(a, b);
 const giroTxt = (p: Progetto) => (p.giri ? `giro ${p.giro} di ${p.giri}` : "una tantum");
 
 // ── LE ALLERTE: sui progetti che passano i filtri, a prescindere dal periodo
@@ -363,7 +370,8 @@ function VistaMesi({ mesi, oggi, l, onApri, onGruppo }: PropsVista) {
         {mesi.map((m) => {
           const q = l.filter((p) => p.mese === m);
           const aperti = q.filter((p) => !p.fatto).length;
-          const gruppi = [...new Set(q.map((p) => `${p.cliente}|${p.preventivo}`))];
+          // i gruppi (cliente · preventivo) dal progetto che scade prima
+          const gruppi = [...new Set([...q].sort(perData).map((p) => `${p.cliente}|${p.preventivo}`))];
           return (
             <div key={m} data-oggi={m === oggi ? "" : undefined} className={cn("flex w-[17rem] flex-none flex-col rounded-lg border border-slate-200", m === oggi ? "bg-amber-50" : "bg-slate-50")}>
               <button type="button" onClick={() => onGruppo(nomeMese(m), q)} className="flex flex-col gap-1 rounded-t-lg border-b border-slate-200 px-3 py-2 text-left hover:bg-white" title="Il riepilogo del mese">
@@ -381,7 +389,7 @@ function VistaMesi({ mesi, oggi, l, onApri, onGruppo }: PropsVista) {
                 {gruppi.length === 0 && <p className="px-1 text-xs text-slate-400">Nessun progetto in questo mese.</p>}
                 {gruppi.map((g) => {
                   const [c, pv] = g.split("|");
-                  const lista = q.filter((p) => p.cliente === c && p.preventivo === pv).sort(perUrgenza);
+                  const lista = q.filter((p) => p.cliente === c && p.preventivo === pv).sort(perData);
                   return (
                     <div key={g} className="flex flex-col gap-1.5">
                       <button type="button" onClick={() => onGruppo(`${c} · ${nomeMese(m)}`, lista)} className="px-0.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 hover:text-teal-700">
@@ -607,7 +615,7 @@ function PannelloDettaglio({
       </>
     );
   } else {
-    const l = d.ids.map((id) => progetti.find((p) => p.id === id)).filter((p): p is Progetto => !!p).sort(perUrgenza);
+    const l = d.ids.map((id) => progetti.find((p) => p.id === id)).filter((p): p is Progetto => !!p).sort(perData);
     const aperti = l.filter((p) => !p.fatto).length;
     titolo = d.titolo;
     sotto = `${l.length} progetti · ${l.length - aperti} fatti · ${aperti} aperti`;
