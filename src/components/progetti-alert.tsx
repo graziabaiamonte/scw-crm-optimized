@@ -52,6 +52,7 @@ import { eStepPianoOk } from "@/lib/piano-campagna";
 import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { IconaNotaPreventivo, IconaNotaProgetto } from "@/components/nota-preventivo-step";
+import { IconaComunicazioni } from "@/components/comunicazioni-legate";
 import { useGruppi, membriTotali } from "@/lib/gruppi-store";
 import { filtroSospesi } from "@/lib/sospensioni";
 import {
@@ -86,6 +87,7 @@ import {
   COLORE_STEP,
   type Lavoro,
   type StepProgetto,
+  chiaveStep,
 } from "@/lib/lavori-store";
 
 /** Dove il browser si ricorda quali clienti della sveglia sono aperti.
@@ -864,6 +866,8 @@ function RigaProgetto({
         // la scrivono tutti da qui (Proprietà 27/11, operative 07/12/2026)
         puoScrivere
       />
+      {/* LE COMUNICAZIONI DI PRODUZIONE sul progetto intero (07/12/2026) */}
+      <IconaComunicazioni preventivoId={l.preventivoId} rigaId={l.rigaId} titolo={titoloSenzaCliente(l)} />
 
       {/* IL REPORT MENSILE (28/11/2026): dal promemoria si apre il report
           di quel cliente e di quel mese, già pronto da preparare */}
@@ -1347,6 +1351,13 @@ function RigaStep({
           testo={s.testo}
           // la scrivono tutti da qui (Proprietà 27/11, operative 07/12/2026)
           puoScrivere
+        />
+        {/* LE COMUNICAZIONI DI PRODUZIONE su questo step (07/12/2026) */}
+        <IconaComunicazioni
+          preventivoId={lavoro.preventivoId}
+          rigaId={lavoro.rigaId}
+          stepChiave={chiaveStep(sezione, s.testo)}
+          titolo={s.testo}
         />
         {/* il timer: solo sugli step ancora da fare e lavorabili */}
         {!s.fatto && lavorabile && (

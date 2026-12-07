@@ -34,6 +34,7 @@ import {
 import { cn } from "@/lib/utils";
 import { NoteStep, NoteDiario } from "@/components/note-step";
 import { IconaNotaPreventivo } from "@/components/nota-preventivo-step";
+import { IconaComunicazioni } from "@/components/comunicazioni-legate";
 import type { TipoNotaDiario } from "@/lib/note-diario-store";
 import {
   registraModifica,
@@ -80,6 +81,7 @@ import {
   type StatoLavoro,
   type Lavoro,
   type StepProgetto,
+  chiaveStep,
 } from "@/lib/lavori-store";
 import { useLavoriAttivi } from "@/lib/sospensioni";
 import { useArchivioPreventivi } from "@/lib/archivio-preventivi-store";
@@ -4396,6 +4398,14 @@ function PannelloStep({
             puoScrivere
           />
         </span>
+        {/* le comunicazioni di Produzione su questo step (07/12/2026) */}
+        <IconaComunicazioni
+          preventivoId={lavoro.preventivoId}
+          rigaId={lavoro.rigaId}
+          stepChiave={chiaveStep(sezione, s.testo)}
+          titolo={s.testo}
+          grande
+        />
       </div>
       {/* IL TIMER e i tempi di lavoro (12/10/2026): solo da fare */}
       {!s.fatto && <PannelloTimer lavoro={lavoro} s={s} />}
