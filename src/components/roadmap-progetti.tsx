@@ -20,6 +20,7 @@ import { avanzamento, fonteDi, type DatiFonti } from "@/lib/fonti-report";
 import { inizioProgetto, semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 import { progettoChiuso, type Lavoro } from "@/lib/lavori-store";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { ContaNote, NoteDelProgetto, NoteDelloStep } from "@/components/note-avanzamento";
 import { cn } from "@/lib/utils";
 
 export type VistaRoadmap = "mesi" | "prodotti" | "clienti";
@@ -188,6 +189,8 @@ function Card({ p, onApri, conMese }: { p: Progetto; onApri: (p: Progetto) => vo
         <span className="tabular-nums">{p.pct}% · {p.fatti} di {p.tot}</span>
         <span>{conMese && p.mese ? nomeMese(p.mese) : giroTxt(p)}</span>
       </span>
+      {/* le note del progetto (07/12/2026): quante sono, si leggono aprendolo */}
+      <ContaNote lavoro={p.lavoro} />
       <Urgenza p={p} />
     </button>
   );
@@ -578,6 +581,8 @@ function PannelloDettaglio({
             <span className="font-semibold text-slate-700">PED</span> · <span className="text-slate-600">{p.ped.testo}</span> · <b>{p.ped.stato}</b>
           </div>
         )}
+        {/* LE NOTE (07/12/2026): la nota viola e le comunicazioni sul progetto */}
+        <NoteDelProgetto lavoro={p.lavoro} />
         {(p.lavoro.sezioni ?? []).map((sez) => {
           const conta = sez.step.filter((s) => !s.nonPrevisto);
           return (
@@ -593,11 +598,8 @@ function PannelloDettaglio({
                   <span className="text-slate-700">
                     {s.testo}
                     {s.nonPrevisto && <span className="text-[11px] text-slate-400"> (non previsto)</span>}
-                    {(s.note ?? []).length > 0 && (
-                      <span className="block text-[11px] italic text-slate-500">
-                        «{s.note![s.note!.length - 1].testo}» — {s.note![s.note!.length - 1].daNome}
-                      </span>
-                    )}
+                    {/* tutte le note dello step (07/12/2026): viola, diario 📝 e comunicazioni */}
+                    <NoteDelloStep lavoro={p.lavoro} sezione={sez.nome} step={s} />
                   </span>
                   <span className="text-right text-[11px] text-slate-500">
                     {s.fatto
