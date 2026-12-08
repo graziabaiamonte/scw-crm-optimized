@@ -2974,15 +2974,29 @@ export async function avviaSincronizzazione(): Promise<boolean> {
   // L'ordine di TABELLE fa il resto: il catalogo viene prima dei progetti.
   const idPerTabella = new Map<string, Set<string>>();
 
-  for (const t of TABELLE) {
+  /**
+   * La fusione di UN archivio: database + copia di qui. Gira per tutti
+   * all'accensione e, dall'08/12/2026, di nuovo — da sola — per gli
+   * archivi «dal vivo» (comunicazioni e notifiche) quando un collega
+   * scrive: vedi `ARCHIVI_DAL_VIVO` più sotto. Torna false se il database
+   * non ha risposto.
+   */
+  const fondiUna = async (
+    t: Tabella,
+    conferme: Map<string, Map<string, string>>,
+    dalVivo: boolean,
+  ): Promise<boolean> => {
     const { data, error } = await scaricaTutto(
       supabase,
       t.tabella,
       (t.pkColonna ?? "id").split(",")[0],
     );
     if (error) {
+      if (dalVivo) {
+        console.warn(`[sincronizzazione] ${t.tabella} dal vivo: ${error.message}`);
+        return false;
+      }
       setStato({ fase: "errore", dettaglio: `${t.tabella}: ${error.message}` });
-      accesa = false;
       return false;
     }
     // per gli annidati si scaricano anche le tabelle dei figli, e i blocchi
@@ -2995,8 +3009,11 @@ export async function avviaSincronizzazione(): Promise<boolean> {
         (f.pk ?? "id").split(",")[0],
       );
       if (ef) {
+        if (dalVivo) {
+          console.warn(`[sincronizzazione] ${f.tabella} dal vivo: ${ef.message}`);
+          return false;
+        }
         setStato({ fase: "errore", dettaglio: `${f.tabella}: ${ef.message}` });
-        accesa = false;
         return false;
       }
       figliLocali[f.tabella] = (df ?? []).map((r) =>
@@ -3045,7 +3062,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     const inSospeso = new Set<string>();
     // ricevuta scritta con altre colonne: le firme non sono confrontabili
     // (vedi CHIAVE_COLONNE_CONFERME) e non si decide niente con quelle
-    if (confermate && !firmeConfrontabili.has(t.chiave))
+    if (confermate && !dalVivo && !firmeConfrontabili.has(t.chiave))
       console.info(
         `[sincronizzazione] ${t.tabella}: le colonne sono cambiate dall'ultima ricevuta — sullo stesso id vince il database`,
       );
@@ -3249,7 +3266,9 @@ export async function avviaSincronizzazione(): Promise<boolean> {
      * rimando a un prodotto che non esiste più, non il lavoro. Titolo,
      * step, ore e cliente restano dove sono.
      */
-    for (const legame of t.collegamenti ?? []) {
+    // dal vivo gli elenchi degli altri archivi sono quelli dell'accensione,
+    // magari vecchi: non bastano per dire che un collegamento è morto
+    for (const legame of dalVivo ? [] : (t.collegamenti ?? [])) {
       const vivi = idPerTabella.get(legame.a);
       // archivio non ancora passato, o arrivato VUOTO: non si tocca niente.
       // Un elenco vuoto non è una prova che quelle righe siano morte, ed è
@@ -3320,6 +3339,14 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     // subito: la fotografia parte dal database, quindi ogni differenza
     // locale risulta "da spingere"
     await spingi(t, fusi);
+    return true;
+  };
+
+  for (const t of TABELLE) {
+    if (!(await fondiUna(t, conferme, false))) {
+      accesa = false;
+      return false;
+    }
   }
 
   // da qui in poi: ogni salvataggio locale viene spinto
@@ -3347,6 +3374,68 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     tabelle.set(t.tabella, t.pkColonna ?? "id");
     for (const f of t.figli ?? []) tabelle.set(f.tabella, f.pk ?? "id");
   }
+  /**
+   * 📣 COMUNICAZIONI E NOTIFICHE DAL VIVO (08/12/2026).
+   *
+   * Prima ogni avviso del database accendeva solo «Novità dai colleghi»:
+   * la comunicazione nuova arrivava a chi doveva leggerla soltanto dopo
+   * una ricarica — e chi non la faceva non la vedeva né nella campana né
+   * nella pagina. Per questi archivi, piccoli e fatti per arrivare subito,
+   * si rifà la fusione di quel solo archivio (la stessa dell'accensione,
+   * con tutte le sue protezioni) e i negozi si aggiornano da soli: niente
+   * pulsante, niente ricarica. Gli altri archivi restano come prima.
+   */
+  const ARCHIVI_DAL_VIVO: Record<string, string> = {
+    ticket: "crm-tickets",
+    ticket_commenti: "crm-tickets",
+    notifiche: "crm-notifiche",
+  };
+  const fusioneDalVivo = new Map<
+    string,
+    { timer: ReturnType<typeof setTimeout> | null; inCorso: boolean; ancora: boolean }
+  >();
+  const rifondiDalVivo = (chiave: string) => {
+    const t = TABELLE.find((x) => x.chiave === chiave);
+    if (!t) return;
+    let s = fusioneDalVivo.get(chiave);
+    if (!s) {
+      s = { timer: null, inCorso: false, ancora: false };
+      fusioneDalVivo.set(chiave, s);
+    }
+    const st = s;
+    // una fusione già in corso: se ne fa un'altra appena finisce
+    if (st.inCorso) {
+      st.ancora = true;
+      return;
+    }
+    // più avvisi di fila (comunicazione + commento + notifiche) = un giro solo
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = setTimeout(async () => {
+      st.timer = null;
+      if (fermata) return;
+      st.inCorso = true;
+      try {
+        // prima arrivano su le spinte di qui ancora in volo: così la
+        // fusione non riporta indietro quello che ho appena scritto
+        await Promise.all([...inVolo]);
+        // la ricevuta è la fotografia in memoria (quella su disco può
+        // essere indietro di un secondo): dice cosa è già arrivato su
+        const ricevuta = new Map<string, Map<string, string>>([
+          [t.chiave, new Map(fotografie.get(t.chiave) ?? [])],
+        ]);
+        if (!fermata) await fondiUna(t, ricevuta, true);
+      } catch (e) {
+        console.warn(`[sincronizzazione] ${t.tabella} dal vivo non riuscita`, e);
+      } finally {
+        st.inCorso = false;
+        if (st.ancora) {
+          st.ancora = false;
+          rifondiDalVivo(chiave);
+        }
+      }
+    }, 1200);
+  };
+
   const canale = supabase.channel("crm-novita");
   for (const [nome, pk] of tabelle) {
     canale.on(
@@ -3367,6 +3456,12 @@ export async function avviaSincronizzazione(): Promise<boolean> {
           if (quando && Date.now() - quando < ECO_MS) return;
         } else if (Date.now() - ultimaSpintaAt < 8000) {
           // senza chiave non si sa di chi è: vale la regola di prima
+          return;
+        }
+        // comunicazioni e notifiche: entrano da sole, senza ricaricare
+        const dalVivo = ARCHIVI_DAL_VIVO[nome];
+        if (dalVivo) {
+          rifondiDalVivo(dalVivo);
           return;
         }
         // scheda in secondo piano: si ricarica SUBITO, così al ritorno è
