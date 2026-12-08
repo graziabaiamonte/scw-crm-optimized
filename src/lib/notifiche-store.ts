@@ -182,12 +182,25 @@ export function cambiaStatoLettura(
 export const fuoriDallaCampana = (n: Notifica) =>
   n.id.startsWith("scadenza-contratto:");
 
-export function segnaTutteLette(personaId: string) {
+/**
+ * 📣 È UNA COMUNICAZIONE? (08/12/2026, richiesta della Proprietà: «aggiungi
+ * uno stiker per le comunicazioni, così le abbiamo sempre sotto controllo»).
+ * Le notifiche delle Comunicazioni (nuova, assegnata, commentata) portano
+ * alla loro scheda in /assistenza: quelle vanno nello stiker 📣, non nella
+ * campana. Il tipo «ticket» da solo non basta: lo usano anche gli avvisi
+ * della copia notturna e le risposte dei clienti ai piani, che restano 🔔.
+ */
+export const eComunicazione = (n: Notifica) =>
+  n.tipo === "ticket" && /^\/assistenza\?apri=/.test(n.href ?? "");
+
+/** `quali`: solo le notifiche di quello stiker (campana o comunicazioni). */
+export function segnaTutteLette(personaId: string, quali?: (n: Notifica) => boolean) {
   write(
     read().map((n) =>
       n.perIds.includes(personaId) &&
       !n.lettoDa.includes(personaId) &&
-      !fuoriDallaCampana(n)
+      !fuoriDallaCampana(n) &&
+      (!quali || quali(n))
         ? { ...n, lettoDa: [...n.lettoDa, personaId] }
         : n,
     ),
@@ -195,10 +208,10 @@ export function segnaTutteLette(personaId: string) {
 }
 
 /** Rimette TUTTE le notifiche della persona tra quelle da leggere. */
-export function segnaTutteNonLette(personaId: string) {
+export function segnaTutteNonLette(personaId: string, quali?: (n: Notifica) => boolean) {
   write(
     read().map((n) =>
-      n.perIds.includes(personaId) && !fuoriDallaCampana(n)
+      n.perIds.includes(personaId) && !fuoriDallaCampana(n) && (!quali || quali(n))
         ? { ...n, lettoDa: n.lettoDa.filter((x) => x !== personaId) }
         : n,
     ),
