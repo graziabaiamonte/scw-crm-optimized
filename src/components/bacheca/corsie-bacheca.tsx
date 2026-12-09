@@ -11,14 +11,11 @@ import {
   COLONNE,
   COLONNA_LABELS,
   corsiaDi,
+  scaduta,
   type CardBacheca,
   type ColonnaBacheca,
 } from "@/lib/bacheca";
-import {
-  scaduta,
-  testoScadenza,
-  type AzioniCard,
-} from "@/components/bacheca/card-bacheca";
+import { testoScadenza, type AzioniCard } from "@/components/bacheca/card-bacheca";
 import {
   COLORE_COLONNA,
   useZonaRilascio,

@@ -161,8 +161,6 @@ export function duplicaCompito(
     fatto: _fatto,
     conclusoAt: _conclusoAt,
     oreEffettive: _oreEffettive,
-    // 09/12/2026: la copia nasce DA FARE anche nella Bacheca
-    inCorsoDal: _inCorsoDal,
     serieId: _serieId,
     serieCadenza: _serieCadenza,
     serieSenzaFine: _serieSenzaFine,
@@ -171,6 +169,8 @@ export function duplicaCompito(
   return addCompito({
     ...resto,
     entroData: dati.entroData,
+    // 09/12/2026: la copia nasce DA FARE anche nella Bacheca
+    inCorsoDal: undefined,
     assegnatoA: dati.assegnatoA ?? orig.assegnatoA,
     assegnatoNome: dati.assegnatoNome ?? orig.assegnatoNome,
     checklistAvvio: pulisci(orig.checklistAvvio),

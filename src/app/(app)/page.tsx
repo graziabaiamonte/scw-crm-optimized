@@ -7,7 +7,7 @@
 //     «Progetti aperti». Cliccando il riquadro si apre l'elenco dei
 //     dettagli (stile sveglia ⏰) e ogni riga porta DENTRO la cosa;
 //   · SOTTO, i widget dei Report che ognuno si aggancia.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ListTodo,
@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Sun,
   PhoneOutgoing,
+  SquareKanban,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useChiSei } from "@/lib/team-store";
@@ -39,6 +40,13 @@ import {
 import { useLavoriAttivi } from "@/lib/sospensioni";
 import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
+import { useTickets } from "@/lib/tickets-store";
+import {
+  FILTRI_VUOTI,
+  cardVisibili,
+  filtraCard,
+  scaduta,
+} from "@/lib/bacheca";
 import {
   usePersone,
   giorniAllaRicorrenza,
@@ -121,6 +129,7 @@ export default function DashboardPage() {
   const compiti = useCompiti();
   const persone = usePersone();
   const interazioni = useTutteInterazioni();
+  const tickets = useTickets();
   // quale riquadro è aperto sull'elenco dei dettagli
   const [aperto, setAperto] = useState<
     "" | "giornata" | "progetti" | "risentire"
@@ -128,6 +137,26 @@ export default function DashboardPage() {
 
   const vedeTutto = role === "admin" || role === "responsabile";
   const commerciale = role === "venditore" || vedeTutto;
+
+  // ── LE MIE ATTIVITÀ (09/12/2026, piano «stile Jira», task A9): le card
+  // della Bacheca che riguardano chi è entrato, contate per colonna. Le
+  // regole sono quelle della Bacheca (lib/bacheca.ts), non una copia: il
+  // clic apre /bacheca?mie=1 e lì si ritrovano gli stessi numeri.
+  const mieAttivita = useMemo(() => {
+    if (!chiSei) return null;
+    const mie = filtraCard(
+      cardVisibili({ lavori, compiti, tickets, gruppi, io: chiSei, vedeTutto }),
+      { ...FILTRI_VUOTI, persona: chiSei.id },
+    );
+    const oggi = new Date();
+    return {
+      daFare: mie.filter((c) => c.colonna === "da_fare").length,
+      inCorso: mie.filter((c) => c.colonna === "in_corso").length,
+      // ferme: ⛔ bloccate o ⏳ in attesa del cliente
+      bloccate: mie.filter((c) => !!c.segnale).length,
+      scadute: mie.filter((c) => scaduta(c, oggi)).length,
+    };
+  }, [lavori, compiti, tickets, gruppi, chiSei, vedeTutto]);
 
   // ── DA RISENTIRE (09/09/2026): i contatti a freddo con un «risentire
   // il» arrivato o passato. Riquadro suo, NON nella sveglia (che è dei
@@ -284,7 +313,11 @@ export default function DashboardPage() {
       <div
         className={cn(
           "grid gap-3 sm:grid-cols-2",
-          commerciale && "lg:grid-cols-3",
+          mieAttivita
+            ? commerciale
+              ? "lg:grid-cols-4"
+              : "lg:grid-cols-3"
+            : commerciale && "lg:grid-cols-3",
         )}
       >
         <Riquadro
@@ -307,6 +340,7 @@ export default function DashboardPage() {
             setAperto(aperto === "progetti" ? "" : "progetti")
           }
         />
+        {mieAttivita && <RiquadroMieAttivita {...mieAttivita} />}
         {commerciale && (
           <Riquadro
             label="Da risentire"
@@ -483,6 +517,56 @@ function Riquadro({
       <div className="text-xs text-slate-500">{label}</div>
       {nota && <div className="text-[10px] text-slate-400">{nota}</div>}
     </button>
+  );
+}
+
+// «LE MIE ATTIVITÀ» (09/12/2026, task A9): lo stesso aspetto del
+// Riquadro qui sopra, ma con quattro numeri e un link invece dell'elenco
+// a tendina: il clic apre la Bacheca filtrata su chi è entrato.
+function RiquadroMieAttivita({
+  daFare,
+  inCorso,
+  bloccate,
+  scadute,
+}: {
+  daFare: number;
+  inCorso: number;
+  bloccate: number;
+  scadute: number;
+}) {
+  const numero = (n: number, etichetta: string, colore: string, titolo?: string) => (
+    <div title={titolo}>
+      <div className={cn("text-2xl font-semibold tabular-nums", n > 0 ? colore : "text-slate-300")}>
+        {n}
+      </div>
+      <div className="text-[11px] text-slate-500">{etichetta}</div>
+    </div>
+  );
+  return (
+    <Link
+      href="/bacheca?mie=1"
+      className="rounded-xl border border-slate-200 bg-white p-4 text-left transition-colors hover:border-slate-300"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <SquareKanban className="h-5 w-5 text-slate-400" />
+        <span className="text-[11px] font-medium text-blue-700">Apri la Bacheca →</span>
+      </div>
+      <div className="mt-2 grid grid-cols-4 gap-1">
+        {numero(daFare, "da fare", "text-slate-900")}
+        {numero(inCorso, "in corso", "text-amber-700")}
+        {numero(
+          bloccate,
+          bloccate === 1 ? "bloccata" : "bloccate",
+          "text-red-700",
+          "⛔ Bloccate o ⏳ in attesa del cliente",
+        )}
+        {numero(scadute, scadute === 1 ? "scaduta" : "scadute", "text-red-700")}
+      </div>
+      <div className="text-xs text-slate-500">Le mie attività</div>
+      <div className="text-[10px] text-slate-400">
+        progetti, compiti e comunicazioni su cui ci sei tu
+      </div>
+    </Link>
   );
 }
 

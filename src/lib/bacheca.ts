@@ -436,6 +436,15 @@ export function filtraCard(
     });
 }
 
+/** Scaduta: la data è prima di oggi e la card non è ancora in Fatto.
+ *  (La usano la card e il riquadro «Le mie attività» della Dashboard.) */
+export function scaduta(c: CardBacheca, oggi: Date = new Date()): boolean {
+  if (!c.scadenza || c.colonna === "fatto") return false;
+  const inizio = new Date(oggi);
+  inizio.setHours(0, 0, 0, 0);
+  return new Date(c.scadenza).getTime() < inizio.getTime();
+}
+
 /** La chiave della corsia quando si raggruppa per cliente. */
 export function corsiaDi(c: CardBacheca): { chiave: string; nome: string } {
   if (c.clienteId) return { chiave: c.clienteId, nome: c.clienteNome ?? "—" };

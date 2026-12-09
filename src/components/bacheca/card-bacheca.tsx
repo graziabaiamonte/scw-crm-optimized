@@ -16,6 +16,7 @@ import {
   COLONNE,
   COLONNA_LABELS,
   TIPO_CARD_LABELS,
+  scaduta,
   type CardBacheca,
   type ColonnaBacheca,
   type TipoCard,
@@ -55,14 +56,6 @@ export function dataBreve(iso?: string): string {
   return d.getFullYear() === new Date().getFullYear()
     ? giorno
     : `${giorno}/${String(d.getFullYear()).slice(2)}`;
-}
-
-/** Scaduta: la data è prima di oggi e la card non è ancora in Fatto. */
-export function scaduta(c: CardBacheca, oggi = new Date()): boolean {
-  if (!c.scadenza || c.colonna === "fatto") return false;
-  const inizio = new Date(oggi);
-  inizio.setHours(0, 0, 0, 0);
-  return new Date(c.scadenza).getTime() < inizio.getTime();
 }
 
 /** La scadenza come si legge sulla card, e di che colore. */
