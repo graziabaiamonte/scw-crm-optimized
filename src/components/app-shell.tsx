@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock, CalendarRange, Gauge } from "lucide-react";
+import { Users, MoreHorizontal, X as XIcon, RefreshCw, CalendarClock, CalendarRange, Gauge, SquareKanban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
 import { AlertCenter } from "@/components/alert-center";
@@ -114,8 +114,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : chiSeiOra
       ? sezioniDiPersona(gruppi, chiSeiOra.id)
       : [];
-  const navGruppo =
+  const navDelGruppo =
     sezioni.length > 0 ? navDaSezioni(sezioni) : navFor(role, capabilities);
+  // LA BACHECA (09/12/2026, piano «stile Jira», task A8): per tutti, subito
+  // dopo la Dashboard, con lo stesso meccanismo delle Scadenze qui sotto e
+  // NON tra le sezioni dei gruppi (andrebbe accesa a mano gruppo per gruppo
+  // in Super Admin). Non apre niente di nuovo: mostra solo quello che
+  // ognuno vede già in Sveglia, Calendario e Comunicazioni, e la pagina non
+  // è mai bloccata (`sezioneDaPercorso("/bacheca")` dà null).
+  const BACHECA = { href: "/bacheca", label: "Bacheca", icon: SquareKanban };
+  const dopoDashboard = navDelGruppo.findIndex((n) => n.href === "/") + 1;
+  const navGruppo = [
+    ...navDelGruppo.slice(0, dopoDashboard),
+    BACHECA,
+    ...navDelGruppo.slice(dopoDashboard),
+  ];
   // LE SCADENZE (24/10/2026, fase 5): per tutti — la pagina mostra a ognuno
   // le sue (contratti ed economiche alla Proprietà, tecniche anche agli
   // operativi). LO SCADENZIARIO (10/10/2026) è di Stefano, solo per lui.
