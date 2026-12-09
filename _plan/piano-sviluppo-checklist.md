@@ -99,7 +99,7 @@ Ogni task indica **Dipende da**: non si parte se le dipendenze non sono spuntate
 
 ## Fase A — Bacheca e «Le mie attività» (proposte ① ③) · Dipende da: 0.x
 
-- [ ] **A6** 🟢 *(prima della UI: regole pure, riusabili anche dalla Sveglia in F3)* In `src/lib/bacheca.ts` aggiungere:
+- [x] **A6** 🟢 *(prima della UI: regole pure, riusabili anche dalla Sveglia in F3)* In `src/lib/bacheca.ts` aggiungere:
   ```ts
   export type EsitoSpostamento =
     | { tipo: "ok"; azione: () => void }
@@ -115,6 +115,7 @@ Ogni task indica **Dipende da**: non si parte se le dipendenze non sono spuntate
   - **Comunicazione**: `updateTicket(id, { stato: TICKET_DA_COLONNA[verso] })`.
   - Stessa colonna = no-op. Le funzioni non hanno React dentro (si possono chiamare da qualunque componente).
   - **Fatto quando:** tsc pulito; i tre tipi coprono le 9 combinazioni origine→destinazione.
+  - *Fatto il 09/12/2026:* `EsitoSpostamento`, `spostamento()` e `cambiaSegnale()` in fondo a `src/lib/bacheca.ts`. Stessa colonna = `ok` senza effetto; progetto: rifiuto se esce da Fatto con tutto spuntato o va in Da fare già iniziato, conferma verso Fatto con step aperti; compito verso Fatto = `apri` (con un `messaggio?` facoltativo in più per spiegarlo); `cambiaSegnale` accetta l'id o la chiave «progetto:<id>». tsc e lint del file puliti. Resta: usarle nella UI (A5) e nella Sveglia (F3).
 
 - [ ] **A5** 🟡 `src/components/bacheca/` (nuova cartella), **file piccoli** (niente file da 1000+ righe):
   - `bacheca.tsx` — contenitore: props `{ filtri, onFiltri, bloccaCliente?: string, compatta?: boolean }` (B4 la riusa con il cliente fissato). Legge `useLavoriAttivi`, `useCompiti`, `useTickets`, `useGruppi`, `useChiSei`, `useRole`; `useMemo(cardVisibili)` → `useMemo(filtraCard)` con testo da `useDeferredValue`.

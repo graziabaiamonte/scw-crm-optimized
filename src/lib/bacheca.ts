@@ -15,6 +15,7 @@
 // corso: è fermo per contratto, e la sveglia e il calendario lo tolgono
 // già. Qui non si filtra di nuovo, per non avere due regole uguali.
 import {
+  setStatoLavoro,
   statoDi,
   stepDi,
   progettoChiuso,
@@ -25,10 +26,11 @@ import {
   type Priorita,
   type StatoLavoro,
 } from "@/lib/lavori-store";
-import type { Compito } from "@/lib/compiti-store";
+import { setInCorsoCompito, type Compito } from "@/lib/compiti-store";
 import {
   destinatariTicket,
   puoVedereComunicazione,
+  updateTicket,
   type Ticket,
 } from "@/lib/tickets-store";
 import { membriTotali, type Gruppo } from "@/lib/gruppi-store";
@@ -386,4 +388,112 @@ export function corsiaDi(c: CardBacheca): { chiave: string; nome: string } {
   if (c.clienteNome)
     return { chiave: `nome:${c.clienteNome.toLowerCase()}`, nome: c.clienteNome };
   return { chiave: "", nome: "Senza cliente" };
+}
+
+// ── SPOSTARE UNA CARD ───────────────────────────────────────────────────
+//
+// LE REGOLE DI SPOSTAMENTO (09/12/2026, task A6 del piano). Funzioni
+// pure, senza React: le usa la Bacheca (trascinamento e menu «Sposta in…»)
+// e le userà la riga della Sveglia (pillola dello stato, task F3), così le
+// conferme e i rifiuti sono gli stessi dappertutto. Non scrivono niente da
+// sole: restituiscono un ESITO, e solo `azione()` cambia l'archivio, con
+// le stesse funzioni di sempre (`setStatoLavoro` del calendario,
+// `setInCorsoCompito`, `updateTicket` della pagina Comunicazioni).
+
+export type EsitoSpostamento =
+  /** si sposta subito (anche «niente da fare», se la colonna è la stessa) */
+  | { tipo: "ok"; azione: () => void }
+  /** si sposta solo dopo un «Sì» */
+  | { tipo: "conferma"; messaggio: string; azione: () => void }
+  /** non si sposta: il messaggio dice dove si fa */
+  | { tipo: "rifiuto"; messaggio: string }
+  /** non si sposta da qui: si apre la pagina giusta (o la Sveglia) */
+  | {
+      tipo: "apri";
+      href?: string;
+      evento?: "sveglia";
+      id: string;
+      messaggio?: string;
+    };
+
+const NIENTE: EsitoSpostamento = { tipo: "ok", azione: () => {} };
+
+/** Cosa succede spostando `card` nella colonna `verso`. */
+export function spostamento(
+  card: CardBacheca,
+  verso: ColonnaBacheca,
+): EsitoSpostamento {
+  const da = card.colonna;
+  if (da === verso) return NIENTE;
+
+  if (card.tipo === "progetto") {
+    const fatti = card.avanzamento?.fatti ?? 0;
+    const totali = card.avanzamento?.totali ?? 0;
+    // tutto spuntato = è «Fatto» per conto suo: si riapre dalla Sveglia
+    if (da === "fatto" && card.tuttoSpuntato)
+      return {
+        tipo: "rifiuto",
+        messaggio:
+          "Il progetto ha tutti gli step spuntati: per riaprirlo togli la spunta a uno step dalla Sveglia.",
+      };
+    if (verso === "da_fare") {
+      if (card.iniziato)
+        return {
+          tipo: "rifiuto",
+          messaggio:
+            "Il progetto ha già degli step spuntati: per rimetterlo «Da fare» togli le spunte dalla Sveglia.",
+        };
+      return { tipo: "ok", azione: () => setStatoLavoro(card.id, "da_fare") };
+    }
+    if (verso === "in_corso")
+      return { tipo: "ok", azione: () => setStatoLavoro(card.id, "in_corso") };
+    // verso Fatto
+    const aperti = totali - fatti;
+    if (aperti > 0)
+      return {
+        tipo: "conferma",
+        messaggio: `Il progetto ha ancora ${aperti} ${aperti === 1 ? "step aperto" : "step aperti"} su ${totali}. Segnarlo comunque «Completato»?`,
+        azione: () => setStatoLavoro(card.id, "completato"),
+      };
+    return { tipo: "ok", azione: () => setStatoLavoro(card.id, "completato") };
+  }
+
+  if (card.tipo === "compito") {
+    // la conclusione chiede check-list e ore effettive: si fa dal calendario
+    if (verso === "fatto")
+      return {
+        tipo: "apri",
+        href: `/calendario?apri=cp-${card.id}`,
+        id: card.id,
+        messaggio:
+          "Un compito si conclude dal calendario, con la check-list e le ore effettive.",
+      };
+    // Da fare ↔ In corso, e fuori da Fatto (riapre il compito)
+    return {
+      tipo: "ok",
+      azione: () => setInCorsoCompito(card.id, verso === "in_corso"),
+    };
+  }
+
+  // comunicazione: lo stesso stato della pagina Comunicazioni
+  return {
+    tipo: "ok",
+    azione: () => updateTicket(card.id, { stato: TICKET_DA_COLONNA[verso] }),
+  };
+}
+
+/**
+ * Il segnale del progetto dal menu «⋯» della card: «⛔ Bloccato» o «⏳ In
+ * attesa del cliente» (restano nella colonna In corso); `null` lo toglie e
+ * il progetto torna semplicemente «In corso». Accetta l'id del progetto o
+ * la chiave della card («progetto:<id>»).
+ */
+export function cambiaSegnale(
+  cardId: string,
+  segnale: "bloccato" | "attesa_cliente" | null,
+): void {
+  const id = cardId.startsWith("progetto:")
+    ? cardId.slice("progetto:".length)
+    : cardId;
+  setStatoLavoro(id, segnale ?? "in_corso");
 }
