@@ -85,7 +85,8 @@ Ogni task indica **Dipende da**: non si parte se le dipendenze non sono spuntate
 
 ## Fase 0 — Preparazione
 
-- [ ] **0.1** 🟢 Lanciare a mano il **blocco 166** nel SQL Editor di Supabase e controllare la riga di `in_corso_dal`. *(Umano.)* Senza, i salvataggi dei compiti vengono rifiutati.
+- [x] **0.1** 🟢 Lanciare a mano il **blocco 166** nel SQL Editor di Supabase e controllare la riga di `in_corso_dal`. *(Umano.)* Senza, i salvataggi dei compiti vengono rifiutati.
+  - *Fatto il 09/12/2026:* blocco 166 lanciato a mano dall'utente nel SQL Editor; la `select` di controllo ha dato la riga di `in_corso_dal`. Se si prova la Bacheca sull'anteprima 3012, il blocco va lanciato anche sul progetto Supabase di prova (`.env.prova`).
 - [x] **0.2** 🟢 Baseline qualità: eseguire `npx tsc --noEmit` e `npm run lint`, salvare i conteggi (oggi ~37 errori / 73 avvisi) in fondo a questo file, sezione «Baseline». Ogni task successivo confronta con questi numeri.
   - *Fatto il 09/12/2026:* tsc 0 errori, lint 37 errori / 73 avvisi (110 problemi), scritti nella sezione «Baseline» in fondo. Nessun file di codice toccato.
 - [x] **0.3** 🟢 Rilettura di `src/lib/bacheca.ts` e correzioni minime prima della UI:
