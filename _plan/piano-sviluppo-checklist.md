@@ -88,11 +88,12 @@ Ogni task indica **Dipende da**: non si parte se le dipendenze non sono spuntate
 - [ ] **0.1** 🟢 Lanciare a mano il **blocco 166** nel SQL Editor di Supabase e controllare la riga di `in_corso_dal`. *(Umano.)* Senza, i salvataggi dei compiti vengono rifiutati.
 - [x] **0.2** 🟢 Baseline qualità: eseguire `npx tsc --noEmit` e `npm run lint`, salvare i conteggi (oggi ~37 errori / 73 avvisi) in fondo a questo file, sezione «Baseline». Ogni task successivo confronta con questi numeri.
   - *Fatto il 09/12/2026:* tsc 0 errori, lint 37 errori / 73 avvisi (110 problemi), scritti nella sezione «Baseline» in fondo. Nessun file di codice toccato.
-- [ ] **0.3** 🟢 Rilettura di `src/lib/bacheca.ts` e correzioni minime prima della UI:
+- [x] **0.3** 🟢 Rilettura di `src/lib/bacheca.ts` e correzioni minime prima della UI:
   - `cardVisibili` deve ricevere i lavori da `useLavoriAttivi()` (nota nel commento d'intestazione).
   - Precalcolare `membriTotali` una volta: firma `cardVisibili({ …, membriDi?: (gruppoId) => string[] })` con una `Map` memoizzata dentro, invece di chiamarlo per ogni progetto.
   - Aggiungere alla `CardBacheca` il campo `stato?: StatoLavoro` (serve al menu della card) e `stepInCorso?: { personaId: string; iniziale: string }[]` (vuoto per ora, lo riempie F2).
   - **Fatto quando:** tsc pulito, nessun cambio di comportamento.
+  - *Fatto il 09/12/2026:* nota «solo `useLavoriAttivi()`» nell'intestazione; `cardVisibili` accetta `membriDi?` e senza usa `memoMembri(gruppi)` (nuova, esportata: `membriTotali` calcolato una volta per gruppo); `CardBacheca` ha `stato` (riempito per i progetti) e `stepInCorso` (vuoto, per F2). In più `duplicaCompito` non copia `inCorsoDal` (la copia nasce Da fare). File: `src/lib/bacheca.ts`, `src/lib/compiti-store.ts`; nello stesso commit i pezzi A1–A4 già scritti (blocco 166, mappatura `in_corso_dal`, `setInCorsoCompito`). Resta: 0.1 (blocco 166 da lanciare a mano).
 
 ---
 

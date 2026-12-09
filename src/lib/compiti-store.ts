@@ -53,6 +53,10 @@ export type Compito = Argomento & {
   oreStimate?: number; // dal tempo di realizzo (eventualmente ritoccato dall'Admin)
   oreEffettive?: number; // OBBLIGATORIE alla conclusione (per i report)
   conclusoAt?: string; // quando è stato concluso (per lo storico cliente)
+  /** IN CORSO (09/12/2026, la Bacheca stile Jira): da quando qualcuno ci
+   *  sta lavorando. Vuoto = da fare. Colonna `in_corso_dal` (blocco 166).
+   *  Non c'entra con la conclusione, che resta quella della scheda. */
+  inCorsoDal?: string;
   // ── CHECK-LIST DOPPIE (bloccanti) ──
   checklistAvvio?: VoceChecklist[]; // di AVVIO: senza compilarla non si procede
   checklistChiusura?: VoceChecklist[]; // di FINE: senza non si dà l'ok definitivo
@@ -157,6 +161,8 @@ export function duplicaCompito(
     fatto: _fatto,
     conclusoAt: _conclusoAt,
     oreEffettive: _oreEffettive,
+    // 09/12/2026: la copia nasce DA FARE anche nella Bacheca
+    inCorsoDal: _inCorsoDal,
     serieId: _serieId,
     serieCadenza: _serieCadenza,
     serieSenzaFine: _serieSenzaFine,
@@ -201,6 +207,33 @@ export function toggleCompito(id: string) {
             ...c,
             fatto: !c.fatto,
             conclusoAt: !c.fatto ? new Date().toISOString() : undefined,
+          }
+        : c,
+    ),
+  );
+}
+
+/**
+ * IN CORSO / DA FARE dalla Bacheca (09/12/2026). Segna (o toglie) il
+ * momento in cui qualcuno ha cominciato il compito. Un compito concluso
+ * torna aperto: riaprirlo dalla bacheca vuol dire rimetterlo in lavoro.
+ * La CONCLUSIONE non passa da qui ma dalla scheda del calendario, che
+ * chiede check-list e ore effettive.
+ */
+export function setInCorsoCompito(id: string, inCorso: boolean) {
+  const prima = read().find((c) => c.id === id);
+  if (!prima) return;
+  if (prima.fatto) spuntaCompito(prima, false);
+  write(
+    read().map((c) =>
+      c.id === id
+        ? {
+            ...c,
+            fatto: false,
+            conclusoAt: undefined,
+            inCorsoDal: inCorso
+              ? (c.inCorsoDal ?? new Date().toISOString())
+              : undefined,
           }
         : c,
     ),

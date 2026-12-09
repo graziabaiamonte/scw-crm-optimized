@@ -1731,6 +1731,8 @@ const TABELLE: Tabella[] = [
       ["oreStimate", "ore_stimate"],
       ["oreEffettive", "ore_effettive"],
       ["conclusoAt", "concluso_at"],
+      // 09/12/2026: da quando è «In corso» nella Bacheca (blocco 166)
+      ["inCorsoDal", "in_corso_dal"],
       ["note", "note"],
       ["fatto", "fatto", false],
       ["serieId", "serie_id"],
