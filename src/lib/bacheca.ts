@@ -115,6 +115,52 @@ export const FILTRI_VUOTI: FiltriBacheca = {
   corsie: false,
 };
 
+// ── I FILTRI NELL'INDIRIZZO ─────────────────────────────────────────────
+//
+// (09/12/2026, task A7) Così una vista si manda a un collega col link e
+// la Dashboard apre «le mie» con /bacheca?mie=1. Si scrivono solo i filtri
+// diversi da quelli di partenza: /bacheca senza niente = FILTRI_VUOTI.
+//   mie=1 · persona=<id> · cliente=<id> · tipi=progetto,compito ·
+//   priorita=alta · q=testo · corsie=1 · fatti=tutti
+
+const TUTTI_I_TIPI: TipoCard[] = ["progetto", "compito", "comunicazione"];
+const PRIORITA_VALIDE: Priorita[] = ["alta", "media", "bassa"];
+
+/** I filtri letti dall'indirizzo (quello che non si capisce si ignora). */
+export function filtriDaUrl(sp: { get(nome: string): string | null }): FiltriBacheca {
+  const tipi = (sp.get("tipi") ?? "")
+    .split(",")
+    .filter((t): t is TipoCard => (TUTTI_I_TIPI as string[]).includes(t));
+  const priorita = sp.get("priorita") ?? "";
+  return {
+    soloMiei: sp.get("mie") === "1",
+    persona: sp.get("persona") ?? "",
+    cliente: sp.get("cliente") ?? "",
+    tipi: tipi.length ? TUTTI_I_TIPI.filter((t) => tipi.includes(t)) : FILTRI_VUOTI.tipi,
+    priorita: (PRIORITA_VALIDE as string[]).includes(priorita)
+      ? (priorita as Priorita)
+      : "",
+    testo: sp.get("q") ?? "",
+    tuttiIFatti: sp.get("fatti") === "tutti",
+    corsie: sp.get("corsie") === "1",
+  };
+}
+
+/** La parte dopo il «?» per questi filtri ("" se sono quelli di partenza). */
+export function urlDaFiltri(f: FiltriBacheca): string {
+  const sp = new URLSearchParams();
+  if (f.soloMiei) sp.set("mie", "1");
+  if (f.persona && !f.soloMiei) sp.set("persona", f.persona);
+  if (f.cliente) sp.set("cliente", f.cliente);
+  if (f.tipi.length && f.tipi.length < TUTTI_I_TIPI.length)
+    sp.set("tipi", TUTTI_I_TIPI.filter((t) => f.tipi.includes(t)).join(","));
+  if (f.priorita) sp.set("priorita", f.priorita);
+  if (f.testo.trim()) sp.set("q", f.testo.trim());
+  if (f.corsie) sp.set("corsie", "1");
+  if (f.tuttiIFatti) sp.set("fatti", "tutti");
+  return sp.toString();
+}
+
 /** La colonna Fatto mostra di partenza solo le ultime due settimane. */
 export const GIORNI_FATTO = 14;
 /** I compiti aperti oltre questo orizzonte non si mostrano: le serie
