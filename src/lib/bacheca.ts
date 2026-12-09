@@ -87,6 +87,9 @@ export type CardBacheca = {
 };
 
 export type FiltriBacheca = {
+  /** «Solo i miei»: vale come `persona` = chi è entrato (vince su
+   *  `persona`; lo risolve chi chiama `filtraCard`, che non sa chi sei) */
+  soloMiei: boolean;
   /** "" = tutti; altrimenti l'id della persona (anche se stessi) */
   persona: string;
   /** id dell'azienda, oppure "" per tutte */
@@ -96,15 +99,20 @@ export type FiltriBacheca = {
   testo: string;
   /** anche le card finite da più di GIORNI_FATTO giorni */
   tuttiIFatti: boolean;
+  /** «Raggruppa per cliente»: una riga per cliente invece delle colonne
+   *  (è un modo di guardare, non un filtro: `filtraCard` lo ignora) */
+  corsie: boolean;
 };
 
 export const FILTRI_VUOTI: FiltriBacheca = {
+  soloMiei: false,
   persona: "",
   cliente: "",
   tipi: ["progetto", "compito", "comunicazione"],
   priorita: "",
   testo: "",
   tuttiIFatti: false,
+  corsie: false,
 };
 
 /** La colonna Fatto mostra di partenza solo le ultime due settimane. */
