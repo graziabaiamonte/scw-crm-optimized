@@ -36,6 +36,12 @@ const fontiFidate = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // CARTELLA DI LAVORO SEPARATA PER IL DATABASE DI PROVA (09/12/2026).
+  // «npm run dev:prova» imposta CRM_CARTELLA=.next-prova: così la versione
+  // collegata al database di prova compila in una cartella sua e non si
+  // mescola mai con quella del database vero (gli indirizzi Supabase
+  // finiscono dentro i file compilati). Senza la variabile resta «.next».
+  distDir: process.env.CRM_CARTELLA || ".next",
   async headers() {
     const sempre = [
       { key: "X-Content-Type-Options", value: "nosniff" },

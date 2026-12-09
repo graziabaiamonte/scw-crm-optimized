@@ -5,7 +5,7 @@
 // (Google o Microsoft Authenticator). La prima volta si inquadra il QR per
 // collegare l'app; dalle volte dopo basta il codice. Fuori dalla cornice
 // dell'app, come il login.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -35,8 +35,16 @@ export default function PaginaVerifica() {
   const [codice, setCodice] = useState("");
   const [inCorso, setInCorso] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
+  // UNA PREPARAZIONE SOLA (09/12/2026). In sviluppo React esegue due volte
+  // l'avvio della pagina: partivano due collegamenti nello stesso minuto, col
+  // nome uguale, e il secondo falliva («A factor with the friendly name …
+  // already exists»), lasciando il primo a metà. Il segno resta tra le due
+  // esecuzioni, quindi la seconda non riparte.
+  const avviata = useRef(false);
 
   useEffect(() => {
+    if (avviata.current) return;
+    avviata.current = true;
     const supabase = createClient();
     (async () => {
       const {
