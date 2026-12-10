@@ -36,7 +36,7 @@ import { useEventi } from "@/lib/eventi-store";
 import { useCompiti } from "@/lib/compiti-store";
 import { useCosti } from "@/lib/costi-store";
 import { useReport, visibiliA } from "@/lib/report-store";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { useApriProgetto } from "@/lib/apri-progetto";
 import { vedeEconomia } from "@/lib/roles";
 
 // Risultati per contenitore: la lista resta leggibile. (10/12/2026, piano
@@ -47,6 +47,7 @@ import { vedeEconomia } from "@/lib/roles";
 const PER_GRUPPO = 8;
 
 export function GlobalSearch() {
+  const apriProgetto = useApriProgetto();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -316,9 +317,9 @@ export function GlobalSearch() {
                         .join(" · ")}
                       onGo={() => {
                         chiudi();
-                        // la sveglia si apre già posizionata sul progetto
-                        if ((l.sezioni?.length ?? 0) > 0)
-                          apriProgettoNellaSveglia(l.id);
+                        // (10/12/2026) si apre nella scheda del cliente,
+                        // linguetta Progetti, già aperto (prima: la sveglia)
+                        if ((l.sezioni?.length ?? 0) > 0) apriProgetto(l.id);
                       }}
                       href={(l.sezioni?.length ?? 0) > 0 ? undefined : "/"}
                     />

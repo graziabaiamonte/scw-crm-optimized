@@ -359,7 +359,7 @@ export default function DatiProvaPage() {
     });
     const tuttiCreati = [...creati1, ...creati2];
     righe.push(
-      `${tuttiCreati.length} progetti con ${tuttiCreati.reduce((n, l) => n + stepDi(l).length, 0)} step da programmare (sveglia ⏰)`,
+      `${tuttiCreati.length} progetti con ${tuttiCreati.reduce((n, l) => n + stepDi(l).length, 0)} step da programmare (Bacheca)`,
     );
 
     // 5-bis) PIANI MENSILI — un canone con due mesi già impostati: il primo
@@ -616,7 +616,7 @@ export default function DatiProvaPage() {
       });
     }
     righe.push(
-      "1 campagna Meta coi numeri del mese (KPI e semaforo nella sveglia ⏰ e nel report Campagne)",
+      "1 campagna Meta coi numeri del mese (KPI e semaforo in Bacheca e nel report Campagne)",
     );
 
     // 5-quinquies) COSTI — le uscite del Rendiconto, mesi diversi
@@ -777,7 +777,7 @@ export default function DatiProvaPage() {
         <p className="text-sm text-slate-500">
           Pagina temporanea, fuori dal menù. Crea due record finti per ogni
           anagrafica — tutti con <strong>{M}</strong> nel nome — così si può
-          guardare come vengono calendario, sveglia e report. Il pulsante rosso
+          guardare come vengono calendario, Bacheca e report. Il pulsante rosso
           li toglie tutti.
         </p>
       </div>
@@ -832,7 +832,7 @@ export default function DatiProvaPage() {
       {progettiProva.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-4">
           <span className="text-sm font-semibold text-slate-800">
-            Progetti generati (li trovi nella sveglia ⏰)
+            Progetti generati (li trovi in Bacheca)
           </span>
           <ul className="mt-2 space-y-1 text-sm text-slate-600">
             {progettiProva.map((l) => (

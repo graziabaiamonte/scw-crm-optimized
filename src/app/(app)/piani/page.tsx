@@ -164,8 +164,8 @@ function Piani() {
 
       {piani.length === 0 ? (
         <p className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-sm text-slate-400">
-          Nessun piano ancora. I piani nascono dai giri mensili: aprili dalla
-          sveglia ⏰ e premi «Piano del mese».
+          Nessun piano ancora. I piani nascono dai giri mensili: aprili nella
+          scheda del cliente (linguetta Progetti) e premi «Apri il piano».
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">

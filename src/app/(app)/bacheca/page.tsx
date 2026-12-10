@@ -15,6 +15,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { SquareKanban } from "lucide-react";
 import { filtriDaUrl, urlDaFiltri, type FiltriBacheca } from "@/lib/bacheca";
 import { Bacheca } from "@/components/bacheca/bacheca";
+import { DaPassareInProduzione } from "@/components/bacheca/da-passare-in-produzione";
 
 /** Quanto si aspetta prima di scrivere i filtri nell'indirizzo. */
 const ATTESA_URL = 300;
@@ -64,6 +65,7 @@ function BachecaConIndirizzo() {
           una card per cambiarle stato (dal telefono: il menu ⋯).
         </p>
       </div>
+      <DaPassareInProduzione />
       <Bacheca
         filtri={filtri}
         onFiltri={(patch) => setFiltri((f) => ({ ...f, ...patch }))}

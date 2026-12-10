@@ -2,11 +2,20 @@
 
 // 📁 LA SCHEDA «PROGETTI» DEL CLIENTE (09/12/2026, task B5 del piano
 // «stile Jira»). Tutti i progetti del cliente con l'avanzamento degli
-// step; il clic apre il progetto nella Sveglia, come dalla Bacheca.
+// step.
+// A FISARMONICA (10/12/2026, richiesta dell'utente): la sveglia ⏰ non c'è
+// più, e il clic su un progetto lo apre QUI, sotto la sua riga, con tutto
+// quello che prima stava nella sveglia: nota, comunicazioni, stato, data
+// di consegna (`AzioniProgetto`) e ore, piano, campagna e le sezioni con
+// gli step da spuntare, timer e note (`DettaglioProgetto`). Se ne possono
+// tenere aperti più insieme; `?progetto=<id>` arriva già aperto (da
+// Panoramica, Bacheca, Dashboard, Ctrl+K…) e lo porta a vista.
 // Di partenza solo quelli APERTI (lo stesso numero della linguetta e del
 // pannello Relazioni, `progettiAperti`); «Tutti» mostra anche i chiusi, i
 // giri dei mesi che non sono ancora cominciati e i sospesi.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   cardProgetto,
   COLONNA_LABELS,
@@ -17,7 +26,7 @@ import { progettoChiuso, type Lavoro } from "@/lib/lavori-store";
 import { useProgettoSospeso } from "@/lib/sospensioni";
 import type { Collegato } from "@/lib/collegati-cliente";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { AzioniProgetto, DettaglioProgetto } from "@/components/progetto-lavoro";
 import { dataBreve, ETICHETTA_SEGNALE } from "@/components/bacheca/card-bacheca";
 import { BarraStep, SegnoPerNome } from "@/components/scheda-cliente/comune";
 import { cn } from "@/lib/utils";
@@ -33,7 +42,23 @@ type Riga = {
 
 export function ProgettiCliente({ progetti }: { progetti: Collegato<Lavoro>[] }) {
   const sospeso = useProgettoSospeso();
-  const [tutti, setTutti] = useState(false);
+  // il progetto chiesto dall'indirizzo arriva già aperto
+  const chiesto = useSearchParams().get("progetto");
+  const [aperti, setAperti] = useState<Set<string>>(
+    () => new Set(chiesto ? [chiesto] : []),
+  );
+  const cambia = (id: string) =>
+    setAperti((prima) => {
+      const dopo = new Set(prima);
+      if (dopo.has(id)) dopo.delete(id);
+      else dopo.add(id);
+      return dopo;
+    });
+  // un progetto chiuso o futuro sta solo in «Tutti»: se è quello chiesto,
+  // si parte da «Tutti», altrimenti non si vedrebbe
+  const [tutti, setTutti] = useState(
+    () => !!chiesto && progetti.some((l) => l.id === chiesto && (progettoChiuso(l) || sospeso(l))),
+  );
 
   const righe = useMemo(() => {
     const adesso = new Date();
@@ -58,8 +83,28 @@ export function ProgettiCliente({ progetti }: { progetti: Collegato<Lavoro>[] })
     });
   }, [progetti, sospeso]);
 
-  const aperti = righe.filter((r) => r.aperto);
-  const visibili = tutti ? righe : aperti;
+  const inCorso = righe.filter((r) => r.aperto);
+  const visibili = tutti ? righe : inCorso;
+
+  // arrivando con ?progetto=<id> lo si apre (anche se la linguetta era già
+  // montata: si aggiorna durante il disegno, non in un effetto)…
+  const [giaChiesto, setGiaChiesto] = useState(chiesto);
+  if (chiesto !== giaChiesto) {
+    setGiaChiesto(chiesto);
+    if (chiesto) {
+      setAperti((prima) => new Set(prima).add(chiesto));
+      if (!righe.some((r) => r.id === chiesto && r.aperto)) setTutti(true);
+    }
+  }
+  // …e lo si porta a vista
+  useEffect(() => {
+    if (!chiesto) return;
+    const t = window.setTimeout(
+      () => document.getElementById(`progetto-${chiesto}`)?.scrollIntoView({ block: "start", behavior: "smooth" }),
+      150,
+    );
+    return () => window.clearTimeout(t);
+  }, [chiesto]);
 
   const colonne: Colonna<Riga>[] = [
     {
@@ -70,10 +115,17 @@ export function ProgettiCliente({ progetti }: { progetti: Collegato<Lavoro>[] })
         <span>
           <button
             type="button"
-            onClick={() => apriProgettoNellaSveglia(r.id)}
-            title="Apri nella Sveglia"
-            className="text-left font-medium text-blue-700 hover:underline"
+            id={`progetto-${r.id}`}
+            onClick={() => cambia(r.id)}
+            aria-expanded={aperti.has(r.id)}
+            title={aperti.has(r.id) ? "Chiudi il progetto" : "Apri il progetto con i suoi step"}
+            className="inline-flex scroll-mt-24 items-center gap-1 text-left font-medium text-blue-700 hover:underline"
           >
+            {aperti.has(r.id) ? (
+              <ChevronDown className="h-4 w-4 shrink-0" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0" />
+            )}
             {r.card.titolo}
           </button>
           <SegnoPerNome perNome={r.l.perNome} />
@@ -145,7 +197,7 @@ export function ProgettiCliente({ progetti }: { progetti: Collegato<Lavoro>[] })
             !tutti ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 text-slate-600 hover:bg-slate-50",
           )}
         >
-          Aperti ({aperti.length})
+          Aperti ({inCorso.length})
         </button>
         <button
           type="button"
@@ -157,12 +209,20 @@ export function ProgettiCliente({ progetti }: { progetti: Collegato<Lavoro>[] })
         >
           Tutti ({righe.length})
         </button>
-        <span className="text-slate-400">Clic su un progetto: si apre nella Sveglia.</span>
+        <span className="text-slate-400">Clic su un progetto: si apre qui sotto con i suoi step.</span>
       </div>
       <ListaTabella
         righe={visibili}
         colonne={colonne}
-        onApri={(r) => apriProgettoNellaSveglia(r.id)}
+        perPagina={30}
+        dettaglio={(r) =>
+          aperti.has(r.id) ? (
+            <div className="space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-[13px]">
+              <AzioniProgetto l={r.l} />
+              <DettaglioProgetto l={r.l} />
+            </div>
+          ) : null
+        }
         vuoto={tutti ? "Nessun progetto per questo cliente." : "Nessun progetto aperto."}
       />
     </div>

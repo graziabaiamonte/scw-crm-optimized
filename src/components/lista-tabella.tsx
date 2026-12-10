@@ -2,7 +2,7 @@
 
 // Lista tabellare stile vtenext, riusabile da tutte le voci di menu:
 // filtro per colonna, azioni per riga (apri/modifica, elimina), paginazione.
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   Pencil,
   X,
@@ -43,6 +43,7 @@ export function ListaTabella<T extends { id: string }>({
   onElimina,
   perPagina = 15,
   vuoto = "Nessun elemento.",
+  dettaglio,
 }: {
   righe: T[];
   colonne: Colonna<T>[];
@@ -52,6 +53,13 @@ export function ListaTabella<T extends { id: string }>({
   onElimina?: (r: T) => void;
   perPagina?: number;
   vuoto?: string;
+  /**
+   * LA RIGA CHE SI APRE (10/12/2026, per i progetti della scheda cliente):
+   * se restituisce qualcosa, sotto la riga compare una cella larga quanto
+   * tutta la tabella con quel contenuto (una fisarmonica). Chi non la
+   * passa non vede nessuna differenza.
+   */
+  dettaglio?: (r: T) => React.ReactNode;
 }) {
   const [filtri, setFiltri] = useState<Record<string, string>>({});
   const [pagina, setPagina] = useState(1);
@@ -252,10 +260,16 @@ export function ListaTabella<T extends { id: string }>({
                 </td>
               </tr>
             ) : (
-              visibili.map((r) => (
+              visibili.map((r) => {
+                const sotto = dettaglio?.(r);
+                const aperta = sotto != null && sotto !== false;
+                return (
+                <Fragment key={r.id}>
                 <tr
-                  key={r.id}
-                  className="border-b border-slate-50 hover:bg-slate-50/60"
+                  className={cn(
+                    "border-b border-slate-50 hover:bg-slate-50/60",
+                    aperta && "border-b-0 bg-slate-50/60",
+                  )}
                 >
                   {(onApri || azioni || onElimina) && (
                     <td className="px-2 py-2">
@@ -290,7 +304,19 @@ export function ListaTabella<T extends { id: string }>({
                     </td>
                   ))}
                 </tr>
-              ))
+                {aperta && (
+                  <tr className="border-b border-slate-200">
+                    <td
+                      colSpan={colonne.length + (onApri || azioni || onElimina ? 1 : 0)}
+                      className="bg-slate-50/60 px-3 pb-3 pt-1"
+                    >
+                      {sotto}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })
             )}
           </tbody>
         </table>

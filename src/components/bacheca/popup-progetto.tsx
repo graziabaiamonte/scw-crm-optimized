@@ -4,9 +4,11 @@
 // una card progetto della Bacheca si apre qui, al centro, tutto il progetto:
 // le «macrotask» (le sezioni, per esempio 1. Check-list di avvio,
 // 2. Rilievo IT e sicurezza…) e dentro ognuna i «sottotask» (gli step).
-// Prima lo stesso clic apriva la Sveglia in alto: resta a un clic, col
-// pulsante «Apri nella sveglia», perché è lì che si spunta, si accende il
-// timer e si segnano le ore.
+// Prima lo stesso clic apriva la Sveglia in alto.
+// LAVORABILE (10/12/2026): la sveglia non c'è più, quindi qui dentro ci
+// sono gli stessi pezzi della linguetta Progetti del cliente
+// (`AzioniProgetto` e `DettaglioProgetto`): si cambia lo stato e la
+// consegna, si spuntano gli step, si accende il timer e si segnano le ore.
 //
 // Il progetto si legge dall'archivio dei lavori a ogni disegno (lo passa la
 // Bacheca): se un collega spunta uno step, il popup si aggiorna da solo.
@@ -16,9 +18,10 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import type { CardBacheca } from "@/lib/bacheca";
 import type { Lavoro } from "@/lib/lavori-store";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { AzioniProgetto, DettaglioProgetto } from "@/components/progetto-lavoro";
+import { hrefProgetto } from "@/lib/apri-progetto";
+import { useContatti } from "@/lib/contatti-store";
 import { NoteDelProgetto } from "@/components/note-avanzamento";
-import { SezioniDelProgetto } from "@/components/sezioni-del-progetto";
 import { cn } from "@/lib/utils";
 
 const SEGNALE: Record<NonNullable<CardBacheca["segnale"]>, string> = {
@@ -36,6 +39,8 @@ export function PopupProgetto({
   card: CardBacheca;
   onChiudi: () => void;
 }) {
+  const contatti = useContatti();
+  const scheda = hrefProgetto(lavoro, contatti);
   // Esc = chiudi, ma non se sopra c'è un'altra finestra (la nota di uno
   // step si apre marcata data-sopra-tendine: il suo Esc chiude solo lei)
   useEffect(() => {
@@ -103,17 +108,18 @@ export function PopupProgetto({
             ))}
           </div>
           <NoteDelProgetto lavoro={lavoro} />
-          <SezioniDelProgetto lavoro={lavoro} apribili />
+          <AzioniProgetto l={lavoro} />
+          <DettaglioProgetto l={lavoro} />
         </div>
 
         <footer className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-4 py-3">
-          {lavoro.clienteId && (
+          {scheda.startsWith("/vendita/") && (
             <Link
-              href={`/vendita/${lavoro.clienteId}`}
+              href={scheda}
               onClick={onChiudi}
               className={cn(bottone, "border border-slate-200 text-slate-700 hover:bg-slate-50")}
             >
-              Apri la scheda cliente
+              Apri nella scheda cliente
             </Link>
           )}
           {lavoro.preventivoId && (
@@ -128,13 +134,10 @@ export function PopupProgetto({
           <button
             type="button"
             autoFocus
-            onClick={() => {
-              onChiudi();
-              apriProgettoNellaSveglia(lavoro.id);
-            }}
+            onClick={onChiudi}
             className={cn(bottone, "bg-slate-900 text-white hover:bg-slate-700")}
           >
-            Apri nella sveglia
+            Chiudi
           </button>
         </footer>
       </div>

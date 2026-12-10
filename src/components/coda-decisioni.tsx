@@ -51,7 +51,7 @@ export function CodaDecisioni() {
     const r = segnaDisdetta(d.p, team, gruppi, scelta);
     setDisdetta(null);
     setFatto(
-      `✓ ${d.p.cliente}: disdetta segnata, il contratto finisce il ${d.data.toLocaleDateString("it-IT")} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
+      `✓ ${d.p.cliente}: disdetta segnata, il contratto finisce il ${d.data.toLocaleDateString("it-IT")} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla Bacheca` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
     );
   };
 

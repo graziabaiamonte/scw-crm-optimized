@@ -539,14 +539,14 @@ export function spostamento(
       return {
         tipo: "rifiuto",
         messaggio:
-          "Il progetto ha tutti gli step spuntati: per riaprirlo togli la spunta a uno step dalla Sveglia.",
+          "Il progetto ha tutti gli step spuntati: per riaprirlo togli la spunta a uno step dalla scheda del cliente, linguetta Progetti.",
       };
     if (verso === "da_fare") {
       if (card.iniziato)
         return {
           tipo: "rifiuto",
           messaggio:
-            "Il progetto ha già degli step spuntati: per rimetterlo «Da fare» togli le spunte dalla Sveglia.",
+            "Il progetto ha già degli step spuntati: per rimetterlo «Da fare» togli le spunte dalla scheda del cliente, linguetta Progetti.",
         };
       return { tipo: "ok", azione: () => setStatoLavoro(card.id, "da_fare") };
     }

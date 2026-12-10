@@ -533,8 +533,8 @@ export function PreventivoBuilder() {
       e.tolti > 0 ? `${e.tolti} ${e.tolti === 1 ? "progetto tolto" : "progetti tolti"} (nessuno li aveva toccati)` : "",
       e.tenuti > 0 ? `${e.tenuti} ${e.tenuti === 1 ? "progetto tenuto perché già lavorato" : "progetti tenuti perché già lavorati"}` : "",
     ].filter(Boolean);
-    if (e.ostacolo) return `${prima}, ma le voci nuove non sono andate nella sveglia. ${e.ostacolo}`;
-    if (pezzi.length) return `${prima}. Sveglia aggiornata: ${pezzi.join(" · ")}.`;
+    if (e.ostacolo) return `${prima}, ma le voci nuove non sono andate in Bacheca. ${e.ostacolo}`;
+    if (pezzi.length) return `${prima}. Progetti aggiornati: ${pezzi.join(" · ")}.`;
     return prima === "Salvato" ? "" : `${prima}.`;
   };
   // la fine del contratto segue la durata nuova (08/10/2026)
@@ -1428,9 +1428,9 @@ export function PreventivoBuilder() {
               setEsitoProgetti(
                 nuovo === "accettato"
                   ? attende
-                    ? "✓ Accettato. Prima della sveglia controllate gli step qui sotto, poi «Ok, passa in produzione»."
+                    ? "✓ Accettato. Prima che arrivino in Bacheca controllate gli step qui sotto, poi «Ok, passa in produzione»."
                     : creati > 0
-                      ? `✓ Generati ${creati} progetti: li trovi nella sveglia ⏰`
+                      ? `✓ Generati ${creati} progetti: li trovi in Bacheca`
                       : "✓ Accettato. I progetti erano già stati generati."
                   : "",
               );
@@ -1693,7 +1693,7 @@ function RigaVoce({
                     : undefined,
                 })
               }
-              title="Facoltativa: i suoi progetti nascono con questa data in sveglia; vuota, resta «quando?»"
+              title="Facoltativa: i suoi progetti nascono con questa data in Bacheca; vuota, resta «quando?»"
               className="input text-xs"
             />
           </label>

@@ -1,12 +1,13 @@
 // VERIFICA A-V — LA BACHECA (10/12/2026).
 // Cosa chiede la checklist (_plan/piano-sviluppo-checklist.md, A-V):
 // spostare una card per tipo e controllare sul database progetti.stato,
-// compiti.in_corso_dal e ticket.stato; Sveglia e Calendario coerenti; un
-// operativo vede solo i suoi compiti e i progetti che vede nella Sveglia.
+// compiti.in_corso_dal e ticket.stato; Calendario coerente; un operativo
+// vede solo i suoi compiti e i suoi progetti.
+// (10/12/2026) La Sveglia è stata tolta: i controlli che la aprivano ora
+// guardano le colonne della Bacheca, e il popup del progetto ha gli step
+// lavorabili al posto del pulsante «Apri nella sveglia».
 //
-// Due cose che il codice NON mostra, e che quindi qui non si cercano:
-//  · la Sveglia non scrive lo stato del progetto: si controlla che ci sia
-//    (aperto) o non ci sia più (completato);
+// Una cosa che il codice NON mostra, e che quindi qui non si cerca:
 //  · il Calendario non mostra «in corso» di un compito: si controlla lo
 //    stato del PROGETTO nella select «Stato task» della sua scheda.
 import { test, expect, type Page, type BrowserContext } from "@playwright/test";
@@ -46,17 +47,6 @@ async function sposta(page: Page, da: Colonna, titolo: string, voce: string) {
   await page.getByRole("menu").getByRole("menuitem", { name: voce, exact: true }).click();
 }
 
-/** Apre la Sveglia, cerca il cliente di prova e legge quanti progetti trova. */
-async function progettiNellaSveglia(page: Page, cliente: string): Promise<string> {
-  await page.getByRole("button", { name: "Progetti da fare" }).click();
-  await page.getByPlaceholder("Cerca un cliente, un preventivo o un servizio").fill(cliente);
-  const esito = page.getByText(/progett[oi] trovat[oi]|Nessun progetto trovato/);
-  await expect(esito).toBeVisible();
-  const testo = (await esito.textContent()) ?? "";
-  await page.getByRole("button", { name: "Chiudi", exact: true }).click();
-  return testo;
-}
-
 test.describe.serial("A-V · Bacheca (Proprietà)", () => {
   let d: DatiGiro;
   let contesto: BrowserContext;
@@ -76,7 +66,9 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
 
   test("progetto: Da fare → In corso dal menu, uguale nel Calendario", async () => {
     const p = d.progettoVisibile;
-    expect(await progettiNellaSveglia(page, p.cliente)).toMatch(/^2 progetti trovati/);
+    // i due progetti di prova sono tutti e due aperti in Bacheca
+    await expect(card(page, "Da fare", p.titolo)).toBeVisible();
+    await expect(card(page, "Da fare", d.progettoAltrui.titolo)).toBeVisible();
 
     await sposta(page, "Da fare", p.titolo, "In corso");
     await expect(card(page, "In corso", p.titolo)).toBeVisible();
@@ -89,7 +81,7 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
     await cal.close();
   });
 
-  test("progetto: verso Fatto chiede conferma e sparisce dalla Sveglia", async () => {
+  test("progetto: verso Fatto chiede conferma e passa in Fatto", async () => {
     const p = d.progettoVisibile;
     await sposta(page, "In corso", p.titolo, "Fatto");
     const finestra = page.getByRole("dialog", { name: "Spostare la card?" });
@@ -98,8 +90,10 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
 
     await expect(card(page, "Fatto", p.titolo)).toBeVisible();
     await attendiColonna("progetti", p.id, "stato", (v) => v === "completato", "deve diventare completato");
-    // resta solo «Progetto altrui»: i chiusi la Sveglia non li mostra
-    expect(await progettiNellaSveglia(page, p.cliente)).toMatch(/^1 progetto trovato/);
+    // tra gli aperti resta solo «Progetto altrui»
+    await expect(card(page, "Da fare", d.progettoAltrui.titolo)).toBeVisible();
+    await expect(card(page, "Da fare", p.titolo)).toHaveCount(0);
+    await expect(card(page, "In corso", p.titolo)).toHaveCount(0);
   });
 
   test("progetto: riaperto, segnale ⛔ e rifiuto verso Da fare con step spuntati", async () => {
@@ -139,14 +133,10 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
     await expect(popup).toBeVisible();
     // il test prima ha spuntato il primo dei due step
     await expect(popup).toContainText("1 di 2");
-    const sezione = popup.getByRole("button", { name: /1\. Lavoro/ });
-    await expect(sezione).toHaveAttribute("aria-expanded", "true");
+    // gli step si lavorano qui dentro: niente più «Apri nella sveglia»
     await expect(popup.getByText("E2E · Passo 2")).toBeVisible();
-    await sezione.click();
-    await expect(popup.getByText("E2E · Passo 2")).toHaveCount(0);
-    await sezione.click();
-    await expect(popup.getByText("E2E · Passo 2")).toBeVisible();
-    await expect(popup.getByRole("button", { name: "Apri nella sveglia" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Apri nella sveglia" })).toHaveCount(0);
+    await expect(popup.getByLabel("Quando va consegnato")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(popup).toHaveCount(0);
   });
@@ -196,7 +186,7 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
 });
 
 test.describe("A-V · Bacheca (operativo, secondo browser)", () => {
-  test("vede solo i suoi compiti e gli stessi progetti della Sveglia", async ({ browser }) => {
+  test("vede solo i suoi compiti e i suoi progetti", async ({ browser }) => {
     const d = datiDelGiro(giroCorrente());
     const { contesto, page } = await contestoDi(browser, "operativo");
     await apri(page, "/bacheca");
@@ -207,15 +197,6 @@ test.describe("A-V · Bacheca (operativo, secondo browser)", () => {
     // la mossa della Proprietà è arrivata anche qui (stato in_corso)
     await expect(card(page, "In corso", d.progettoVisibile.titolo)).toBeVisible();
 
-    // i progetti aperti della Bacheca sono quelli della Sveglia
-    const aperti = page
-      .locator('section[aria-label="Da fare"], section[aria-label="In corso"]')
-      .locator("div[draggable]", { hasText: "Progetto" })
-      .filter({ has: page.getByText("Progetto", { exact: true }) });
-    const nBacheca = await aperti.count();
-    await page.getByRole("button", { name: "Progetti da fare" }).click();
-    const intestazione = page.getByText("Progetti da fare", { exact: false }).locator("span").first();
-    await expect(intestazione).toHaveText(String(nBacheca));
     await contesto.close();
   });
 });

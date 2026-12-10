@@ -5,14 +5,15 @@
 // spiega perché e cosa fare:
 //  · conferma — «ha ancora N step aperti su M»: Sì / Annulla;
 //  · rifiuto  — non si sposta, e si dice dove farlo (con «Apri nella
-//               Sveglia» se è un progetto);
+//               scheda cliente» se è un progetto; era la Sveglia, tolta
+//               il 10/12/2026);
 //  · apri     — si fa da un'altra pagina (il compito si conclude dal
 //               calendario, con check-list e ore effettive).
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { CardBacheca, EsitoSpostamento } from "@/lib/bacheca";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { useApriProgetto } from "@/lib/apri-progetto";
 
 export function EsitoDelloSpostamento({
   esito,
@@ -25,6 +26,7 @@ export function EsitoDelloSpostamento({
   onChiudi: () => void;
 }) {
   const router = useRouter();
+  const apriProgetto = useApriProgetto();
 
   // Esc = chiudi
   useEffect(() => {
@@ -47,7 +49,7 @@ export function EsitoDelloSpostamento({
   const apri = () => {
     onChiudi();
     if (esito.tipo !== "apri") return;
-    if (esito.evento === "sveglia") apriProgettoNellaSveglia(esito.id);
+    if (esito.evento === "sveglia") apriProgetto(esito.id);
     else if (esito.href) router.push(esito.href);
   };
 
@@ -97,11 +99,11 @@ export function EsitoDelloSpostamento({
                   type="button"
                   onClick={() => {
                     onChiudi();
-                    apriProgettoNellaSveglia(card.id);
+                    apriProgetto(card.id);
                   }}
                   className={secondario}
                 >
-                  Apri nella Sveglia
+                  Apri nella scheda cliente
                 </button>
               )}
               <button type="button" autoFocus onClick={onChiudi} className={primario}>
@@ -115,7 +117,7 @@ export function EsitoDelloSpostamento({
                 Annulla
               </button>
               <button type="button" autoFocus onClick={apri} className={primario}>
-                {esito.evento === "sveglia" ? "Apri nella Sveglia" : "Apri il calendario"}
+                {esito.evento === "sveglia" ? "Apri nella scheda cliente" : "Apri il calendario"}
               </button>
             </>
           )}

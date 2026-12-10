@@ -521,7 +521,7 @@ function SchedaServizio({
     sospesi.length === 0;
   const avvisoStep = senzaStep
     ? sezioniViste.length === 0
-      ? "Manca il lavoro da fare: aggiungi una sezione qui sotto e dentro almeno uno step. Senza, il progetto nasce vuoto e nella Sveglia non si capisce cosa fare."
+      ? "Manca il lavoro da fare: aggiungi una sezione qui sotto e dentro almeno uno step. Senza, il progetto nasce vuoto e nella scheda del cliente non si capisce cosa fare."
       : `La sezione «${sezioniViste[0].nome}» è ancora vuota: scrivi uno step e premi «Aggiungi» (o direttamente Salva: lo aggiunge lui).`
     : "";
   const salva = () => {
@@ -799,7 +799,7 @@ function SchedaServizio({
           <span className="font-semibold text-slate-800">Step del rinnovo</span>
           <span className="block text-xs text-slate-500">
             Ogni anno, quando la voce si rinnova, nasce da solo il lavoro di rinnovo con
-            questi step (uno per riga), nella sveglia di chi lavora la voce. Se è vuoto,
+            questi step (uno per riga), nella Bacheca di chi lavora la voce. Se è vuoto,
             nasce con un solo step «Rinnovare «{s.nome}»».
           </span>
           <textarea
@@ -897,7 +897,7 @@ function SchedaServizio({
           Chi lo lavora
         </span>
         <p className="mt-0.5 text-xs text-slate-500">
-          Il progetto che nasce da questo servizio comparirà nella sveglia{" "}
+          Il progetto che nasce da questo servizio comparirà in Bacheca{" "}
           <strong>ai membri del gruppo</strong> scelto. Aggiungendo una o più
           specializzazioni, solo a chi ce l&apos;ha.
         </p>

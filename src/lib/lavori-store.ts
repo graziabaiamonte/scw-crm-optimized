@@ -1427,10 +1427,11 @@ export function generaTaskDaPreventivo(params: {
     const c = conta(lavori);
     addNotifica({
       tipo: "task",
-      testo: `${params.creatoDaNome ?? "Il CRM"} ti ha assegnato ${c.testo} di ${params.clienteNome}: aprili dalla sveglia per programmarne gli step${c.coda}`,
+      testo: `${params.creatoDaNome ?? "Il CRM"} ti ha assegnato ${c.testo} di ${params.clienteNome}: li trovi in Bacheca e nella scheda del cliente, dove si programmano gli step${c.coda}`,
       daNome: params.creatoDaNome,
       perIds: [id],
-      href: "/calendario",
+      // (10/12/2026) la sveglia non c'è più: si apre la Bacheca sulle sue card
+      href: "/bacheca?mie=1",
     });
   });
   const referentiDaAvvisare = referenti.filter(

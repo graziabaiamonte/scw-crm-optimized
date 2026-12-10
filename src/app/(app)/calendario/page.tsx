@@ -4500,7 +4500,7 @@ function PannelloStep({
         <button
           type="button"
           onClick={() => togliDalCalendario(lavoro.id, s.id)}
-          title="Toglilo dal calendario: torna nella sveglia come da fare"
+          title="Toglilo dal calendario: torna da programmare"
           className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-400 hover:bg-red-50 hover:text-red-600"
         >
           <Trash2 className="h-3 w-3" /> Togli dal calendario

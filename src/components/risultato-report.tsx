@@ -10,7 +10,7 @@
 // elenco per i testi) — richiesta dell'utente del 20/08/2026.
 import { useState, Fragment } from "react";
 import { useRouter } from "next/navigation";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { useApriProgetto } from "@/lib/apri-progetto";
 import { semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 import { ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -433,9 +433,12 @@ export function TabellaReport({
   // dove sta quella cosa nel CRM — il progetto nella sveglia, il PED, il
   // calendario. In stampa no.
   const router = useRouter();
+  const apriProgetto = useApriProgetto();
   const vai = (link: unknown) => {
     if (completa || typeof link !== "string" || !link) return;
-    if (link.startsWith("sveglia:")) apriProgettoNellaSveglia(link.slice(8));
+    // «sveglia:<id>»: il nome è rimasto, ma il progetto si apre nella
+    // scheda del cliente (10/12/2026, la sveglia non c'è più)
+    if (link.startsWith("sveglia:")) apriProgetto(link.slice(8));
     else router.push(link);
   };
   const cliccabile = (link: unknown) =>
@@ -605,7 +608,7 @@ export function TabellaReport({
                   // non confonderli coi progetti (05/11/2026)
                   <tr
                     onClick={() => vai(g.righe?.[0]?._linkGruppo)}
-                    title={cliccabile(g.righe?.[0]?._linkGruppo) ? "Apri il progetto nella sveglia" : undefined}
+                    title={cliccabile(g.righe?.[0]?._linkGruppo) ? "Apri il progetto nella scheda del cliente" : undefined}
                     className={cn(
                       eAgenda(g) ? "border-l-4 border-amber-400 bg-amber-100" : "bg-slate-100",
                       cliccabile(g.righe?.[0]?._linkGruppo),

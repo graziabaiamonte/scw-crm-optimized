@@ -32,7 +32,6 @@ import {
   type CategoriaAvviso,
   type Notifica,
 } from "@/lib/notifiche-store";
-import { ProgettiAlert } from "@/components/progetti-alert";
 import { NotizieAlert } from "@/components/notizie-alert";
 import {
   useTickets,
@@ -91,10 +90,9 @@ export function AlertCenter() {
 
   return (
     <div className="ml-auto flex items-center gap-0.5 md:ml-4">
-      {/* ⏰ PROGETTI DA FARE: solo i lavori nati dai preventivi accettati,
-          con i loro step da programmare. Le notifiche di assegnazione stanno
-          nella campana qui accanto: due icone, due significati. */}
-      <ProgettiAlert />
+      {/* ⏰ La sveglia dei progetti da fare è stata tolta il 10/12/2026: i
+          progetti di tutti si guardano dalla Bacheca, e si lavorano nella
+          scheda del cliente (linguetta Progetti) o nel popup della Bacheca. */}
 
       {/* 📰 RASSEGNA DEL GIORNO: le notizie fresche del settore da cui
           pescare contenuti per le nostre newsletter e i nostri post. Non

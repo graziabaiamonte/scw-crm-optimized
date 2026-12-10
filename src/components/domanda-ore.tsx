@@ -266,6 +266,8 @@ export function DomandaOre() {
   if (!r) return null;
   return (
     <div
+      // (10/12/2026) sopra il popup della Bacheca: il suo Esc chiude solo questa
+      data-sopra-tendine
       className="fixed inset-0 z-[80] grid place-items-center bg-slate-900/40 p-4"
       onClick={() => rispondi(null)}
     >

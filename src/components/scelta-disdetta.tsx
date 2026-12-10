@@ -106,7 +106,7 @@ export function SceltaDisdetta({
           "Lavoriamo fino alla scadenza",
           <>
             È la disdetta data nei tempi: il cliente paga fino alla fine e noi
-            lavoriamo fino alla fine. Tutti i giri restano nella sveglia fino
+            lavoriamo fino alla fine. Tutti i giri restano in Bacheca fino
             all&apos;ultimo mese del contratto, poi tutto si chiude.
           </>,
         )}
@@ -140,7 +140,7 @@ export function SceltaDisdetta({
           <>
             Il contratto resta com&apos;è (finisce {scade}), ma si lavora solo
             fino a <strong>{ultimo}</strong> compreso: questo mese conta come il
-            primo. I giri dei mesi dopo vanno via dalla sveglia con i loro step.
+            primo. I giri dei mesi dopo vanno via dalla Bacheca con i loro step.
             I lavori una tantum restano.
           </>,
         )}
@@ -148,19 +148,19 @@ export function SceltaDisdetta({
           "subito",
           "Fermiamo tutto da subito",
           <>
-            Il cliente non vuole più niente: vanno via dalla sveglia tutti i
+            Il cliente non vuole più niente: vanno via dalla Bacheca tutti i
             giri e tutti i lavori non ancora cominciati, anche quelli di questo
             mese e quelli una tantum. Il contratto resta segnato come disdetto.
           </>,
         )}
         <div className="rounded-md bg-slate-50 px-2.5 py-2 text-[11px] leading-snug text-slate-700">
           {tipo === "scadenza" ? (
-            "Nella sveglia non cambia niente."
+            "In Bacheca non cambia niente."
           ) : anteprima.tolti === 0 && anteprima.tenuti === 0 ? (
-            "Nella sveglia non c'è niente da togliere."
+            "In Bacheca non c'è niente da togliere."
           ) : (
             <>
-              Nella sveglia:{" "}
+              In Bacheca:{" "}
               {anteprima.tolti > 0 && (
                 <strong>
                   vanno via {anteprima.tolti}{" "}

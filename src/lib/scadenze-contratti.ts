@@ -222,7 +222,7 @@ function applicaRinnovo(
       ultimo.auto ? "in automatico " : ""
     }per ${ultimo.mesi} mesi${
       nuovaFine ? `: nuova scadenza ${fmtGiorno(nuovaFine)}` : ""
-    } — i lavori dei mesi nuovi sono nella sveglia`,
+    } — i lavori dei mesi nuovi sono in Bacheca`,
     daNome: ultimo.auto ? undefined : chi?.nome,
     perIds: destinatariScadenza(p, team, gruppi).filter(
       (x) => ultimo.auto || x !== chi?.id,

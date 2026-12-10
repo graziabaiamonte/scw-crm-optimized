@@ -36,7 +36,7 @@ export function MotoreRinnovi() {
           chiave,
           {
             tipo: "task",
-            testo: `🔁 Nuovo lavoro nella sveglia: ${nuovo.titolo} di ${x.p.cliente} — scade il ${x.anniversario.toLocaleDateString("it-IT")}`,
+            testo: `🔁 Nuovo lavoro in Bacheca: ${nuovo.titolo} di ${x.p.cliente} — scade il ${x.anniversario.toLocaleDateString("it-IT")}`,
             perIds: per,
             href: `/calendario?apri=l-${nuovo.id}`,
           },

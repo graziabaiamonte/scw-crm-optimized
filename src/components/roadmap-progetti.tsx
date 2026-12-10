@@ -19,7 +19,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { avanzamento, fonteDi, type DatiFonti } from "@/lib/fonti-report";
 import { inizioProgetto, semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 import { progettoChiuso, type Lavoro } from "@/lib/lavori-store";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { useApriProgetto } from "@/lib/apri-progetto";
 import { ContaNote, NoteDelProgetto } from "@/components/note-avanzamento";
 import { SezioniDelProgetto } from "@/components/sezioni-del-progetto";
 import { cn } from "@/lib/utils";
@@ -578,6 +578,7 @@ function PannelloDettaglio({
   chiudi: () => void;
   onApri: (p: Progetto) => void;
 }) {
+  const apriNelCliente = useApriProgetto();
   let titolo = "";
   let sotto = "";
   let corpo: React.ReactNode = null;
@@ -590,7 +591,7 @@ function PannelloDettaglio({
       p.colore === "fatto"
         ? "Il progetto è fatto."
         : p.colore === "nodata"
-          ? "Il progetto non ha una data di scadenza: niente semaforo e niente avvisi. Si mette nella sveglia («quando?») o sulla voce del preventivo."
+          ? "Il progetto non ha una data di scadenza: niente semaforo e niente avvisi. Si mette nella scheda del cliente, linguetta Progetti («quando?») o sulla voce del preventivo."
           : `Fatto il ${p.pct}% del lavoro, passato il ${p.tempoPct}% del tempo${p.inizio && p.scadenza ? ` (dal ${giornoIt(p.inizio)} al ${giornoIt(p.scadenza)})` : ""}. ${
               p.colore === "scaduto"
                 ? "La scadenza è passata e non è finito."
@@ -613,8 +614,8 @@ function PannelloDettaglio({
         <Urgenza p={p} />
         <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">{perche}</p>
         <div className="flex flex-wrap gap-2 text-xs">
-          <button type="button" onClick={() => apriProgettoNellaSveglia(p.id)} className="rounded-md bg-slate-900 px-2.5 py-1 font-medium text-white hover:bg-slate-700">
-            Apri nella sveglia
+          <button type="button" onClick={() => apriNelCliente(p.id)} className="rounded-md bg-slate-900 px-2.5 py-1 font-medium text-white hover:bg-slate-700">
+            Apri nella scheda cliente
           </button>
           {p.preventivoId && (
             <Link href={`/preventivi?apri=${p.preventivoId}`} className="rounded-md border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">

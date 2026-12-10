@@ -560,7 +560,7 @@ function PaginaPreventivi() {
             <strong>
               {conta(progettiDelDaEliminare.length, "progetto", "progetti")}
             </strong>{" "}
-            con tutte le task calendarizzate (spariscono da sveglia e
+            con tutte le task calendarizzate (spariscono da Bacheca e
             calendario)
             {pianiDelDaEliminare > 0 && (
               <>

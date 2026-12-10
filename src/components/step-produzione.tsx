@@ -91,12 +91,12 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
 
   return (
     <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-      <div className="font-semibold">⏳ Step da verificare prima della sveglia</div>
+      <div className="font-semibold">⏳ Step da verificare prima della Bacheca</div>
       <p className="leading-snug">
-        Il preventivo è accettato, ma i progetti non sono ancora nella sveglia.
+        Il preventivo è accettato, ma i progetti non sono ancora in Bacheca.
         Guardate gli step di ogni prodotto qui sotto e <strong>togliete la
         spunta a quelli che per questo cliente non servono</strong>: nei suoi
-        progetti non compariranno (nella sveglia non si vedono e non si
+        progetti non compariranno (in Bacheca non si vedono e non si
         contano; si rimettono da qui, anche dopo). Il prodotto e gli altri
         preventivi non cambiano. Se invece uno step è sbagliato per tutti,
         correggetelo con «Modifica gli step». Quando è tutto a posto, «Ok,
@@ -197,7 +197,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
           ) : (
             <>
               <span className="font-medium">
-                I progetti nascono adesso nella sveglia, con questi step. Confermi?
+                I progetti nascono adesso in Bacheca, con questi step. Confermi?
               </span>
               <button
                 type="button"
@@ -207,7 +207,7 @@ export function ControlloStepProduzione({ p }: { p: PreventivoInviato }) {
                   setEsito(
                     r.ostacolo
                       ? `⚠️ ${r.ostacolo}`
-                      : `✓ In produzione: ${r.creati} progetti nella sveglia ⏰`,
+                      : `✓ In produzione: ${r.creati} progetti in Bacheca`,
                   );
                 }}
                 className="rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
@@ -249,7 +249,7 @@ function ScadenzeDelleVoci({ p }: { p: PreventivoInviato }) {
       <div className="mb-1 text-[11px] font-semibold text-slate-700">
         Scadenza di ogni voce
         <span className="ml-1 font-normal text-slate-500">
-          (facoltativa: chi non la sa la lascia vuota, e in sveglia resta «quando?»)
+          (facoltativa: chi non la sa la lascia vuota, e in Bacheca resta «quando?»)
         </span>
       </div>
       <div className="grid gap-1 sm:grid-cols-2">
@@ -498,12 +498,12 @@ export function StepDelCliente({ p }: { p: PreventivoInviato }) {
           </p>
           <p className="leading-snug">
             Le <strong>note viola</strong> (su tutto il progetto o su un solo step) le scrive
-            la Proprietà: valgono solo per questo cliente e nella sveglia compare l&apos;icona
-            viola. Si scrivono anche <strong>direttamente dalla sveglia</strong>, con
+            la Proprietà: valgono solo per questo cliente e in Bacheca compare l&apos;icona
+            viola. Si scrivono anche <strong>direttamente dalla Bacheca</strong>, con
             l&apos;iconcina accanto al progetto o allo step; qui con «nota sul progetto» in
             cima a ogni prodotto e «nota» sotto ogni step. La «nota sul progetto» scritta
             qui vale per <strong>tutti</strong> i progetti di quella voce (nei canoni, tutti
-            i mesi); quella scritta dalla sveglia vale solo per quel progetto. Ogni voce del
+            i mesi); quella scritta dalla Bacheca vale solo per quel progetto. Ogni voce del
             preventivo ha le sue spunte e le sue note, anche se il prodotto è lo stesso.
           </p>
           {esito && <p className="font-medium text-emerald-700">{esito}</p>}

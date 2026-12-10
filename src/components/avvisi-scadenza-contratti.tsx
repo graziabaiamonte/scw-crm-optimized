@@ -125,7 +125,7 @@ export function AvvisiScadenzaContratti() {
       void rinnovoAutomatico(p, team, gruppi).then((r) => {
         if (r)
           setEsito(
-            `🔁 ${p.cliente}: contratto rinnovato in automatico per ${p.rinnovoAutoMesi} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
+            `🔁 ${p.cliente}: contratto rinnovato in automatico per ${p.rinnovoAutoMesi} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti in Bacheca` : ""}.`,
           );
       });
     }
@@ -162,15 +162,15 @@ export function AvvisiScadenzaContratti() {
           onDisdetta={(scelta) => {
             const r = segnaDisdetta(c.preventivo, team, gruppi, scelta);
             setEsito(
-              `✋ ${c.preventivo.cliente}: disdetta segnata, il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
+              `✋ ${c.preventivo.cliente}: disdetta segnata, il contratto finisce il ${fmtGiorno(c.fine)} e non si rinnova${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla Bacheca` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
             );
           }}
           onRinnova={(mesi) => {
             const r = rinnovaContratto(c.preventivo, mesi, team, gruppi);
             setEsito(
               r.ostacolo
-                ? `Rinnovato per ${mesi} mesi${r.nuovaFine ? ` (scade il ${fmtGiorno(r.nuovaFine)})` : ""}, ma i mesi nuovi non sono andati nella sveglia: ${r.ostacolo}`
-                : `✓ ${c.preventivo.cliente}: rinnovato per ${mesi} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
+                ? `Rinnovato per ${mesi} mesi${r.nuovaFine ? ` (scade il ${fmtGiorno(r.nuovaFine)})` : ""}, ma i mesi nuovi non sono andati in Bacheca: ${r.ostacolo}`
+                : `✓ ${c.preventivo.cliente}: rinnovato per ${mesi} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti in Bacheca` : ""}.`,
             );
           }}
         />
@@ -400,7 +400,7 @@ export function PannelloScadenzeContratti() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-xs text-slate-500">
           I contratti accettati con la loro scadenza. «Giri» dice per ogni
-          canone quanti mesi ci sono nella sveglia contro quanti ne servono
+          canone quanti mesi ci sono in Bacheca contro quanti ne servono
           (dal mese in cui il contratto è entrato nel CRM al mese prima della
           fine). <strong>Allinea</strong> aggiunge quelli che mancano e toglie
           solo quelli che nessuno ha toccato.
@@ -701,7 +701,7 @@ function MesiPassati({ preventivi }: { preventivi: PreventivoInviato[] }) {
           <strong>Mesi passati.</strong> I giri dei mesi prima di{" "}
           {etichettaMese(meseAperto)} — fatti fuori dal CRM — si chiudono come
           fatti (step «saltati», zero minuti: non contano nelle ore) e
-          spariscono dalla sveglia. Ogni giro va al suo mese; quelli in più si
+          spariscono dalla Bacheca. Ogni giro va al suo mese; quelli in più si
           tolgono solo se nessuno li ha toccati.
         </p>
         <button
@@ -850,7 +850,7 @@ function GiriInPiu({
       e.ostacolo
         ? `I giri non si sono allineati: ${e.ostacolo}`
         : e.aggiunti > 0
-          ? `✓ ${titolo}: ${e.aggiunti} giro in più nella sveglia (la scadenza non cambia).`
+          ? `✓ ${titolo}: ${e.aggiunti} giro in più in Bacheca (la scadenza non cambia).`
           : e.tolti > 0
             ? `✓ ${titolo}: tolto il giro in più (nessuno l'aveva toccato).`
             : e.tenuti > 0
@@ -923,7 +923,7 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
     setEsito(
       e.ostacolo
         ? `Date salvate, ma i giri non si sono allineati: ${e.ostacolo}`
-        : `✓ Date salvate.${e.aggiunti + e.nati > 0 ? ` ${e.aggiunti + e.nati} mesi aggiunti nella sveglia.` : ""}${e.tolti > 0 ? ` ${e.tolti} tolti (nessuno li aveva toccati).` : ""}${e.tenuti > 0 ? ` ${e.tenuti} tenuti perché già lavorati.` : ""}`,
+        : `✓ Date salvate.${e.aggiunti + e.nati > 0 ? ` ${e.aggiunti + e.nati} mesi aggiunti in Bacheca.` : ""}${e.tolti > 0 ? ` ${e.tolti} tolti (nessuno li aveva toccati).` : ""}${e.tenuti > 0 ? ` ${e.tenuti} tenuti perché già lavorati.` : ""}`,
     );
   };
 
@@ -1039,7 +1039,7 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
                   const r = togliDisdetta(p);
                   const tornati = r.aggiunti + r.nati;
                   setEsito(
-                    `✓ Disdetta tolta: il contratto torna a rinnovarsi da solo${tornati > 0 ? ` · ${tornati} giri o lavori tornati nella sveglia` : ""}.`,
+                    `✓ Disdetta tolta: il contratto torna a rinnovarsi da solo${tornati > 0 ? ` · ${tornati} giri o lavori tornati in Bacheca` : ""}.`,
                   );
                 }}
                 className="ml-2 text-[11px] underline opacity-80"
@@ -1081,7 +1081,7 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
             onConferma={(scelta) => {
               const r = segnaDisdetta(p, team, gruppi, scelta);
               setEsito(
-                `✓ Disdetta segnata: alla scadenza il contratto finisce${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
+                `✓ Disdetta segnata: alla scadenza il contratto finisce${r.tolti > 0 ? ` · ${r.tolti} giri o lavori tolti dalla Bacheca` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} restano perché già cominciati: chiudeteli a mano` : ""}.`,
               );
               setConferma(null);
             }}
@@ -1102,13 +1102,13 @@ export function ScadenzaDelContratto({ p }: { p: PreventivoInviato }) {
                   const r = rinnovaContratto(p, mesiScelti, team, gruppi);
                   setEsito(
                     r.ostacolo
-                      ? `Rinnovato, ma i mesi nuovi non sono andati nella sveglia: ${r.ostacolo}`
-                      : `✓ Rinnovato per ${mesiScelti} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti nella sveglia` : ""}.`,
+                      ? `Rinnovato, ma i mesi nuovi non sono andati in Bacheca: ${r.ostacolo}`
+                      : `✓ Rinnovato per ${mesiScelti} mesi${r.nuovaFine ? `, nuova scadenza ${fmtGiorno(r.nuovaFine)}` : ""}${r.aggiunti > 0 ? ` · ${r.aggiunti} mesi di lavoro aggiunti in Bacheca` : ""}.`,
                   );
                 } else {
                   const r = annullaUltimoRinnovo(p);
                   setEsito(
-                    `✓ Rinnovo tolto${r.tolti > 0 ? ` · ${r.tolti} mesi tolti dalla sveglia` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} tenuti perché già lavorati` : ""}.`,
+                    `✓ Rinnovo tolto${r.tolti > 0 ? ` · ${r.tolti} mesi tolti dalla Bacheca` : ""}${r.tenuti > 0 ? ` · ${r.tenuti} tenuti perché già lavorati` : ""}.`,
                   );
                 }
                 setConferma(null);

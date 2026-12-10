@@ -60,7 +60,7 @@ import {
   TIPO_INTERAZIONE_LABELS,
 } from "@/lib/interazioni-store";
 import { fmtGiorno, testoGiorni } from "@/components/diario-contatto";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { useApriProgetto } from "@/lib/apri-progetto";
 import { WidgetDashboard } from "@/components/widget-dashboard";
 
 // ---- helper date -----------------------------------------------------------
@@ -121,6 +121,8 @@ type VoceGiornata = {
 
 export default function DashboardPage() {
   const chiSei = useChiSei();
+  // (10/12/2026) un progetto si apre nella scheda del cliente, non più nella sveglia
+  const apriProgetto = useApriProgetto();
   const { role } = useRole();
   const gruppi = useGruppi();
   // senza i progetti sospesi (04/12/2026)
@@ -203,7 +205,7 @@ export default function DashboardPage() {
           `${l.cliente ?? "—"} · ${oreMinuti(durataStep(s))}` +
           (vedeTutto && !mio && s.assegnatoNome ? ` · ${s.assegnatoNome}` : ""),
         icona: AlarmClock,
-        apri: () => apriProgettoNellaSveglia(l.id),
+        apri: () => apriProgetto(l.id),
       });
     });
   });
@@ -405,7 +407,7 @@ export default function DashboardPage() {
           {totaleGiornata === 0 ? (
             <Empty>
               Niente in programma per oggi: gli step si mettono in calendario
-              dalla sveglia ⏰, gli appuntamenti dal Calendario.
+              dalla scheda del cliente (linguetta Progetti), gli appuntamenti dal Calendario.
             </Empty>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -573,13 +575,14 @@ function RiquadroMieAttivita({
 // Una riga di progetto, fitta come nella sveglia: il click apre la
 // sveglia ⏰ già posizionata su questo progetto.
 function RigaProgettoAperto({ l }: { l: Lavoro }) {
+  const apriProgetto = useApriProgetto();
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
   return (
     <li>
       <button
         type="button"
-        onClick={() => apriProgettoNellaSveglia(l.id)}
+        onClick={() => apriProgetto(l.id)}
         className="flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50"
       >
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">

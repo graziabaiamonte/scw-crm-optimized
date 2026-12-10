@@ -12,7 +12,7 @@
 // I SOLDI solo ad Amministrazione e Proprietà (`vedeEconomia`): agli altri
 // il riquadro resta, chiuso, per dire che c'è ma non è per loro.
 import { useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Lock, AlertTriangle, Hourglass, FileText, FolderKanban } from "lucide-react";
 import {
   cardCompito,
@@ -38,7 +38,6 @@ import { statoPreventivo } from "@/lib/archivio-preventivi-store";
 import { totaliPreventivo } from "@/lib/preventivo-store";
 import { numeroDi } from "@/lib/progressivi-store";
 import type { Collegati } from "@/lib/collegati-cliente";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { hrefCard } from "@/components/bacheca/bacheca";
 import { dataBreve } from "@/components/bacheca/card-bacheca";
 import { Riquadro, dataLunga } from "@/components/scheda-cliente/comune";
@@ -61,6 +60,8 @@ export function Panoramica({
   onScheda: (k: ChiaveScheda) => void;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
   const sospeso = useProgettoSospeso();
 
   const d = useMemo(() => {
@@ -151,8 +152,16 @@ export function Panoramica({
 
   const apri = (c: CardBacheca) => {
     const href = hrefCard(c);
-    if (href) router.push(href);
-    else apriProgettoNellaSveglia(c.id);
+    if (href) {
+      router.push(href);
+      return;
+    }
+    // (10/12/2026) un progetto si apre qui, nella linguetta Progetti, già
+    // aperto a fisarmonica (prima apriva la sveglia, che non c'è più)
+    const q = new URLSearchParams(params.toString());
+    q.set("scheda", "progetti");
+    q.set("progetto", c.id);
+    router.replace(`${pathname}?${q.toString()}`, { scroll: false });
   };
 
   const totaleStato = d.daFare + d.inCorso + d.fatti;

@@ -1,29 +1,25 @@
 "use client";
 
-// ⏰ PROGETTI DA FARE — la sveglia in alto a destra.
-// Qui dentro ci sono SOLO i progetti nati dai preventivi accettati: ogni
-// prodotto/servizio venduto (moltiplicato per la quantità) con i suoi step.
-// La prima sezione è la check-list di avvio: finché non è tutta fatta, le
-// altre restano chiuse. Su ogni step si mettono DATA e TEMPO DI REALIZZO —
-// quel tempo è anche la fascia che lo step occupa in calendario — e si dice
-// se è fatto o no.
+// 🗂️ IL LAVORO SU UN PROGETTO (10/12/2026, richiesta dell'utente: «togliere
+// del tutto la sveglia»). Fino a ieri tutto questo stava nella sveglia ⏰ in
+// alto a destra, una tendina con i progetti di tutti i clienti. Ora i
+// progetti di tutti i clienti si guardano dalla Bacheca, e il lavoro su un
+// progetto si fa nella scheda del cliente (linguetta Progetti, a
+// fisarmonica) o nel popup del progetto della Bacheca. Il codice è lo
+// stesso di prima, diviso in due pezzi riusabili:
+//  · `AzioniProgetto` — la nota del progetto, le comunicazioni, «Prepara il
+//    report», lo stato (Da fare · In corso · Bloccato · In attesa ·
+//    Completato) e la data di consegna;
+//  · `DettaglioProgetto` — ore, canone, piano, dati della campagna e le
+//    sezioni con gli step: la check-list di avvio è la prima sezione e,
+//    finché non è tutta fatta, le altre restano chiuse. Su ogni step si
+//    mettono DATA e TEMPO DI REALIZZO (quel tempo è anche la fascia che lo
+//    step occupa in calendario), timer, note, e si dice se è fatto o no.
 // Colori: 🔴 da programmare · 🟠 programmato · 🟢 fatto.
-import { useEffect, useMemo, useRef, useState } from "react";
+// Colori: 🔴 da programmare · 🟠 programmato · 🟢 fatto.
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import {
-  AlarmClock,
-  Lock,
-  CalendarPlus,
-  Check,
-  X,
-  ChevronRight,
-  ChevronDown,
-  Trash2,
-  CalendarRange,
-  Search,
-  StickyNote,
-} from "lucide-react";
+import { Lock, CalendarPlus, Check, Trash2, CalendarRange, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   aggiornaStepChiedendo,
@@ -40,10 +36,6 @@ import {
   secondiTimer,
 } from "@/lib/tempi-step-store";
 import { NoteStep } from "@/components/note-step";
-import { salvaLocale, leggiLocale } from "@/lib/storage-sicuro";
-import { useChiudiFuori } from "@/lib/chiudi-fuori";
-import { useArchivioPreventivi, inAttesaProduzione } from "@/lib/archivio-preventivi-store";
-import { useNumeri } from "@/lib/progressivi-store";
 import { useRole } from "@/components/role-context";
 import {
   DatiCampagnaBox,
@@ -51,39 +43,29 @@ import {
 } from "@/components/dati-campagna";
 import { eServizioBlog, usePiani, pianoOk } from "@/lib/piani-store";
 import { eStepPianoOk } from "@/lib/piano-campagna";
-import { getServizioByCodice, CODICE_SEO_BASE } from "@/lib/servizi-store";
+import { getServizioByCodice } from "@/lib/servizi-store";
 import { useChiSei } from "@/lib/team-store";
 import { IconaNotaPreventivo, IconaNotaProgetto } from "@/components/nota-preventivo-step";
 import { IconaComunicazioni } from "@/components/comunicazioni-legate";
-import { useGruppi, membriTotali } from "@/lib/gruppi-store";
-import { filtroSospesi } from "@/lib/sospensioni";
 import {
-  useLavori,
   progettoSenzaPiano,
   aggiornaStep,
   togliDalCalendario,
   decidiScadenza,
   stepDi,
-  eProgettoReport,
   avvioFatto,
   avvioDaChiedere,
   saltaAvvioAltriMesi,
   tieniAvvioOgniMese,
   riapriAvvioDelMese,
-  haAvvioSaltato,
   giroDi,
   getLavoro,
   progettoConcluso,
-  progettoChiuso,
   statoStep,
-  puoVedereProgetto,
   minutiProgetto,
   oreMinuti,
   durataStep,
   fuoriScadenza,
-  finestraAperta,
-  etichettaMese,
-  DURATA_STEP_DEFAULT,
   PASSO_MINUTI,
   PALLINO_STEP,
   COLORE_STEP,
@@ -91,11 +73,6 @@ import {
   type StepProgetto,
   chiaveStep,
 } from "@/lib/lavori-store";
-
-/** Dove il browser si ricorda quali clienti della sveglia sono aperti.
- *  È una comodità di chi guarda, non un dato del CRM: resta su questo
- *  computer e non va al database. */
-const CHIAVE_CLIENTI_APERTI = "crm-sveglia-clienti-aperti";
 
 const fmtScadenza = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("it-IT") : "—";
@@ -157,16 +134,6 @@ const COLORE_PIANO_OK =
 // spunta è lavoro, e contarlo un'ora falsava le ore per operatore.
 const DURATE = [0, ...Array.from({ length: 24 }, (_, i) => (i + 1) * PASSO_MINUTI)];
 
-// ── APRI LA SVEGLIA SU UN PROGETTO PRECISO (19/08/2026) ─────────────────
-// La Dashboard (e chiunque altro) può chiedere alla sveglia di aprirsi già
-// posizionata su un progetto: si lancia un segnale sulla finestra e la
-// campanella qui sotto lo ascolta. Niente indirizzi speciali, niente giri.
-const SEGNALE_APRI = "crm-apri-progetto";
-
-export function apriProgettoNellaSveglia(id: string) {
-  window.dispatchEvent(new CustomEvent<string>(SEGNALE_APRI, { detail: id }));
-}
-
 // Il titolo senza il cliente (nell'elenco il cliente è già l'intestazione).
 function titoloSenzaCliente(l: Lavoro): string {
   const pezzo =
@@ -184,601 +151,10 @@ function titoloSenzaCliente(l: Lavoro): string {
   return `${l.titolo}${pezzo}${giro}`;
 }
 
-export function ProgettiAlert() {
-  const lavori = useLavori();
-  const chiSei = useChiSei();
-  const gruppi = useGruppi();
+/** Quello che serve a testata e dettaglio di un progetto, calcolato una volta. */
+function useStatoProgetto(l: Lavoro) {
   const { role } = useRole();
-  const pathname = usePathname();
-  // Il pannello è aperto solo sulla pagina in cui l'hai aperto: cambiando
-  // pagina si chiude da solo (un velo rimasto aperto blocca i tocchi).
-  const [apertoSu, setApertoSu] = useState<string | null>(null);
-  const aperto = apertoSu === pathname;
-  const setAperto = (v: boolean) => setApertoSu(v ? pathname : null);
-  // clicca fuori (o Esc) e la tendina si chiude
-  const zona = useChiudiFuori<HTMLDivElement>(aperto, () => setAperto(false));
-  const [espanso, setEspanso] = useState<string | null>(null);
-  // quale canone è aperto sui suoi mesi
-  const [canoneAperto, setCanoneAperto] = useState<string | null>(null);
-  // CLIENTI RICHIUDIBILI (31/08/2026, richiesta utente): con tante task si
-  // chiude a tendina il cliente su cui non si sta lavorando.
-  // APERTI SOLO SU RICHIESTA (23/09/2026, richiesta dell'utente): erano
-  // aperti di fabbrica, e con centocinquanta progetti aprire la sveglia
-  // voleva dire trovarsi davanti una muraglia. Ora si vedono i soli nomi
-  // dei clienti e si apre quello su cui si sta lavorando. Qui dentro
-  // stanno gli APERTI, non più i chiusi: la lista vuota = tutto chiuso.
-  const [clientiAperti, setClientiAperti] = useState<string[]>([]);
-  // ...e il CRM se li ricorda: riaprendo la sveglia, o tornando domani, il
-  // cliente su cui si stava lavorando è ancora aperto. Si legge dopo il
-  // montaggio perché sul server il localStorage non esiste.
-  useEffect(() => {
-    try {
-      const v: unknown = JSON.parse(leggiLocale(CHIAVE_CLIENTI_APERTI) || "[]");
-      if (Array.isArray(v)) setClientiAperti(v.map(String));
-    } catch {
-      // memoria illeggibile o negata: si parte con tutto chiuso, che è
-      // esattamente il comportamento voluto
-    }
-  }, []);
-  // RICERCA (23/09/2026, richiesta dell'utente): filtra per nome del
-  // cliente, numero di preventivo o nome del servizio.
-  const [cerca, setCerca] = useState("");
-  // quali preventivi sono chiusi: chiave "cliente|idPreventivo"
-  const [preventiviChiusi, setPreventiviChiusi] = useState<string[]>([]);
-  const archivio = useArchivioPreventivi();
-  // gli accettati che aspettano il controllo degli step (05/11/2026): li
-  // passano in produzione gli amministratori, e qui se li ricordano
-  const daProdurre = role === "admin" ? archivio.filter(inAttesaProduzione) : [];
-  const perNumeri = useMemo(
-    () => archivio.map((p) => ({ id: p.id, createdAt: p.data })),
-    [archivio],
-  );
-  const numeriPreventivi = useNumeri("preventivi", perNumeri);
-  const chiudiApriPreventivo = (chiave: string) =>
-    setPreventiviChiusi((c) =>
-      c.includes(chiave) ? c.filter((x) => x !== chiave) : [...c, chiave],
-    );
-  const chiudiApri = (cliente: string) =>
-    setClientiAperti((c) => {
-      const dopo = c.includes(cliente)
-        ? c.filter((x) => x !== cliente)
-        : [...c, cliente];
-      salvaLocale(CHIAVE_CLIENTI_APERTI, JSON.stringify(dopo));
-      return dopo;
-    });
-
-  // Il segnale «aprimi su questo progetto» (dalla Dashboard): pannello
-  // aperto, progetto espanso e — se è il mese di un canone — cappello
-  // aperto, così la riga si vede davvero.
-  useEffect(() => {
-    const su = (ev: Event) => {
-      const id = (ev as CustomEvent<string>).detail;
-      const l = lavori.find((x) => x.id === id);
-      if (!l) return;
-      setApertoSu(pathname);
-      setEspanso(id);
-      if (l.mese)
-        setCanoneAperto(
-          [l.preventivoId, l.servizioCodice, l.numeroPezzo ?? 1].join("|"),
-        );
-    };
-    window.addEventListener(SEGNALE_APRI, su);
-    return () => window.removeEventListener(SEGNALE_APRI, su);
-  }, [lavori, pathname]);
-
-  const vedeTutto = role === "admin" || role === "responsabile";
-  // i progetti dei preventivi (o delle voci) sospesi non si vedono (04/12/2026)
-  const sospeso = filtroSospesi(archivio);
-  const progetti = lavori
-    .filter((l) => !sospeso(l))
-    // Solo progetti con del lavoro dentro. Uno senza step non deve
-    // proprio esistere (11/09/2026, richiesta dell'utente): da oggi il CRM
-    // non lascia accettare un preventivo se un suo prodotto non ha
-    // nemmeno uno step — vedi `ostacoloAdAccettare`.
-    .filter((l) => (l.sezioni?.length ?? 0) > 0)
-    .filter((l) => !progettoChiuso(l))
-    // I giri mensili dei mesi lontani esistono già, ma restano fuori dalla
-    // lista finché non si apre la loro finestra di preparazione: altrimenti
-    // 24 mesi di canone seppellirebbero il lavoro di oggi.
-    .filter((l) => finestraAperta(l))
-    .filter(
-      (l) =>
-        vedeTutto ||
-        puoVedereProgetto(l, chiSei, (id) => membriTotali(gruppi, id)),
-    )
-    // Prima la consegna più vicina; a parità, i pezzi dello stesso servizio
-    // in ordine naturale (1 di 3, 2 di 3, 3 di 3) e non come sono stati
-    // creati, che li metteva al contrario.
-    // L'ORDINE (rifatto il 01/09/2026). I progetti non nascono più con una
-    // data: chi ne ha già una — decisa da un operativo — viene PRIMA, in
-    // ordine di consegna, perché è lavoro preso in carico. Gli altri
-    // seguono in ordine di contratto e poi di numero (1 di 12, 2 di 12…),
-    // che è l'ordine in cui ha senso guardarli.
-    .sort((a, b) => {
-      if (!!a.scadenza !== !!b.scadenza) return a.scadenza ? -1 : 1;
-      return (
-        (a.scadenza ?? "").localeCompare(b.scadenza ?? "") ||
-        (a.cliente ?? "").localeCompare(b.cliente ?? "") ||
-        a.titolo.localeCompare(b.titolo) ||
-        (a.numeroPezzo ?? 0) - (b.numeroPezzo ?? 0) ||
-        (a.numeroGiro ?? 0) - (b.numeroGiro ?? 0)
-      );
-    });
-
-  // Raggruppati per cliente: il nome si scrive una volta sola, così nella
-  // riga resta spazio per il servizio e i progetti a video sono il triplo.
-  // UN BLOCCO SOLO PER CLIENTE (31/08/2026): prima si raggruppava per
-  // righe consecutive, e ordinando per data lo stesso cliente compariva
-  // due o tre volte. Dentro ogni blocco resta l'ordine di consegna.
-  // I CLIENTI IN ORDINE DI NOME (12/10/2026, richiesta dell'utente: «i
-  // progetti nella sveglia ordinati sempre per nome cliente»): prima
-  // uscivano con davanti quello che scadeva prima. «Senza cliente» in fondo.
-  const gruppiCliente = new Map<string, Lavoro[]>();
-  progetti.forEach((l) => {
-    const nome = l.cliente || "Senza cliente";
-    gruppiCliente.set(nome, [...(gruppiCliente.get(nome) ?? []), l]);
-  });
-  // ── DENTRO AL CLIENTE, I SUOI PREVENTIVI (01/09/2026) ───────────────
-  // Un'azienda con tre preventivi accettati mostrava tutti i progetti in un
-  // mucchio solo: non si capiva quale lavoro appartenesse a quale offerta.
-  // Ora, SOLO se i preventivi sono più di uno, compare un secondo cappello
-  // richiudibile. Con un preventivo solo non si aggiunge niente: sarebbe
-  // un livello in più per dire una cosa ovvia.
-  const perCliente = [...gruppiCliente]
-    .sort(([a], [b]) =>
-      a === "Senza cliente"
-        ? 1
-        : b === "Senza cliente"
-          ? -1
-          : a.localeCompare(b, "it", { sensitivity: "base", numeric: true }),
-    )
-    .map(([cliente, lavori]) => {
-    const perPrev = new Map<string, Lavoro[]>();
-    lavori.forEach((l) => {
-      const k = l.preventivoId ?? "";
-      perPrev.set(k, [...(perPrev.get(k) ?? []), l]);
-    });
-    return {
-      cliente,
-      lavori,
-      preventivi: [...perPrev].map(([id, elenco]) => ({ id, lavori: elenco })),
-    };
-  });
-
-  // ── UN CANONE = UNA RIGA SOLA ───────────────────────────────────────
-  // Un canone da 24 mesi, andando avanti, lascerebbe in lista tutti i mesi
-  // ancora aperti: con più clienti diventa una lista infinita. Qui i mesi
-  // dello stesso canone stanno sotto UNA riga (il progetto venduto) e si
-  // aprono solo quando ci si vuole lavorare.
-  type Voce =
-    | { tipo: "singolo"; lavoro: Lavoro }
-    | { tipo: "canone"; chiave: string; titolo: string; mesi: Lavoro[] };
-  const vociDi = (lavori: Lavoro[]): Voce[] => {
-    const voci: Voce[] = [];
-    const canoni = new Map<string, Lavoro[]>();
-    lavori.forEach((l) => {
-      // È UN GIRO DI CANONE? Si guarda il CONTATORE, non il mese
-      // (01/09/2026): da quando il mese lo decide chi lavora, i giri
-      // nascono senza — e senza questo cappello un canone da dodici mesi
-      // sputava dodici righe di fila nella lista.
-      if (!l.giriTotali || l.giriTotali <= 1) {
-        voci.push({ tipo: "singolo", lavoro: l });
-        return;
-      }
-      const chiave = [l.preventivoId, l.servizioCodice, l.numeroPezzo ?? 1].join(
-        "|",
-      );
-      canoni.set(chiave, [...(canoni.get(chiave) ?? []), l]);
-    });
-    canoni.forEach((mesi, chiave) => {
-      // un mese solo aperto: inutile fargli fare da cappello a se stesso
-      if (mesi.length === 1) voci.push({ tipo: "singolo", lavoro: mesi[0] });
-      else voci.push({ tipo: "canone", chiave, titolo: mesi[0].titolo, mesi });
-    });
-    // IN ORDINE DI CONSEGNA (31/08/2026): i canoni si formano dopo i
-    // singoli e finivano tutti in fondo, anche quando scadevano prima.
-    // Per un canone conta il mese aperto piu' vicino.
-    const quando = (v: Voce) =>
-      v.tipo === "singolo"
-        ? (v.lavoro.scadenza ?? "")
-        : v.mesi
-            .map((m) => m.scadenza ?? "")
-            .sort()
-            .find(Boolean) ?? "";
-    // chi ha già una data viene prima, il resto tiene l'ordine di lista
-    return voci.sort((a, b) => {
-      const qa = quando(a);
-      const qb = quando(b);
-      if (!!qa !== !!qb) return qa ? -1 : 1;
-      return qa.localeCompare(qb);
-    });
-  };
-
-  // Il nome del preventivo: lo STESSO numero che si vede in /preventivi,
-  // così il collega lo ritrova senza doverlo cercare per data.
-  const etichettaPreventivo = (id: string) => {
-    const n = id ? numeriPreventivi[id] : undefined;
-    return n ? `Preventivo n. ${n}` : "Senza preventivo";
-  };
-  /** La consegna dell'INTERO preventivo: l'unica data decisa alla firma. */
-  const consegnaPreventivo = (id: string): string | undefined =>
-    id ? archivio.find((x) => x.id === id)?.scadenza : undefined;
-
-  // ── LA RICERCA (23/09/2026) ─────────────────────────────────────────
-  // Si cerca su tre cose: il nome del cliente, il numero del preventivo e
-  // il nome del servizio. Se combacia il CLIENTE resta tutto quello che ha
-  // sotto; se combacia solo un servizio, di quel cliente restano le sole
-  // righe che c'entrano. Mentre si cerca i clienti trovati sono APERTI,
-  // altrimenti si cercherebbe per poi trovarsi davanti dei titoli chiusi.
-  const filtro = cerca.trim().toLowerCase();
-  const combacia = (t?: string) => (t ?? "").toLowerCase().includes(filtro);
-  const visibili = !filtro
-    ? perCliente
-    : perCliente
-        .map((g) => {
-          if (combacia(g.cliente)) return g;
-          const preventivi = g.preventivi
-            .map((pv) => ({
-              id: pv.id,
-              lavori: combacia(etichettaPreventivo(pv.id))
-                ? pv.lavori
-                : pv.lavori.filter((l) => combacia(l.titolo)),
-            }))
-            .filter((pv) => pv.lavori.length > 0);
-          const lavori = preventivi.flatMap((pv) => pv.lavori);
-          return lavori.length ? { cliente: g.cliente, lavori, preventivi } : null;
-        })
-        .filter((g): g is (typeof perCliente)[number] => g !== null);
-  const quantiTrovati = visibili.reduce((n, g) => n + g.lavori.length, 0);
-
-  // Le righe di un elenco di progetti: uguali ai due livelli (cliente solo,
-  // oppure cliente ▸ preventivo), quindi si scrivono una volta sola.
-  const righeDi = (lavori: Lavoro[]) =>
-    vociDi(lavori).map((v) =>
-      v.tipo === "singolo" ? (
-        <RigaProgetto
-          key={v.lavoro.id}
-          l={v.lavoro}
-          espanso={espanso === v.lavoro.id}
-          onToggle={() =>
-            setEspanso(espanso === v.lavoro.id ? null : v.lavoro.id)
-          }
-          isAdmin={role === "admin"}
-        />
-      ) : (
-        <RigaCanone
-          key={v.chiave}
-          titolo={v.titolo}
-          mesi={v.mesi}
-          aperto={canoneAperto === v.chiave}
-          onToggle={() =>
-            setCanoneAperto(canoneAperto === v.chiave ? null : v.chiave)
-          }
-          espanso={espanso}
-          setEspanso={setEspanso}
-          isAdmin={role === "admin"}
-        />
-      ),
-    );
-
-  return (
-    <div className="relative" ref={zona}>
-      <button
-        type="button"
-        aria-label="Progetti da fare"
-        title="Progetti da fare"
-        onClick={() => setAperto(!aperto)}
-        className="relative grid h-9 w-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
-      >
-        <AlarmClock className="h-5 w-5" />
-        {daProdurre.length > 0 && (
-          <span
-            title="Preventivi accettati da passare in produzione"
-            className="absolute -bottom-0.5 -left-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white"
-          />
-        )}
-        {progetti.length > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
-            {progetti.length > 9 ? "9+" : progetti.length}
-          </span>
-        )}
-      </button>
-
-      {aperto && (
-        <>
-          <div className="absolute right-0 z-40 mt-2 max-h-[80vh] w-[min(34rem,94vw)] overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-100 bg-white px-3 py-2">
-              <span className="text-sm font-semibold text-slate-800">
-                Progetti da fare
-                <span className="ml-2 rounded-full bg-slate-100 px-2 text-xs font-medium text-slate-500">
-                  {progetti.length}
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setAperto(false)}
-                aria-label="Chiudi"
-                className="grid h-7 w-7 place-items-center rounded-lg text-slate-400 hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {daProdurre.length > 0 && (
-              <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                <div className="font-semibold">
-                  ⏳ Accettati da passare in produzione ({daProdurre.length})
-                </div>
-                <p className="text-[11px] text-amber-900">
-                  Controllate gli step dei loro prodotti, poi «Ok, passa in
-                  produzione»: solo allora arrivano qui.
-                </p>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  {daProdurre.map((p) => (
-                    <Link
-                      key={p.id}
-                      href={`/preventivi?apri=${p.id}`}
-                      onClick={() => setAperto(false)}
-                      className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100"
-                    >
-                      {p.cliente}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* LA RICERCA, appiccicata in alto come il titolo: scorrendo
-                l'elenco resta lì, così non si deve risalire per cambiarla. */}
-            {progetti.length > 0 && (
-              <div className="sticky top-[41px] z-10 border-b border-slate-100 bg-white px-3 py-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={cerca}
-                    onChange={(e) => setCerca(e.target.value)}
-                    placeholder="Cerca un cliente, un preventivo o un servizio"
-                    className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-7 pr-7 text-xs text-slate-700 placeholder:text-slate-400 focus:border-slate-300 focus:outline-none"
-                  />
-                  {cerca && (
-                    <button
-                      type="button"
-                      onClick={() => setCerca("")}
-                      aria-label="Pulisci la ricerca"
-                      className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-slate-400 hover:bg-slate-100"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-                {filtro && (
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    {quantiTrovati === 0
-                      ? "Nessun progetto trovato."
-                      : `${quantiTrovati} ${quantiTrovati === 1 ? "progetto trovato" : "progetti trovati"} su ${visibili.length} ${visibili.length === 1 ? "cliente" : "clienti"}.`}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {progetti.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-slate-400">
-                Nessun progetto da fare. Arrivano qui quando un preventivo
-                viene accettato.
-              </p>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {visibili.map((g) => {
-                  // mentre si cerca si tiene aperto: il filtro ha già
-                  // ridotto la lista a quello che interessa
-                  const chiuso = !filtro && !clientiAperti.includes(g.cliente);
-                  return (
-                  <div key={g.cliente}>
-                    <button
-                      type="button"
-                      onClick={() => chiudiApri(g.cliente)}
-                      aria-expanded={!chiuso}
-                      title={chiuso ? "Mostra i progetti" : "Nascondi i progetti"}
-                      className="flex w-full items-center gap-1.5 bg-slate-50 px-3 py-1 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-100"
-                    >
-                      {chiuso ? (
-                        <ChevronRight className="h-3 w-3 shrink-0" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3 shrink-0" />
-                      )}
-                      <span className="min-w-0 flex-1 truncate">{g.cliente}</span>
-                      <span className="rounded-full bg-slate-200/70 px-1.5 font-medium normal-case tracking-normal">
-                        {g.lavori.length}
-                      </span>
-                    </button>
-                    <div hidden={chiuso}>
-                      {/* SEMPRE, anche con un preventivo solo (01/09/2026):
-                          da quando i progetti non hanno più una data loro,
-                          questo cappello è l'unico posto dove si legge la
-                          consegna del contratto. */}
-                      {g.preventivi.length > 0 ? (
-                        g.preventivi.map((pv) => {
-                          const chiave = `${g.cliente}|${pv.id}`;
-                          const suChiuso = preventiviChiusi.includes(chiave);
-                          return (
-                            <div key={chiave}>
-                              <button
-                                type="button"
-                                onClick={() => chiudiApriPreventivo(chiave)}
-                                aria-expanded={!suChiuso}
-                                className="flex w-full items-center gap-1.5 border-l-2 border-slate-200 bg-white px-3 py-1 pl-5 text-left text-[11px] font-medium text-slate-500 hover:bg-slate-50"
-                              >
-                                {suChiuso ? (
-                                  <ChevronRight className="h-3 w-3 shrink-0" />
-                                ) : (
-                                  <ChevronDown className="h-3 w-3 shrink-0" />
-                                )}
-                                <span className="min-w-0 flex-1 truncate">
-                                  {etichettaPreventivo(pv.id)}
-                                </span>
-                                {/* LA CONSEGNA DEL CONTRATTO: vale per tutto
-                                    quello che il preventivo contiene, ed è
-                                    l'unica data che il CRM mette da solo. */}
-                                {consegnaPreventivo(pv.id) && (
-                                  <span
-                                    className="rounded-full bg-slate-100 px-1.5 tabular-nums"
-                                    title={`Consegna dell'intero preventivo: ${fmtScadenza(consegnaPreventivo(pv.id))}`}
-                                  >
-                                    entro il{" "}
-                                    {fmtScadenzaBreve(consegnaPreventivo(pv.id))}
-                                  </span>
-                                )}
-                                <span className="rounded-full bg-slate-100 px-1.5 font-medium">
-                                  {pv.lavori.length}
-                                </span>
-                              </button>
-                              <ul hidden={suChiuso}>{righeDi(pv.lavori)}</ul>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <ul>{righeDi(g.lavori)}</ul>
-                      )}
-                    </div>
-                  </div>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-3 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-500">
-              <Legenda colore="bg-red-500" testo="da programmare" />
-              <Legenda colore="bg-amber-500" testo="programmato" />
-              <Legenda colore="bg-emerald-500" testo="fatto" />
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-/**
- * IL CAPPELLO DI UN CANONE: una riga sola per il progetto venduto, con quanti
- * mesi sono ancora aperti e la scadenza più vicina. Aprendola ci sono i mesi,
- * ognuno col suo piano e i suoi step. Chiusa occupa una riga: è così che la
- * lista resta leggibile anche con 24 mesi e tanti clienti.
- */
-function RigaCanone({
-  titolo,
-  mesi,
-  aperto,
-  onToggle,
-  espanso,
-  setEspanso,
-  isAdmin,
-}: {
-  titolo: string;
-  mesi: Lavoro[];
-  aperto: boolean;
-  onToggle: () => void;
-  espanso: string | null;
-  setEspanso: (id: string | null) => void;
-  isAdmin: boolean;
-}) {
-  const ordinati = [...mesi].sort((a, b) =>
-    (a.mese ?? "").localeCompare(b.mese ?? ""),
-  );
-  const prossimo = ordinati[0];
-  const totali = prossimo?.giriTotali;
-  // l'impegno «Piano approvato» non è uno step della check-list (01/10/2026)
-  const step = ordinati.flatMap((l) => stepDi(l)).filter((s) => !eStepPianoOk(s));
-  const fatti = step.filter((s) => s.fatto).length;
-  const gg = giorniAlla(prossimo?.scadenza);
-  const inRitardo = gg != null && gg < 0;
-
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onToggle}
-        className={cn(
-          "flex w-full items-center gap-2 px-3 py-1 text-left leading-tight hover:bg-slate-50",
-          aperto && "bg-slate-50",
-        )}
-      >
-        {aperto ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-        )}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
-          {titolo}
-          <span className="ml-1.5 font-normal text-slate-400">
-            canone{totali ? ` di ${totali} mesi` : ""}
-          </span>
-        </span>
-        <span className="shrink-0 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-          {mesi.length} da fare
-          {(() => {
-            // quanti hanno già una data decisa: il resto aspetta che
-            // qualcuno dica quando
-            const conData = mesi.filter((m) => m.scadenza).length;
-            return conData > 0 ? ` · ${conData} in agenda` : "";
-          })()}
-        </span>
-        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
-          {fatti}/{step.length}
-        </span>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
-            inRitardo
-              ? "bg-red-100 text-red-700"
-              : "bg-slate-100 text-slate-500",
-          )}
-          title={
-            prossimo?.scadenza
-              ? `La consegna più vicina: ${fmtScadenza(prossimo.scadenza)}`
-              : "Nessuna data decisa: aprilo e scegli quando fare i giri"
-          }
-        >
-          {prossimo?.scadenza ? fmtScadenzaBreve(prossimo.scadenza) : "—"}
-        </span>
-      </button>
-
-      {aperto && (
-        <ul className="border-l-2 border-slate-200 bg-slate-50/40 pl-1">
-          {ordinati.map((l) => (
-            <RigaProgetto
-              key={l.id}
-              l={l}
-              espanso={espanso === l.id}
-              onToggle={() => setEspanso(espanso === l.id ? null : l.id)}
-              isAdmin={isAdmin}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-function Legenda({ colore, testo }: { colore: string; testo: string }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span className={cn("h-2 w-2 rounded-full", colore)} /> {testo}
-    </span>
-  );
-}
-
-function RigaProgetto({
-  l,
-  espanso,
-  onToggle,
-  isAdmin,
-}: {
-  l: Lavoro;
-  espanso: boolean;
-  onToggle: () => void;
-  isAdmin: boolean;
-}) {
-  // l'impegno «Piano approvato» non è uno step della check-list (01/10/2026)
+  const isAdmin = role === "admin";
   const step = stepDi(l).filter((s) => !eStepPianoOk(s));
   const fatti = step.filter((s) => s.fatto).length;
   // il piano del giro, per mostrare se il cliente l'ha approvato
@@ -806,57 +182,27 @@ function RigaProgetto({
   const gg = giorniAlla(l.scadenza);
   const inRitardo = gg != null && gg < 0;
   const oggiDomani = gg != null && gg >= 0 && gg <= 1;
-  const riga = useRef<HTMLLIElement>(null);
+  return {
+    isAdmin,
+    step,
+    fatti,
+    approvato,
+    inviatoIl,
+    fattiSenzaTempo,
+    senzaOre,
+    avvio,
+    soloLettura,
+    gg,
+    inRitardo,
+    oggiDomani,
+  };
+}
 
-  // Aprendo un progetto lo si porta a vista: su schermi bassi gli step
-  // finivano sotto il bordo del pannello e sembrava non succedesse nulla.
-  useEffect(() => {
-    if (espanso) riga.current?.scrollIntoView({ block: "nearest" });
-  }, [espanso]);
-
+/** Le azioni sul progetto intero: stanno sulla riga del progetto. */
+export function AzioniProgetto({ l }: { l: Lavoro }) {
+  const { soloLettura, inRitardo, oggiDomani } = useStatoProgetto(l);
   return (
-    <li ref={riga}>
-      {/* UNA riga sola per progetto: nome a sinistra, il conteggio degli
-          step e la data DECISA a destra. Il cliente sta nell'intestazione
-          del gruppo, la consegna del contratto sul cappello del preventivo. */}
-      <div
-        className={cn(
-          "flex items-center gap-1 pr-2 hover:bg-slate-50",
-          espanso && "bg-slate-50",
-        )}
-      >
-      <button
-        type="button"
-        onClick={onToggle}
-        className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-left leading-tight"
-      >
-        {/* freccia: si capisce che il progetto si apre sugli step */}
-        {espanso ? (
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-        )}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-800">
-          {titoloSenzaCliente(l)}
-          {/* A CHI È ASSEGNATO: il capo vede TUTTI i progetti, e senza il
-              nome sembrava che fossero tutti suoi. */}
-          {(l.assegnatiNomi?.length ?? 0) > 0 && (
-            <span className="ml-1.5 font-normal text-slate-400">
-              · {l.assegnatiNomi!.join(", ")}
-            </span>
-          )}
-        </span>
-        {!avvio && (
-          <Lock
-            className="h-3.5 w-3.5 shrink-0 text-amber-600"
-            aria-label="Prima la check-list di avvio"
-          />
-        )}
-        <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
-          {fatti}/{step.length}
-        </span>
-      </button>
-
+    <div className="flex flex-wrap items-center gap-1">
       {/* LA NOTA SUL PROGETTO (27/11/2026): scritta dalla Proprietà nel
           preventivo; viola, col clic si legge (fuori dal pulsante che apre
           gli step: un pulsante non può stare dentro un altro) */}
@@ -945,10 +291,25 @@ function RigaProgetto({
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
         />
       </label>
-      </div>
+    </div>
+  );
+}
 
-      {espanso && (
-        <div className="space-y-1.5 border-t border-slate-100 bg-slate-50/70 px-3 py-1.5">
+/** Il progetto aperto: ore, canone, piano, campagna e gli step da lavorare. */
+export function DettaglioProgetto({ l }: { l: Lavoro }) {
+  const {
+    isAdmin,
+    approvato,
+    inviatoIl,
+    fattiSenzaTempo,
+    senzaOre,
+    avvio,
+    soloLettura,
+    gg,
+    inRitardo,
+  } = useStatoProgetto(l);
+  return (
+    <div className="space-y-1.5">
           <p className="text-[11px] text-slate-500">
             {l.scadenza
               ? `Da consegnare entro il ${fmtScadenza(l.scadenza)}`
@@ -1107,9 +468,7 @@ function RigaProgetto({
               </div>
             );
           })}
-        </div>
-      )}
-    </li>
+    </div>
   );
 }
 
@@ -1174,6 +533,9 @@ function RigaStep({
 
   const giuIlDito = (ev: React.PointerEvent) => {
     if (!lavorabile) return;
+    // (10/12/2026) senza un calendario a video (scheda cliente, Bacheca)
+    // non c'è dove lasciarlo: il trascinamento non parte proprio
+    if (!document.querySelector("[data-giorno]")) return;
     // sui pulsanti della riga il trascinamento non parte
     if ((ev.target as HTMLElement).closest("button,select,input,textarea")) return;
     trascino.current = {
