@@ -40,6 +40,7 @@ import { progettiInCorso } from "@/lib/step-in-corso";
 import { useRole } from "@/components/role-context";
 import { type AzioniCard } from "@/components/bacheca/card-bacheca";
 import { PopupProgetto } from "@/components/bacheca/popup-progetto";
+import { PopupCompito } from "@/components/bacheca/popup-compito";
 import { ColonnaDellaBacheca } from "@/components/bacheca/colonna-bacheca";
 import { CorsieDellaBacheca } from "@/components/bacheca/corsie-bacheca";
 import { RoadmapDellaBacheca } from "@/components/bacheca/roadmap-bacheca";
@@ -47,7 +48,8 @@ import { CalendarioDellaBacheca } from "@/components/bacheca/calendario-bacheca"
 import { FiltriDellaBacheca } from "@/components/bacheca/filtri-bacheca";
 import { EsitoDelloSpostamento } from "@/components/bacheca/esito-spostamento";
 
-/** Dove porta il clic su una card. */
+/** Dove porta il clic su una card fuori dalla Bacheca (la Panoramica della
+ *  scheda cliente). Sulla Bacheca il compito si apre nel suo popup. */
 export function hrefCard(c: CardBacheca): string | null {
   if (c.tipo === "compito") return `/calendario?apri=cp-${c.id}`;
   if (c.tipo === "comunicazione") return `/assistenza?apri=${c.id}`;
@@ -206,8 +208,22 @@ export function Bacheca({
     : undefined;
   const chiudiProgetto = useCallback(() => setProgettoAperto(""), []);
 
+  // 📋 IL POPUP DEL COMPITO (10/12/2026, richiesta dell'utente): il clic su
+  // un compito non porta più alla pagina Calendario, ma lo apre qui sopra
+  // (popup-compito.tsx). Anche qui si tiene solo l'id e il compito si
+  // rilegge dall'archivio a ogni disegno.
+  const [compitoAperto, setCompitoAperto] = useState("");
+  const compitoVisto = compitoAperto
+    ? compiti.find((c) => c.id === compitoAperto)
+    : undefined;
+  const chiudiCompito = useCallback(() => setCompitoAperto(""), []);
+
   const apri = useCallback(
     (card: CardBacheca) => {
+      if (card.tipo === "compito") {
+        setCompitoAperto(card.id);
+        return;
+      }
       const href = hrefCard(card);
       if (href) router.push(href);
       else setProgettoAperto(card.id);
@@ -285,11 +301,14 @@ export function Bacheca({
         <PopupProgetto lavoro={lavoroAperto} card={cardAperta} onChiudi={chiudiProgetto} />
       )}
 
+      {compitoVisto && <PopupCompito compito={compitoVisto} onChiudi={chiudiCompito} />}
+
       {inSospeso && (
         <EsitoDelloSpostamento
           esito={inSospeso.esito}
           card={inSospeso.card}
           onChiudi={() => setInSospeso(null)}
+          onApriCompito={setCompitoAperto}
         />
       )}
     </div>

@@ -141,7 +141,7 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
     await expect(popup).toHaveCount(0);
   });
 
-  test("compito: trascinato in In corso, riportato in Da fare, verso Fatto apre il calendario", async () => {
+  test("compito: trascinato in In corso, riportato in Da fare, verso Fatto apre il popup del compito", async () => {
     const c = d.compitoMio;
     await trascina(page, "Da fare", c.titolo, "In corso");
     await expect(card(page, "In corso", c.titolo)).toBeVisible();
@@ -152,10 +152,14 @@ test.describe.serial("A-V · Bacheca (Proprietà)", () => {
     await attendiColonna("compiti", c.id, "in_corso_dal", (v) => v == null, "deve tornare vuoto");
 
     await sposta(page, "Da fare", c.titolo, "Fatto");
-    const finestra = page.getByRole("dialog", { name: "Si fa da un'altra pagina" });
-    await finestra.getByRole("button", { name: "Apri il calendario" }).click();
-    await expect(page).toHaveURL(new RegExp(`/calendario\\?apri=cp-${c.id}`));
-    await apri(page, "/bacheca?q=E2E");
+    // (10/12/2026) si resta sulla Bacheca: si apre il popup del compito
+    const finestra = page.getByRole("dialog", { name: "Si conclude dal compito" });
+    await finestra.getByRole("button", { name: "Apri il compito" }).click();
+    const popup = page.getByRole("dialog", { name: c.titolo });
+    await expect(popup).toBeVisible();
+    await expect(page).toHaveURL(/\/bacheca/);
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
   });
 
   test("comunicazione: In corso e Fatto cambiano ticket.stato", async () => {

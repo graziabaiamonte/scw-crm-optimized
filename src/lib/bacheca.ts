@@ -685,11 +685,12 @@ export type EsitoSpostamento =
   | { tipo: "conferma"; messaggio: string; azione: () => void }
   /** non si sposta: il messaggio dice dove si fa */
   | { tipo: "rifiuto"; messaggio: string }
-  /** non si sposta da qui: si apre la pagina giusta (o la Sveglia) */
+  /** non si sposta da qui: si apre la pagina giusta, la scheda del cliente
+   *  («sveglia») o il popup del compito («compito») */
   | {
       tipo: "apri";
       href?: string;
-      evento?: "sveglia";
+      evento?: "sveglia" | "compito";
       id: string;
       messaggio?: string;
     };
@@ -737,14 +738,16 @@ export function spostamento(
   }
 
   if (card.tipo === "compito") {
-    // la conclusione chiede check-list e ore effettive: si fa dal calendario
+    // la conclusione chiede check-list e ore effettive: si fa dal popup del
+    // compito, sulla Bacheca stessa (10/12/2026: prima si andava al
+    // calendario, un cambio di pagina inatteso)
     if (verso === "fatto")
       return {
         tipo: "apri",
-        href: `/calendario?apri=cp-${card.id}`,
+        evento: "compito",
         id: card.id,
         messaggio:
-          "Un compito si conclude dal calendario, con la check-list e le ore effettive.",
+          "Un compito si conclude con la check-list e le ore effettive: apri il compito per completarlo.",
       };
     // Da fare ↔ In corso, e fuori da Fatto (riapre il compito)
     return {
