@@ -205,6 +205,13 @@ export function sezioniPredefinite(livello: Role): SezioneCrm[] {
  * A quale sezione appartiene un indirizzo del CRM.
  * `null` = pagina non classificata (schede cliente, stampe, utilità): non si
  * blocca ciò che non si sa riconoscere.
+ *
+ * ⚠️ LA SCHEDA CLIENTE /vendita/<id> RESTA `null` (09/12/2026, task B8):
+ * segue la sezione Aziende, ma NON qui. Gli operativi di partenza non hanno
+ * la sezione Aziende e aprono /vendita/<id> dai link di notifiche e
+ * ricerca: con il blocco di AppShell perderebbero la pagina intera. La
+ * decide invece la pagina stessa con `schedaClienteCompleta`: chi ha
+ * Aziende vede tutte le schede, gli altri solo quelle di lavoro.
  */
 export function sezioneDaPercorso(percorso: string): SezioneCrm | null {
   if (percorso === "/") return "oggi";
@@ -228,4 +235,27 @@ export function navDaSezioni(sezioni: SezioneCrm[]): NavItem[] {
   return SEZIONI.filter(
     (s) => s.key !== "calendario" && sezioni.includes(s.key),
   ).map((s) => s.nav);
+}
+
+/**
+ * CHI VEDE I SOLDI (09/12/2026, task B3 del piano «stile Jira»): prezzi,
+ * costi, fatturato e margini li vedono solo Amministrazione e Proprietà.
+ * Finora la regola era scritta a mano in ogni pagina
+ * (`role === "admin" || role === "responsabile"`); da qui in avanti si usa
+ * questa, e le copie vecchie si sostituiscono una alla volta (task I3).
+ */
+export function vedeEconomia(role: Role): boolean {
+  return role === "admin" || role === "responsabile";
+}
+
+/**
+ * LA SCHEDA CLIENTE SEGUE LA SEZIONE AZIENDE (09/12/2026, task B8). Chi
+ * ha la sezione Aziende vede tutte le schede (anagrafica, preventivi,
+ * documenti…); chi non ce l'ha (gli operativi di partenza) arriva comunque
+ * dalle notifiche e vede solo Panoramica, Attività e Progetti, senza i
+ * dati dell'anagrafica. Vedi `sezioneDaPercorso` per il perché non si
+ * blocca la pagina intera.
+ */
+export function schedaClienteCompleta(permesse: SezioneCrm[]): boolean {
+  return permesse.includes("aziende");
 }

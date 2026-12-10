@@ -35,7 +35,7 @@ export function filtriAttivi(f: FiltriBacheca): boolean {
   return (
     f.soloMiei ||
     !!f.persona ||
-    !!f.cliente ||
+    (Array.isArray(f.cliente) ? f.cliente.length > 0 : !!f.cliente) ||
     f.tipi.length !== FILTRI_VUOTI.tipi.length ||
     !!f.priorita ||
     !!f.testo.trim() ||
@@ -97,7 +97,7 @@ export function FiltriDellaBacheca({
         <div className="w-52">
           <ComboRicerca
             ariaLabel="Cliente"
-            valore={filtri.cliente}
+            valore={Array.isArray(filtri.cliente) ? (filtri.cliente[0] ?? "") : filtri.cliente}
             opzioni={clienti}
             onChange={(id) => onFiltri({ cliente: id })}
             placeholder="Cliente…"

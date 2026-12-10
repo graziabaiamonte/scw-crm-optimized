@@ -92,8 +92,11 @@ export type FiltriBacheca = {
   soloMiei: boolean;
   /** "" = tutti; altrimenti l'id della persona (anche se stessi) */
   persona: string;
-  /** id dell'azienda, oppure "" per tutte */
-  cliente: string;
+  /** id dell'azienda, oppure "" per tutte. Un ELENCO di id quando la
+   *  bacheca sta nella scheda cliente con «Includi le società del gruppo»
+   *  acceso (09/12/2026, task B4): l'indirizzo della pagina /bacheca ne
+   *  scrive e ne legge sempre uno solo. */
+  cliente: string | string[];
   tipi: TipoCard[];
   priorita: Priorita | "";
   testo: string;
@@ -151,7 +154,8 @@ export function urlDaFiltri(f: FiltriBacheca): string {
   const sp = new URLSearchParams();
   if (f.soloMiei) sp.set("mie", "1");
   if (f.persona && !f.soloMiei) sp.set("persona", f.persona);
-  if (f.cliente) sp.set("cliente", f.cliente);
+  const cliente = Array.isArray(f.cliente) ? f.cliente[0] : f.cliente;
+  if (cliente) sp.set("cliente", cliente);
   if (f.tipi.length && f.tipi.length < TUTTI_I_TIPI.length)
     sp.set("tipi", TUTTI_I_TIPI.filter((t) => f.tipi.includes(t)).join(","));
   if (f.priorita) sp.set("priorita", f.priorita);
@@ -207,7 +211,7 @@ export function colonnaProgetto(l: Lavoro): {
   return { colonna: iniziato ? "in_corso" : "da_fare", iniziato };
 }
 
-function cardProgetto(l: Lavoro): CardBacheca {
+export function cardProgetto(l: Lavoro): CardBacheca {
   const step = stepDi(l);
   const fatti = step.filter((s) => s.fatto).length;
   const { colonna, iniziato } = colonnaProgetto(l);
@@ -264,7 +268,7 @@ export function colonnaCompito(c: Compito): ColonnaBacheca {
   return c.inCorsoDal ? "in_corso" : "da_fare";
 }
 
-function cardCompito(c: Compito): CardBacheca {
+export function cardCompito(c: Compito): CardBacheca {
   const ids = [c.assegnatoA, ...(c.ancheA ?? [])].filter(Boolean) as string[];
   const nomi = [c.assegnatoNome, ...(c.ancheNomi ?? [])].filter(
     Boolean,
@@ -345,7 +349,7 @@ export function cardVisibili(params: {
 }): CardBacheca[] {
   const { lavori, compiti, tickets, gruppi, io, vedeTutto } = params;
   const adesso = params.adesso ?? new Date();
-  const orizzonte = adesso.getTime() + GIORNI_ORIZZONTE_COMPITI * GIORNO;
+  const orizzonte = orizzonteCompiti(adesso);
   const card: CardBacheca[] = [];
   // I MEMBRI DEI GRUPPI UNA VOLTA SOLA (09/12/2026): con ~550 progetti
   // aperti `membriTotali` (che scende nei sottogruppi) veniva rifatto per
@@ -353,11 +357,8 @@ export function cardVisibili(params: {
   const membriDi = params.membriDi ?? memoMembri(gruppi);
 
   lavori.forEach((l) => {
-    if ((l.sezioni?.length ?? 0) === 0) return;
+    if (!progettoInBacheca(l, adesso)) return;
     if (!vedeTutto && !puoVedereProgetto(l, io, membriDi)) return;
-    // i giri dei mesi lontani restano fuori finché non si apre la loro
-    // finestra, come nella sveglia (quelli già chiusi si vedono comunque)
-    if (!progettoChiuso(l) && !finestraAperta(l, adesso)) return;
     card.push(cardProgetto(l));
   });
 
@@ -368,8 +369,7 @@ export function cardVisibili(params: {
         (c.ancheA ?? []).includes(io.id) ||
         (!c.assegnatoA && c.creatoDaId === io.id));
     if (!mio && !vedeTutto) return;
-    if (!c.fatto && !c.inCorsoDal && new Date(c.entroData).getTime() > orizzonte)
-      return;
+    if (!compitoInBacheca(c, orizzonte)) return;
     card.push(cardCompito(c));
   });
 
@@ -379,6 +379,32 @@ export function cardVisibili(params: {
   });
 
   return card;
+}
+
+// ── CHI ENTRA IN BACHECA (09/12/2026, task B1/B7) ─────────────────────────
+// Le due regole «quali progetti e quali compiti contano adesso», tolte da
+// `cardVisibili` e rese pubbliche: le usano anche la scheda cliente
+// (Panoramica) e la colonna «Attività aperte» dell'elenco Aziende, così un
+// numero è lo stesso dappertutto. Non guardano chi sei: quello resta in
+// `cardVisibili`.
+
+/** Il progetto sta in bacheca: ha degli step, e il suo giro è già aperto
+ *  (i giri dei mesi lontani restano fuori finché non si apre la loro
+ *  finestra, come nella sveglia; quelli già chiusi si vedono comunque). */
+export function progettoInBacheca(l: Lavoro, adesso: Date = new Date()): boolean {
+  if ((l.sezioni?.length ?? 0) === 0) return false;
+  return progettoChiuso(l) || finestraAperta(l, adesso);
+}
+
+/** Fin dove arrivano i compiti ancora da fare (millisecondi). */
+export function orizzonteCompiti(adesso: Date = new Date()): number {
+  return adesso.getTime() + GIORNI_ORIZZONTE_COMPITI * GIORNO;
+}
+
+/** Il compito sta in bacheca: le copie lontane delle serie no, a meno che
+ *  qualcuno le abbia già prese in mano o concluse. */
+export function compitoInBacheca(c: Compito, orizzonte: number): boolean {
+  return c.fatto || !!c.inCorsoDal || new Date(c.entroData).getTime() <= orizzonte;
 }
 
 /** `membriTotali` con il risultato tenuto da parte per ogni gruppo. */
@@ -404,10 +430,17 @@ export function filtraCard(
 ): CardBacheca[] {
   const limiteFatto = adesso.getTime() - GIORNI_FATTO * GIORNO;
   const testo = f.testo.trim().toLowerCase();
+  const clienti = Array.isArray(f.cliente)
+    ? f.cliente.length
+      ? new Set(f.cliente)
+      : null
+    : f.cliente
+      ? new Set([f.cliente])
+      : null;
   return card
     .filter((c) => f.tipi.includes(c.tipo))
     .filter((c) => !f.persona || c.personeIds.includes(f.persona))
-    .filter((c) => !f.cliente || c.clienteId === f.cliente)
+    .filter((c) => !clienti || (!!c.clienteId && clienti.has(c.clienteId)))
     .filter((c) => !f.priorita || c.priorita === f.priorita)
     .filter(
       (c) =>

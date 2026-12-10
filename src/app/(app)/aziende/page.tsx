@@ -2,8 +2,9 @@
 
 // AZIENDE — lista tabellare stile vtenext sull'anagrafica aziende
 // (il record è il Contatto attuale; la classificazione è la "relazione").
-import { useState } from "react";
-import { Building2, Plus, X, ArrowLeft } from "lucide-react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { Building2, Plus, X, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useRole } from "@/components/role-context";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
 import { SchedaAzienda } from "@/components/scheda-azienda";
@@ -31,6 +32,11 @@ import { ComboRicerca } from "@/components/combo-ricerca";
 import { BadgeTipo, SceltaTipo, ETICHETTA_TIPO } from "@/components/tipo-relazione";
 import { cn } from "@/lib/utils";
 import { SceltaAree, erroreAree } from "@/components/scelta-aree";
+import { useLavori } from "@/lib/lavori-store";
+import { useCompiti } from "@/lib/compiti-store";
+import { useTickets } from "@/lib/tickets-store";
+import { useProgettoSospeso } from "@/lib/sospensioni";
+import { attivitaApertePerAzienda } from "@/lib/collegati-cliente";
 import {
   AvvisoAziendeSimili,
   useControlloDoppioni,
@@ -69,7 +75,35 @@ export default function AziendePage() {
 
   // Fornitori visibili solo a referente + capo (regola confermata).
   const zone = zoneVisibili(role);
-  const righe = contatti.filter((c) => zone.includes(relazioneDi(c)));
+  // I FILTRI RAPIDI (09/12/2026, task B7, mock 6): «Solo clienti»,
+  // «Fornitori», «Partner». Uno alla volta; un secondo clic lo toglie. Il
+  // chip Fornitori c'è solo per chi vede quella zona.
+  const [soloZona, setSoloZona] = useState<Relazione | null>(null);
+  const righe = contatti.filter(
+    (c) =>
+      zone.includes(relazioneDi(c)) && (!soloZona || relazioneDi(c) === soloZona),
+  );
+  const chipZone = (
+    [
+      ["cliente", "Solo clienti"],
+      ["fornitore", "Fornitori"],
+      ["partner", "Partner"],
+    ] as [Relazione, string][]
+  ).filter(([z]) => zone.includes(z));
+
+  // LE ATTIVITÀ APERTE per azienda (09/12/2026, task B7): progetti, compiti
+  // e comunicazioni non in «Fatto», con le regole della Bacheca. Si
+  // calcolano UNA volta per tutte le aziende, scorrendo ogni archivio una
+  // volta sola (vedi `attivitaApertePerAzienda`), non riga per riga.
+  const lavori = useLavori();
+  const compiti = useCompiti();
+  const tickets = useTickets();
+  const sospeso = useProgettoSospeso();
+  const aperte = useMemo(
+    () => attivitaApertePerAzienda({ lavori, compiti, tickets }, contatti, sospeso),
+    [lavori, compiti, tickets, contatti, sospeso],
+  );
+  const massimoAperte = Math.max(1, ...righe.map((r) => aperte.get(r.id) ?? 0));
   // Numero progressivo: assegnato su TUTTE le aziende (non solo su quelle che
   // questo ruolo vede), così il numero di un'azienda è sempre lo stesso.
   const numeri = useNumeri("aziende", contatti);
@@ -98,6 +132,30 @@ export default function AziendePage() {
           {r.azienda || r.nome}
         </button>
       ),
+    },
+    {
+      key: "aperte",
+      label: "Attività aperte",
+      // ordinando, chi ha più lavoro aperto sale in cima
+      ordina: (r) => aperte.get(r.id) ?? 0,
+      render: (r) => {
+        const n = aperte.get(r.id) ?? 0;
+        if (n === 0) return <span className="text-slate-300">0</span>;
+        return (
+          <span
+            className="inline-flex items-center gap-2"
+            title="Progetti, compiti e comunicazioni non ancora in «Fatto»"
+          >
+            <b className="w-7 text-right text-sm font-semibold tabular-nums text-slate-800">
+              {n}
+            </b>
+            <span
+              className="h-1.5 rounded-full bg-teal-600"
+              style={{ width: `${Math.max(4, Math.round((n / massimoAperte) * 96))}px` }}
+            />
+          </span>
+        );
+      },
     },
     // IL TIPO (10/10/2026, richiesta dell'utente): cliente, fornitore,
     // partner o prospect, a colpo d'occhio
@@ -254,13 +312,22 @@ export default function AziendePage() {
       {/* O l'elenco O la scheda: aperta un'azienda, la lista generale sparisce. */}
       {aperta ? (
         <>
-          <button
-            type="button"
-            onClick={() => setApertaId(null)}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"
-          >
-            <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
-          </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setApertaId(null)}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"
+            >
+              <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
+            </button>
+            {/* la scheda cliente «tutto in uno» (09/12/2026, Fase B) */}
+            <Link
+              href={`/vendita/${aperta.id}?ritorno=/aziende`}
+              className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
+            >
+              Apri la scheda completa <ArrowUpRight className="h-4 w-4" />
+            </Link>
+          </div>
           <SchedaAzienda
             contatto={aperta}
             tutte={contatti}
@@ -268,6 +335,25 @@ export default function AziendePage() {
           />
         </>
       ) : (
+        <>
+        <div className="flex flex-wrap items-center gap-2">
+          {chipZone.map(([z, etichetta]) => (
+            <button
+              key={z}
+              type="button"
+              onClick={() => setSoloZona((v) => (v === z ? null : z))}
+              aria-pressed={soloZona === z}
+              className={cn(
+                "rounded-full border px-3 py-1 text-xs font-medium",
+                soloZona === z
+                  ? "border-slate-900 bg-slate-900 text-white"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50",
+              )}
+            >
+              {etichetta}
+            </button>
+          ))}
+        </div>
         <ListaTabella
           righe={righe}
           colonne={colonne}
@@ -275,6 +361,7 @@ export default function AziendePage() {
           onElimina={(r) => removeContatto(r.id)}
           vuoto="Nessuna azienda. Tocca Crea o importa da Excel dalla pagina Vendita."
         />
+        </>
       )}
     </div>
   );

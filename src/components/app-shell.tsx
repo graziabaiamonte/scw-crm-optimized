@@ -38,17 +38,15 @@ import { useSincronizzazione } from "@/lib/sincronizzazione";
 import { ControlloCollegamentiGiornaliero } from "@/components/salute-collegamenti";
 import {
   useGruppi,
-  sezioniDiPersona,
   livelloDiPersona,
   gruppoPrincipaleDiPersona,
 } from "@/lib/gruppi-store";
+import { useSezioniPermesse } from "@/components/sezioni-permesse";
 import {
   navFor,
   navDaSezioni,
   sezioneDaPercorso,
-  sezioniDaNav,
   SEZIONE_LABELS,
-  TUTTE_LE_SEZIONI,
   CALENDARIO,
   ROLE_LABELS,
   CAPABILITY_LABELS,
@@ -106,14 +104,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const gruppi = useGruppi();
   const chiSeiOra = useChiSei();
   // Il passepartout della Proprietà apre tutto, senza guardare il gruppo.
-  const tuttoAperto =
-    !!chiSeiOra?.accessoTotale &&
-    livelloDiPersona(gruppi, chiSeiOra.id) === "admin";
-  const sezioni = tuttoAperto
-    ? TUTTE_LE_SEZIONI
-    : chiSeiOra
-      ? sezioniDiPersona(gruppi, chiSeiOra.id)
-      : [];
+  // (09/12/2026, task B8: il calcolo sta in sezioni-permesse.ts, perché
+  // serve anche alla scheda cliente)
+  const { tuttoAperto, sezioni, permesse: sezioniPermesse } =
+    useSezioniPermesse();
   const navDelGruppo =
     sezioni.length > 0 ? navDaSezioni(sezioni) : navFor(role, capabilities);
   // LA BACHECA (09/12/2026, piano «stile Jira», task A8): per tutti, subito
@@ -149,8 +143,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // record si arriva anche dai link delle notifiche. Qui la pagina viene
   // sostituita da un avviso, così la notifica resta leggibile ma il contenuto
   // no e l'amministratore può decidere se cambiare il gruppo alla persona.
-  const sezioniPermesse =
-    sezioni.length > 0 ? sezioni : sezioniDaNav(nav);
   const sezioneCorrente = sezioneDaPercorso(pathname);
   const senzaPermesso =
     sezioneCorrente != null && !sezioniPermesse.includes(sezioneCorrente);

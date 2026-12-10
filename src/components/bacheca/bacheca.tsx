@@ -6,8 +6,8 @@
 // tutte in lib/bacheca.ts (in che colonna va una card, chi la vede, cosa
 // succede spostandola): qui ci sono solo lo schermo e i gesti.
 //
-// La usa la pagina /bacheca, e la userà la scheda del cliente (scheda
-// «Attività», task B4) con il cliente fissato e la vista compatta.
+// La usano la pagina /bacheca e la scheda del cliente (scheda «Attività»,
+// task B4) con il cliente fissato e la vista compatta.
 //
 // PRESTAZIONI: la Proprietà vede ~550 progetti aperti più compiti e
 // comunicazioni. Le card si calcolano una volta quando cambia un archivio
@@ -57,8 +57,9 @@ export function Bacheca({
 }: {
   filtri: FiltriBacheca;
   onFiltri: (patch: Partial<FiltriBacheca>) => void;
-  /** nella scheda di un cliente: solo le sue card, filtro nascosto */
-  bloccaCliente?: string;
+  /** nella scheda di un cliente: solo le sue card, filtro nascosto. Un
+   *  elenco quando la scheda include le società del gruppo (task B4). */
+  bloccaCliente?: string | string[];
   /** meno spazio attorno (dentro un'altra pagina) */
   compatta?: boolean;
 }) {

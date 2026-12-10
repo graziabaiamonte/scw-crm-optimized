@@ -4,13 +4,18 @@
 // mostra la stessa scheda che si apre dall'elenco Aziende.
 // Se ci si arriva da un'altra pagina (es. dal preventivo che stai preparando)
 // il link porta un `?ritorno=…`: il pulsante in alto riporta lì.
+//
+// LA SCHEDA CLIENTE «TUTTO IN UNO» (09/12/2026, task B2 del piano «stile
+// Jira»): l'indirizzo è lo stesso, ma sopra l'anagrafica ci sono le schede
+// (Panoramica, Attività, Progetti… e Dati, che è la scheda di prima).
+// Tutto sta in components/scheda-cliente.
 import { Suspense } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useContatti } from "@/lib/contatti-store";
 import { useContestoAttivo } from "@/lib/contesto-store";
-import { SchedaAzienda } from "@/components/scheda-azienda";
+import { SchedaCliente } from "@/components/scheda-cliente/scheda-cliente";
 
 // I parametri dell'indirizzo (?ritorno=…) richiedono il contorno Suspense.
 export default function ProfiloContattoPage() {
@@ -52,7 +57,7 @@ function Profilo() {
       </Link>
       {c ? (
         // anche la X della scheda riporta da dove sei arrivato
-        <SchedaAzienda
+        <SchedaCliente
           contatto={c}
           tutte={contatti}
           onChiudi={() => router.push(tornaA)}

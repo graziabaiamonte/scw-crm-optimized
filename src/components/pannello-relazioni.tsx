@@ -22,6 +22,7 @@ import {
   Euro,
   Sparkles,
   TrendingUp,
+  FolderKanban,
 } from "lucide-react";
 import { useSituazioni } from "@/lib/situazioni-store";
 import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
@@ -37,18 +38,16 @@ import {
   TIPO_COSTO_LABELS,
   type TipoCosto,
 } from "@/lib/costi-store";
-import { usePersone } from "@/lib/persone-store";
-import { useTickets, STATO_TICKET_LABELS } from "@/lib/tickets-store";
-import {
-  usePiani,
-  STATO_PIANO_LABELS,
-} from "@/lib/piani-store";
-import { etichettaMese } from "@/lib/lavori-store";
+import { STATO_TICKET_LABELS } from "@/lib/tickets-store";
+import { STATO_PIANO_LABELS } from "@/lib/piani-store";
+import { etichettaMese, titoloProgetto } from "@/lib/lavori-store";
 import {
   useArchivioPreventivi,
   statoPreventivo,
   STATO_PREV_LABELS,
 } from "@/lib/archivio-preventivi-store";
+import { useCollegatiCliente, progettiAperti } from "@/lib/collegati-cliente";
+import { useProgettoSospeso } from "@/lib/sospensioni";
 import {
   useDocumenti,
   addDocumento,
@@ -60,6 +59,7 @@ import { getContatto } from "@/lib/contatti-store";
 import { CercaSharepoint } from "@/components/cerca-sharepoint";
 
 type ChiaveVoce =
+  | "progetti"
   | "opportunita"
   | "piani"
   | "contatti"
@@ -79,11 +79,8 @@ export function PannelloRelazioni() {
   // LA SITUAZIONE DEL CLIENTE (16/11/2026): il collegamento alla sua
   // analisi in Report, per Proprietà e Marketing, se c'è
   const situazioni = useSituazioni();
-  const persone = usePersone();
-  const tickets = useTickets();
   const preventivi = useArchivioPreventivi();
   const documenti = useDocumenti();
-  const piani = usePiani();
   const costi = useCosti();
   const opportunita = useOpportunita();
   const interazioni = useTutteInterazioni();
@@ -91,16 +88,27 @@ export function PannelloRelazioni() {
   const [suMobile, setSuMobile] = useState(false);
   const [collega, setCollega] = useState(false);
 
+  // Contatti, ticket e preventivi vivono sull'AZIENDA: se sto guardando un
+  // preventivo o un ticket, valgono quelli della sua azienda.
+  const aziendaId = !contesto
+    ? undefined
+    : contesto.tipo === "azienda"
+      ? contesto.id
+      : contesto.aziendaId;
+  // TUTTO CIÒ CHE È DELL'AZIENDA (09/12/2026, task B6): progetti,
+  // contatti, comunicazioni, preventivi e piani arrivano da `collegatiA`,
+  // la stessa raccolta della scheda cliente: così i numeri qui e quelli
+  // delle schede sono sempre uguali (prima ogni voce aveva il suo filtro, e
+  // i record legati solo per nome non si contavano).
+  const collegati = useCollegatiCliente(aziendaId ?? "", false);
+  const sospeso = useProgettoSospeso();
+
   if (!contesto) return null;
 
   // I COSTI sono soldi: li vede solo la Proprietà/Amministrazione, come i
   // prezzi. E vivono sulla scheda AZIENDA, dove il Rendiconto li attribuisce.
   const vedeCosti = role === "admin" || role === "responsabile";
 
-  // Contatti, ticket e preventivi vivono sull'AZIENDA: se sto guardando un
-  // preventivo o un ticket, valgono quelli della sua azienda.
-  const aziendaId =
-    contesto.tipo === "azienda" ? contesto.id : contesto.aziendaId;
   // Il nome dell'azienda = la sua cartella su «Progetti Attivi»: lo
   // sfoglia-documenti parte da lì (25/08/2026)
   const aziendaScheda = aziendaId ? getContatto(aziendaId) : undefined;
@@ -137,6 +145,9 @@ export function PannelloRelazioni() {
   })();
 
   const dati = {
+    // I PROGETTI APERTI dell'azienda (09/12/2026, task B6): il clic apre
+    // la scheda Progetti del cliente
+    progetti: aziendaId ? progettiAperti(collegati.progetti, sospeso) : [],
     // LE OPPORTUNITÀ (09/09/2026): sul contatto le sue, sull'azienda tutte
     // quelle dei suoi contatti (e le sue proprie). Il click porta alla
     // timeline nel calendario vendite.
@@ -146,32 +157,20 @@ export function PannelloRelazioni() {
         : contesto.tipo === "azienda"
           ? opportunitaDi(opportunita, { aziendaId: contesto.id })
           : [],
-    contatti: aziendaId
-      ? persone.filter((p) => p.aziendaId === aziendaId)
-      : [],
+    contatti: collegati.persone,
     aziende: aziendeDelServizio,
-    assistenza: aziendaId
-      ? tickets.filter((t) => t.aziendaId === aziendaId)
-      : [],
+    assistenza: collegati.comunicazioni,
     // Su un preventivo NON si conta se stesso: sarebbe la scheda che rimanda
     // a sé. Restano gli ALTRI preventivi della stessa azienda.
     preventivi: servizioCodice
       ? preventiviDelServizio
-      : aziendaId
-        ? preventivi.filter(
-            (p) =>
-              p.contattoId === aziendaId &&
-              !(contesto.tipo === "preventivo" && p.id === contesto.id),
-          )
-        : [],
+      : collegati.preventivi.filter(
+          (p) => !(contesto.tipo === "preventivo" && p.id === contesto.id),
+        ),
     // I PIANI MENSILI dell'azienda: la pagina dei piani non sta nel menù, si
     // arriva da qui (o dal giro nella sveglia). La vista di tutti i clienti
     // insieme sarà un report, non una voce di menù.
-    piani: aziendaId
-      ? piani
-          .filter((x) => x.clienteId === aziendaId)
-          .sort((a, b) => a.mese.localeCompare(b.mese))
-      : [],
+    piani: [...collegati.piani].sort((a, b) => a.mese.localeCompare(b.mese)),
     // i documenti sono di QUESTA scheda, non dell'azienda
     documenti: documenti.filter(
       (d) => d.tipo === contesto.tipo && d.contestoId === contesto.id,
@@ -195,6 +194,13 @@ export function PannelloRelazioni() {
   };
   const voci: Voce[] = (
     [
+      {
+        key: "progetti",
+        label: "Progetti",
+        icon: FolderKanban,
+        n: dati.progetti.length,
+        mostra: !!aziendaId,
+      },
       {
         key: "opportunita",
         label: "Opportunità",
@@ -351,6 +357,27 @@ export function PannelloRelazioni() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Tutte le relazioni
           </button>
+
+          {aperta === "progetti" && aziendaId && (
+            <Elenco vuoto="Nessun progetto aperto per questa azienda.">
+              {[
+                <Voce
+                  key="tutti"
+                  titolo="Apri la scheda Progetti →"
+                  sotto="Tutti i progetti del cliente, con gli step"
+                  onApri={() => vai(`/vendita/${aziendaId}?scheda=progetti`)}
+                />,
+                ...dati.progetti.map((l) => (
+                  <Voce
+                    key={l.id}
+                    titolo={titoloProgetto({ ...l, cliente: undefined })}
+                    sotto={`${l.scadenza ? `scade ${fmtData(l.scadenza)}` : "senza scadenza"}`}
+                    onApri={() => vai(`/vendita/${aziendaId}?scheda=progetti`)}
+                  />
+                )),
+              ]}
+            </Elenco>
+          )}
 
           {aperta === "opportunita" && (
             <Elenco vuoto="Nessuna opportunità: si apre dal diario del contatto o dal calendario vendite.">
@@ -746,7 +773,7 @@ function PannelloCosti({
 }
 
 // Un documento: si apre su SharePoint, non è una copia dentro al CRM.
-function RigaDocumento({ d }: { d: Documento }) {
+export function RigaDocumento({ d }: { d: Documento }) {
   return (
     <li className="rounded-lg border border-slate-200 p-2">
       <a
