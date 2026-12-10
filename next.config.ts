@@ -16,6 +16,25 @@ import type { NextConfig } from "next";
 // di Nominatim e Overpass. Tutto il resto passa dal nostro server.
 
 const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+
+// 🧪 QUESTO BRANCH VA SOLO SUL DATABASE DI PROVA (10/12/2026).
+// Sul branch «optimized-structure» il CRM non deve mai collegarsi al
+// database vero: qualunque comando di Next (dev, build, start, anche
+// «npx next dev» o una build su Vercel) si ferma subito se l'indirizzo
+// Supabase non è quello del progetto di prova. Le variabili arrivano da
+// .env.prova tramite scripts/dev-prova.mjs (npm run dev / build / start).
+// Da oggi questo codice vive nella repo scw-crm-optimized (dove il branch
+// è diventato «main»), separata da quella del CRM vero.
+// ATTENZIONE: se un giorno questo codice tornerà nel CRM vero, il blocco
+// va tolto prima, altrimenti il CRM vero smette di partire.
+const PROGETTO_DI_PROVA = "qqwqrbqkvuarlbzovqcv";
+if (new URL(supabase || "http://vuoto").hostname !== `${PROGETTO_DI_PROVA}.supabase.co`) {
+  throw new Error(
+    `Questo branch funziona solo con il database di prova (${PROGETTO_DI_PROVA}). ` +
+      `Indirizzo Supabase trovato: «${supabase || "nessuno"}». Avvia con «npm run dev» (legge .env.prova).`,
+  );
+}
+
 const supabaseWs = supabase.replace(/^https:/, "wss:");
 
 const fontiFidate = [

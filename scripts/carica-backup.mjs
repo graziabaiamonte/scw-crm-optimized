@@ -22,6 +22,12 @@ const { RIPRISTINO_CONN: conn, RIPRISTINO_URL: url, RIPRISTINO_KEY: key } = proc
 if (!file || !chiave || !conn || !url || !key)
   throw new Error("Uso: RIPRISTINO_CONN=… RIPRISTINO_URL=… RIPRISTINO_KEY=… node scripts/carica-backup.mjs <file> <chiave>");
 
+// 🧪 (10/12/2026) Sul branch «optimized-structure» si lavora solo sul
+// database di prova: lo script si ferma se la connessione non è quella.
+const PROGETTO_DI_PROVA = "qqwqrbqkvuarlbzovqcv";
+if (!conn.includes(PROGETTO_DI_PROVA) || new URL(url).hostname !== `${PROGETTO_DI_PROVA}.supabase.co`)
+  throw new Error(`Su questo branch RIPRISTINO_CONN e RIPRISTINO_URL devono puntare al database di prova (${PROGETTO_DI_PROVA})`);
+
 const dati = fs.readFileSync(file);
 if (dati.subarray(0, 6).toString() !== "CRMBK1") throw new Error("Non è una copia del CRM");
 const d = createDecipheriv("aes-256-gcm", Buffer.from(chiave, "base64"), dati.subarray(6, 18));

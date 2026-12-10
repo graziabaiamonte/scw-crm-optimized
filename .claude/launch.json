@@ -2,27 +2,15 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "crm-scalaweb",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev"],
-      "port": 3002
-    },
-    {
-      "name": "crm-prod",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "start"],
-      "port": 3002
-    },
-    {
       "name": "crm-prova",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev:prova"],
+      "runtimeArgs": ["run", "dev"],
       "port": 3012
     },
     {
-      "name": "crm-anteprima",
-      "runtimeExecutable": "npx",
-      "runtimeArgs": ["next", "dev", "-p", "3012"],
+      "name": "crm-prova-prod",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "start"],
       "port": 3012
     }
   ]

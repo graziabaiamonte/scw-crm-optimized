@@ -16,6 +16,11 @@ import { fileURLToPath } from "node:url";
 
 const conn = process.env.RIPRISTINO_CONN;
 if (!conn) throw new Error("Manca RIPRISTINO_CONN (la stringa di connessione del DB NUOVO)");
+
+// 🧪 (10/12/2026) Sul branch «optimized-structure» si lavora solo sul
+// database di prova: lo script si ferma se la connessione non è quella.
+const PROGETTO_DI_PROVA = "qqwqrbqkvuarlbzovqcv";
+if (!conn.includes(PROGETTO_DI_PROVA)) throw new Error(`Su questo branch RIPRISTINO_CONN deve puntare al database di prova (${PROGETTO_DI_PROVA})`);
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "supabase", "schema");
 const num = (f) => {
   const m = /^(\d+)(b?)/.exec(f);
