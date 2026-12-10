@@ -142,14 +142,36 @@ export function FiltriDellaBacheca({
         className="w-40 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
       />
 
-      <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
-        <input
-          type="checkbox"
-          checked={filtri.corsie}
-          onChange={(e) => onFiltri({ corsie: e.target.checked })}
-        />
-        Raggruppa per cliente
-      </label>
+      {/* COME SI GUARDA (10/12/2026, task D3): era la sola casella
+          «Raggruppa per cliente»; ora tre modi, uno alla volta. «Per mese»
+          è la roadmap dei progetti del Report con gli stessi filtri. */}
+      <div
+        role="group"
+        aria-label="Vista"
+        className="ml-1 flex overflow-hidden rounded-md border border-slate-200 text-xs"
+      >
+        {(
+          [
+            ["colonne", "Colonne", !filtri.corsie && !filtri.mesi, { corsie: false, mesi: false }],
+            ["corsie", "Per cliente", filtri.corsie && !filtri.mesi, { corsie: true, mesi: false }],
+            ["mesi", "Per mese", filtri.mesi, { corsie: false, mesi: true }],
+          ] as const
+        ).map(([chiave, nome, attiva, patch]) => (
+          <button
+            key={chiave}
+            type="button"
+            aria-pressed={attiva}
+            onClick={() => onFiltri(patch)}
+            className={
+              attiva
+                ? "bg-slate-900 px-2 py-1 font-medium text-white"
+                : "bg-white px-2 py-1 text-slate-600 hover:bg-slate-50"
+            }
+          >
+            {nome}
+          </button>
+        ))}
+      </div>
 
       {filtriAttivi(filtri) && (
         <button
@@ -158,6 +180,7 @@ export function FiltriDellaBacheca({
             onFiltri({
               ...FILTRI_VUOTI,
               corsie: filtri.corsie,
+              mesi: filtri.mesi,
               // il cliente fisso della scheda non si azzera
               cliente: nascondiCliente ? filtri.cliente : "",
             })

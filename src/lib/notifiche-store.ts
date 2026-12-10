@@ -193,7 +193,59 @@ export const fuoriDallaCampana = (n: Notifica) =>
 export const eComunicazione = (n: Notifica) =>
   n.tipo === "ticket" && /^\/assistenza\?apri=/.test(n.href ?? "");
 
-/** `quali`: solo le notifiche di quello stiker (campana o comunicazioni). */
+/**
+ * 🗂️ LE SCHEDE DELLA CAMPANA (10/12/2026, piano «stile Jira», task H1:
+ * «avvisi in un posto solo»). Ogni notifica cade in una scheda sola:
+ *  · Comunicazioni → quelle dello stiker 📣 (`eComunicazione`, la regola è
+ *    una sola: lo stiker resta, come scorciatoia già filtrata);
+ *  · Scadenze → gli avvisi automatici con una data di mezzo (scadenza di un
+ *    progetto, rinnovi nati da un contratto, decisioni sui contratti in
+ *    scadenza) e tutto ciò che porta a /scadenze o allo scadenziario;
+ *  · Vendite → preventivi, aziende, contatti, prodotti, e ciò che porta alle
+ *    loro pagine;
+ *  · Produzione → tutto il resto: progetti, compiti, eventi, note, piani
+ *    mensili, «ti ha aggiunto a…». È anche il ripiego per i tipi nuovi.
+ * Si decide da `tipo`, `chiave` e `href`, senza campi nuovi né SQL.
+ */
+export type CategoriaAvviso = "produzione" | "vendite" | "comunicazioni" | "scadenze";
+
+export const CATEGORIE_AVVISO: CategoriaAvviso[] = [
+  "produzione",
+  "vendite",
+  "comunicazioni",
+  "scadenze",
+];
+
+export const CATEGORIA_AVVISO_LABELS: Record<CategoriaAvviso, string> = {
+  produzione: "Produzione",
+  vendite: "Vendite",
+  comunicazioni: "Comunicazioni",
+  scadenze: "Scadenze",
+};
+
+const CHIAVI_SCADENZE = /^(scadenza-|rinnovo-|decisione:)/;
+const PAGINE_SCADENZE = /^\/(scadenze|scadenziario)(\/|\?|$)/;
+const PAGINE_VENDITE = /^\/(preventivi|vendita|vendite|contatti|aziende|prodotti|bandi)(\/|\?|$)/;
+
+export function categoriaAvviso(n: Notifica): CategoriaAvviso {
+  if (eComunicazione(n)) return "comunicazioni";
+  const href = n.href ?? "";
+  if (CHIAVI_SCADENZE.test(n.chiave ?? "") || CHIAVI_SCADENZE.test(n.id) || PAGINE_SCADENZE.test(href))
+    return "scadenze";
+  if (
+    n.tipo === "preventivo" ||
+    n.tipo === "azienda" ||
+    n.tipo === "contatto" ||
+    n.tipo === "servizio" ||
+    PAGINE_VENDITE.test(href)
+  )
+    return "vendite";
+  return "produzione";
+}
+
+/** `quali`: solo le notifiche di quello stiker (campana o comunicazioni) o
+ *  di quella scheda della campana (es. `(n) => categoriaAvviso(n) === "vendite"`).
+ *  Senza `quali`, tutte: chi la chiamava già così non cambia. */
 export function segnaTutteLette(personaId: string, quali?: (n: Notifica) => boolean) {
   write(
     read().map((n) =>

@@ -54,6 +54,19 @@ import {
   type Role,
 } from "@/lib/roles";
 
+// Le voci fisse della barra in basso sul telefono (task D4), in ordine.
+const VOCI_TELEFONO = ["/", "/bacheca", "/calendario", "/assistenza"];
+
+/** Le 4 voci della barra del telefono: quelle fisse che il menu contiene,
+ *  completate con le prime voci rimaste del menu. */
+function vociDelTelefono<T extends { href: string }>(nav: T[]): T[] {
+  const fisse = VOCI_TELEFONO.map((h) => nav.find((n) => n.href === h)).filter(
+    (n): n is T => n != null,
+  );
+  const altre = nav.filter((n) => !fisse.includes(n));
+  return [...fisse, ...altre].slice(0, 4);
+}
+
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
@@ -117,10 +130,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // ognuno vede già in Sveglia, Calendario e Comunicazioni, e la pagina non
   // è mai bloccata (`sezioneDaPercorso("/bacheca")` dà null).
   const BACHECA = { href: "/bacheca", label: "Bacheca", icon: SquareKanban };
+  // IL CALENDARIO NEL MENU (10/12/2026, task D1): resta l'icona in alto a
+  // destra, ma chi cercava «dove si apre il calendario» non la trovava.
+  // Subito dopo la Bacheca, per chi ha la sezione (cioè quasi tutti: il
+  // calendario è nelle sezioni di partenza di ogni tipo di gruppo).
+  const conCalendario = sezioniPermesse.includes("calendario")
+    ? [BACHECA, CALENDARIO]
+    : [BACHECA];
   const dopoDashboard = navDelGruppo.findIndex((n) => n.href === "/") + 1;
   const navGruppo = [
     ...navDelGruppo.slice(0, dopoDashboard),
-    BACHECA,
+    ...conCalendario,
     ...navDelGruppo.slice(dopoDashboard),
   ];
   // LE SCADENZE (24/10/2026, fase 5): per tutti — la pagina mostra a ognuno
@@ -176,8 +196,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Su mobile la barra mostra 4 voci + "Altro" con TUTTE le restanti.
-  const principali = nav.slice(0, 4);
-  const restanti = nav.slice(4);
+  // (10/12/2026, task D4) Le 4 voci sono fisse — Dashboard · Bacheca ·
+  // Calendario · Comunicazioni — invece delle prime 4 del menu, che
+  // cambiavano da gruppo a gruppo (a un venditore toccavano Contatti e
+  // Aziende, a un operativo Report). Se il gruppo non ha una di queste
+  // voci, il posto lo prende la prima voce libera del menu.
+  const principali = vociDelTelefono(nav);
+  const restanti = nav.filter((n) => !principali.includes(n));
 
   // Il menu si chiude SEMPRE quando si cambia pagina: se restasse aperto, il
   // suo velo coprirebbe lo schermo e i tasti sembrerebbero non funzionare.

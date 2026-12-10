@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
+import { vedeEconomia } from "@/lib/roles";
 import { useChiSei } from "@/lib/team-store";
 import {
   useWidget,
@@ -61,7 +62,8 @@ export function WidgetDashboard() {
   const dati = useDatiFonti();
 
   const isAdmin = role === "admin";
-  const vedeSoldi = role === "admin" || role === "responsabile";
+  // (10/12/2026, task I3) la regola dei soldi sta in roles.ts
+  const vedeSoldi = vedeEconomia(role);
   const visibili = visibiliA(report, chiSei?.id ?? null, isAdmin);
 
   if (!chiSei) return null;

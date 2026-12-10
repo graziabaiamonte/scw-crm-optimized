@@ -21,9 +21,11 @@ import {
   useZonaRilascio,
 } from "@/components/bacheca/colonna-bacheca";
 
-/** Quante righe (clienti) e quante card per cella si disegnano all'inizio. */
+/** Quante righe (clienti) e quante card per cella si disegnano all'inizio.
+ *  (10/12/2026) Le card per cella vanno a 10 alla volta come nelle colonne,
+ *  con «Mostra altre» che ne aggiunge altre 10 (prima: 8 e poi tutte). */
 const RIGHE_PER_VOLTA = 30;
-const CARD_PER_CELLA = 8;
+const CARD_PER_CELLA = 10;
 
 /** Il pallino del tipo sulle card piccole (gli stessi colori, più pieni). */
 const PUNTO_TIPO: Record<CardBacheca["tipo"], string> = {
@@ -70,7 +72,7 @@ export function CorsieDellaBacheca({
   card: CardBacheca[];
   azioni: AzioniCard;
   trascino: string;
-  onLascia: (verso: ColonnaBacheca) => void;
+  onLascia: (verso: ColonnaBacheca, chiave: string) => void;
 }) {
   const corsie = useMemo(() => corsieDa(card), [card]);
   const [quante, setQuante] = useState(RIGHE_PER_VOLTA);
@@ -139,11 +141,11 @@ function Cella({
   card: CardBacheca[];
   azioni: AzioniCard;
   trascino: string;
-  onLascia: (verso: ColonnaBacheca) => void;
+  onLascia: (verso: ColonnaBacheca, chiave: string) => void;
 }) {
-  const [tutte, setTutte] = useState(false);
-  const { sopra, zona } = useZonaRilascio(trascino, () => onLascia(colonna));
-  const visibili = tutte ? card : card.slice(0, CARD_PER_CELLA);
+  const [quante, setQuante] = useState(CARD_PER_CELLA);
+  const { sopra, zona } = useZonaRilascio(trascino, (chiave) => onLascia(colonna, chiave));
+  const visibili = card.slice(0, quante);
   const altre = card.length - visibili.length;
   return (
     <div
@@ -160,10 +162,11 @@ function Cella({
       {altre > 0 && (
         <button
           type="button"
-          onClick={() => setTutte(true)}
+          onClick={() => setQuante((q) => q + CARD_PER_CELLA)}
           className="w-full text-[11px] font-medium text-slate-500 hover:text-slate-800"
         >
-          + altre {altre}
+          Mostra altre {Math.min(altre, CARD_PER_CELLA)}
+          {altre > CARD_PER_CELLA && <span className="text-slate-400"> (di {altre})</span>}
         </button>
       )}
     </div>

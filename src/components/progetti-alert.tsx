@@ -31,6 +31,8 @@ import {
   quandoLeggibile,
 } from "@/components/domanda-ore";
 import { PulsanteTimer, PannelloTimer } from "@/components/timer-step";
+import { BadgeStepInCorso } from "@/components/badge-step-in-corso";
+import { PillolaStatoProgetto } from "@/components/pillola-stato-progetto";
 import {
   useTempiStep,
   haTempi,
@@ -881,6 +883,11 @@ function RigaProgetto({
         </Link>
       )}
 
+      {/* LO STATO DEL PROGETTO (10/12/2026, task F3): la stessa scelta
+          della Bacheca (Da fare · In corso · Bloccato · In attesa ·
+          Completato), con le stesse conferme e gli stessi rifiuti */}
+      <PillolaStatoProgetto l={l} soloLettura={soloLettura} />
+
       {/* QUANDO LO FACCIAMO — lo decide chi lavora (01/09/2026). Alla firma
           il progetto nasce senza data: qui si sceglie, e in quel momento va
           a calendario come fine di questo lavoro. Poi si sposta anche
@@ -1324,6 +1331,8 @@ function RigaStep({
         >
           {s.testo}
         </span>
+        {/* ▶ chi ha il timer acceso qui adesso (10/12/2026, task F2) */}
+        <BadgeStepInCorso stepId={s.id} />
         {inCorso && (
           <span
             title="Ci si sta lavorando: ha già dei tempi salvati"

@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
+import { vedeEconomia } from "@/lib/roles";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { BottoneSalva } from "@/components/bottone-salva";
 import { type ModoNote,
@@ -166,7 +167,8 @@ function Pagina() {
   const [modello, setModello] = useState<ModelloReport | null>(null);
 
   const isAdmin = role === "admin";
-  const vedeSoldi = role === "admin" || role === "responsabile";
+  // (10/12/2026, task I3) la regola dei soldi sta in roles.ts
+  const vedeSoldi = vedeEconomia(role);
   const visibili = visibiliA(tutti, chiSei?.id ?? null, isAdmin);
   const aperto = apri ? visibili.find((r) => r.id === apri) : undefined;
 
@@ -1227,6 +1229,12 @@ function SchedaReport({
                     <button type="button" onClick={() => cambiaVista("elenco")} className="font-medium text-teal-700 hover:underline">
                       Vedi come elenco
                     </button>
+                    {/* (10/12/2026, task D3) la stessa roadmap, coi filtri
+                        della Bacheca invece di quelli del report */}
+                    {" · "}
+                    <Link href="/bacheca?tipi=progetto&vista=mesi" className="font-medium text-teal-700 hover:underline">
+                      Apri nella Bacheca
+                    </Link>
                   </p>
                 </Riquadro>
               ) : (

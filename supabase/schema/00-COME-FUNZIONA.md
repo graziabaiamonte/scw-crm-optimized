@@ -11,6 +11,13 @@ alla volta nel SQL Editor di Supabase, controllando ogni volta.
 
 ## L'ordine dei blocchi
 
+> **(10/12/2026)** La tabella qui sotto è quella dei primi blocchi ed è
+> ferma lì: lo stato del 13 e dei successivi non si aggiorna in questa pagina.
+> **Quando e chi** ha lanciato ogni blocco ora si scrive in
+> [`REGISTRO.md`](REGISTRO.md): ogni blocco nuovo prende il numero dopo
+> l'ultimo, termina con una `select` di controllo e, una volta lanciato,
+> si annota lì con data, persona e database (prova o vero).
+
 | # | Blocco | Da quali store | Stato |
 |---|---|---|---|
 | 01 | Persone e accessi | team, specializzazioni, gruppi | lanciato |

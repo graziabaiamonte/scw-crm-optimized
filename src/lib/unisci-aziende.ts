@@ -38,6 +38,8 @@ import { spostaAziendaInDocumenti } from "@/lib/documenti-store";
 import { spostaAziendaInNoteDiario } from "@/lib/note-diario-store";
 import { spostaAziendaInArgomenti } from "@/lib/argomenti-piano-store";
 import { rinominaAziendaNeiReport } from "@/lib/report-store";
+import { spostaAziendaInReportMensili } from "@/lib/report-mensili-store";
+import { rinominaClienteInNote } from "@/lib/note-store";
 import { sbloccata, cassaforteCreata } from "@/lib/password-store";
 import { registraModifica } from "@/lib/modifiche-store";
 import { chiSeiAdesso } from "@/lib/team-store";
@@ -67,6 +69,17 @@ const PASSI: [string, string, Passo][] = [
   ["nota del calendario", "note del calendario", spostaAziendaInNoteDiario],
   ["argomento dei piani", "argomenti dei piani", spostaAziendaInArgomenti],
   ["azienda «membro di»", "aziende «membro di»", spostaAziendaInMembri],
+  // (10/12/2026, task L3) mancavano: i report mensili del doppione e le
+  // note, che hanno SOLO il nome del cliente: quello del doppione diventa
+  // quello dell'azienda che resta (la scheda doppia, anche archiviata,
+  // tiene il suo nome, quindi funziona anche da `spostaResti`)
+  ["report mensile", "report mensili", spostaAziendaInReportMensili],
+  [
+    "nota",
+    "note",
+    (daId, _inId, nome, prova) =>
+      rinominaClienteInNote(nomeDi(getContatto(daId)), nome, prova),
+  ],
 ];
 
 export const nomeDi = (a?: Contatto) =>

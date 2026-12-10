@@ -43,6 +43,7 @@ import {
 import { avanzamentoCommessa } from "@/lib/avanzamento";
 import { scadenzeDelleCommesse } from "@/lib/scadenze-unico";
 import { decisioniDaPrendere } from "@/lib/coda-decisioni";
+import { CollegamentiPerNome } from "@/components/collegamenti-per-nome";
 
 /** Dopo quanti giorni senza spunte un progetto «in corso» si considera fermo. */
 const GIORNI_FERMO = 14;
@@ -336,6 +337,10 @@ export default function ControlRoom() {
           ))}
         </Riquadro>
       </div>
+
+      {/* 5. i record legati a un cliente solo per nome (10/12/2026, task L2
+          del piano «stile Jira»): da agganciare al codice dell'azienda */}
+      <CollegamentiPerNome />
     </div>
   );
 }

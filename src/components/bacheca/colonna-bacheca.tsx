@@ -6,8 +6,11 @@
 // components/vendite/lavagna-trattative.tsx).
 //
 // Le colonne possono essere lunghe (centinaia di progetti per la Proprietà):
-// se ne disegnano 50 alla volta, con «Mostra altre N» in fondo. Niente
-// librerie di scorrimento: 50 card per colonna restano leggere.
+// se ne disegnano poche alla volta, con «Mostra altre N» in fondo. Niente
+// librerie di scorrimento.
+// (10/12/2026, richiesta in _plan/todo.md) Da 50 a 10 card per volta: la
+// pagina si apre più in fretta e il pulsante in fondo a ogni colonna
+// mostra le 10 successive.
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -19,7 +22,7 @@ import {
 import { CardDellaBacheca, type AzioniCard } from "@/components/bacheca/card-bacheca";
 
 /** Quante card si disegnano per volta in una colonna. */
-export const PER_VOLTA = 50;
+export const PER_VOLTA = 10;
 
 /** Il colore del titolo di ogni colonna, come nel mock. */
 export const COLORE_COLONNA: Record<ColonnaBacheca, string> = {
@@ -32,16 +35,23 @@ export const COLORE_COLONNA: Record<ColonnaBacheca, string> = {
  * Le proprietà per far diventare un riquadro una zona di rilascio. `sopra`
  * dice se la card trascinata ci sta passando sopra (per colorarla).
  */
+//
+// (10/12/2026) La card trascinata si riconosce anche da `dataTransfer`
+// (la chiave che la card ci scrive partendo), non solo da `trascino`:
+// `trascino` è uno stato React e arriva al ridisegno successivo, quindi con
+// un gesto rapido il primo passaggio sopra la colonna lo trovava ancora
+// vuoto, il browser non permetteva il rilascio e la card tornava indietro
+// senza dire niente. L'hanno trovato i test con Playwright (A-V).
 export function useZonaRilascio(
   trascino: string,
-  onLascia: () => void,
+  onLascia: (chiave: string) => void,
 ): { sopra: boolean; zona: React.HTMLAttributes<HTMLElement> } {
   const [sopra, setSopra] = useState(false);
   return {
     sopra,
     zona: {
       onDragOver: (e) => {
-        if (!trascino) return;
+        if (!trascino && !e.dataTransfer.types.includes("text/plain")) return;
         e.preventDefault();
         if (!sopra) setSopra(true);
       },
@@ -49,7 +59,7 @@ export function useZonaRilascio(
       onDrop: (e) => {
         e.preventDefault();
         setSopra(false);
-        onLascia();
+        onLascia(e.dataTransfer.getData("text/plain") || trascino);
       },
     },
   };
@@ -71,12 +81,12 @@ export function ColonnaDellaBacheca({
   azioni: AzioniCard;
   /** la chiave della card che si sta trascinando ("" = nessuna) */
   trascino: string;
-  onLascia: (verso: ColonnaBacheca) => void;
+  onLascia: (verso: ColonnaBacheca, chiave: string) => void;
   tuttiIFatti: boolean;
   onTuttiIFatti: (tutti: boolean) => void;
 }) {
   const [quante, setQuante] = useState(PER_VOLTA);
-  const { sopra, zona } = useZonaRilascio(trascino, () => onLascia(colonna));
+  const { sopra, zona } = useZonaRilascio(trascino, (chiave) => onLascia(colonna, chiave));
   const visibili = card.slice(0, quante);
   const altre = card.length - visibili.length;
 

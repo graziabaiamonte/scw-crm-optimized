@@ -6,6 +6,10 @@
 // campana: «aggiungi uno stiker per le comunicazioni… la notifica a noi
 // arriva in un altro stiker, così abbiamo sempre queste comunicazioni sotto
 // controllo» (richiesta della Proprietà). Tutto il resto resta com'era.
+// 🗂️ Dal 10/12/2026 (piano «stile Jira», task H1) la campana ha le schede
+// Produzione · Vendite · Comunicazioni · Scadenze (`categoriaAvviso` in
+// notifiche-store) e «Segna fatte» per scheda: gli avvisi stanno in un
+// posto solo, lo stiker 📣 resta come scorciatoia già filtrata.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -21,7 +25,11 @@ import {
   cambiaStatoLettura,
   fuoriDallaCampana,
   eComunicazione,
+  categoriaAvviso,
+  CATEGORIE_AVVISO,
+  CATEGORIA_AVVISO_LABELS,
   TIPO_NOTIFICA_LABELS,
+  type CategoriaAvviso,
   type Notifica,
 } from "@/lib/notifiche-store";
 import { ProgettiAlert } from "@/components/progetti-alert";
@@ -124,8 +132,10 @@ export function AlertCenter() {
         apri={(si) => setAperto(si ? "comunicazioni" : "")}
       />
 
-      {/* 🔔 Notifiche: feed "chi ha assegnato cosa a te" (senza le
-          Comunicazioni, che hanno lo stiker qui accanto) */}
+      {/* 🔔 Notifiche: feed "chi ha assegnato cosa a te", diviso in schede
+          (Produzione · Vendite · Comunicazioni · Scadenze, 10/12/2026). Le
+          Comunicazioni hanno anche lo stiker qui accanto, ma non entrano nel
+          numero rosso della campana */}
       <Feed
         quale="notifiche"
         aperto={aperto === "notifiche"}
@@ -152,16 +162,26 @@ function Feed({
   const chiSei = useChiSei();
   const comunicazioni = quale === "comunicazioni";
   const zona = useChiudiFuori<HTMLDivElement>(aperto, () => apri(false));
-  const qui = (n: Notifica) => (comunicazioni ? eComunicazione(n) : !eComunicazione(n));
+  // 🗂️ LE SCHEDE DELLA CAMPANA (10/12/2026, task H1): Tutte · Produzione ·
+  // Vendite · Comunicazioni · Scadenze, con `categoriaAvviso` dello store.
+  // Lo stiker 📣 è la stessa tendina con la scheda Comunicazioni fissa.
+  const [scheda, setScheda] = useState<CategoriaAvviso | "">("");
+  const schedaAttiva: CategoriaAvviso | "" = comunicazioni ? "comunicazioni" : scheda;
+  const nellaScheda = (n: Notifica) => !schedaAttiva || categoriaAvviso(n) === schedaAttiva;
   // le scadenze dei contratti stanno solo nella fascia gialla in cima
   // (04/12/2026): nella campana non si contano e non si vedono
-  const feed = useNotifiche(chiSei?.id ?? null).filter(
-    (n) => !fuoriDallaCampana(n) && qui(n),
-  );
+  const tutte = useNotifiche(chiSei?.id ?? null).filter((n) => !fuoriDallaCampana(n));
+  const feed = tutte.filter(nellaScheda);
   const tickets = useTickets();
-  const nonLette = chiSei
-    ? feed.filter((n) => !n.lettoDa.includes(chiSei.id)).length
-    : 0;
+  const nonLettaDaMe = (n: Notifica) => !!chiSei && !n.lettoDa.includes(chiSei.id);
+  const nonLette = feed.filter(nonLettaDaMe).length;
+  // Il NUMERO ROSSO sulla campana non conta le Comunicazioni: hanno già il
+  // loro numero azzurro sullo stiker 📣 qui accanto, e contarle due volte
+  // farebbe sembrare il doppio il lavoro da leggere. Dentro la campana però
+  // si vedono (scheda Comunicazioni e «Tutte»): un posto solo per tutto.
+  const nelNumero = comunicazioni
+    ? nonLette
+    : tutte.filter((n) => nonLettaDaMe(n) && !eComunicazione(n)).length;
 
   // 📣 QUANDO NE ARRIVA UNA: lo stiker saltella per qualche secondo, così
   // la comunicazione nuova si nota anche senza aprire niente.
@@ -200,7 +220,7 @@ function Feed({
     return t ? ambitoDi(t) : "generica";
   };
   const nellAmbito = (n: Notifica) =>
-    !comunicazioni || !soloAmbito || ambitoNotifica(n) === soloAmbito;
+    schedaAttiva !== "comunicazioni" || !soloAmbito || ambitoNotifica(n) === soloAmbito;
   const visibili = feed.filter(
     (n) => (!letta(n) || ancheVecchie || recente(n)) && nellAmbito(n),
   );
@@ -228,27 +248,27 @@ function Feed({
         aria-label={titolo}
         title={
           comunicazioni
-            ? nonLette > 0
-              ? `${nonLette} comunicazioni da leggere`
+            ? nelNumero > 0
+              ? `${nelNumero} comunicazioni da leggere`
               : "Comunicazioni"
             : titolo
         }
         onClick={() => apri(!aperto)}
         className={cn(
           "relative grid h-9 w-9 place-items-center rounded-lg hover:bg-slate-100",
-          comunicazioni && nonLette > 0 ? "text-sky-700" : "text-slate-500",
+          comunicazioni && nelNumero > 0 ? "text-sky-700" : "text-slate-500",
           salta && "animate-bounce",
         )}
       >
         <Icona className="h-5 w-5" />
-        {nonLette > 0 && (
+        {nelNumero > 0 && (
           <span
             className={cn(
               "absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold text-white",
               comunicazioni ? "bg-sky-600" : "bg-red-500",
             )}
           >
-            {nonLette > 9 ? "9+" : nonLette}
+            {nelNumero > 9 ? "9+" : nelNumero}
           </span>
         )}
       </button>
@@ -283,18 +303,50 @@ function Feed({
                     type="button"
                     onClick={() =>
                       nonLette > 0
-                        ? segnaTutteLette(chiSei.id, qui)
-                        : segnaTutteNonLette(chiSei.id, qui)
+                        ? segnaTutteLette(chiSei.id, nellaScheda)
+                        : segnaTutteNonLette(chiSei.id, nellaScheda)
                     }
                     className="rounded-lg border border-slate-200 px-2 py-0.5 text-[11px] text-slate-500 hover:bg-slate-50"
                   >
-                    {nonLette > 0 ? "Tutte lette" : "Tutte da leggere"}
+                    {nonLette > 0
+                      ? schedaAttiva && !comunicazioni
+                        ? "Segna fatte"
+                        : "Tutte lette"
+                      : "Tutte da leggere"}
                   </button>
                 )}
               </span>
             </div>
+            {/* LE SCHEDE DELLA CAMPANA (10/12/2026, task H1): il numero
+                accanto è quante ce ne sono da leggere in quella scheda; il
+                pulsante in alto «Segna fatte» vale solo per la scheda scelta */}
+            {!comunicazioni && chiSei && tutte.length > 0 && (
+              <div className="flex flex-wrap gap-1 border-b border-slate-100 px-2.5 py-1.5">
+                {(["", ...CATEGORIE_AVVISO] as const).map((c) => {
+                  const nonLetteQui = tutte.filter(
+                    (n) => nonLettaDaMe(n) && (!c || categoriaAvviso(n) === c),
+                  ).length;
+                  return (
+                    <button
+                      key={c || "tutte"}
+                      type="button"
+                      onClick={() => setScheda(c)}
+                      className={cn(
+                        "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                        scheda === c
+                          ? "border-slate-800 bg-slate-800 text-white"
+                          : "border-slate-200 text-slate-600 hover:bg-slate-50",
+                      )}
+                    >
+                      {c === "" ? "Tutte" : CATEGORIA_AVVISO_LABELS[c]}
+                      {nonLetteQui > 0 && <span className="ml-1 opacity-70">{nonLetteQui}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {/* per ambito: un clic e restano solo quelle (05/12/2026) */}
-            {comunicazioni && chiSei && feed.length > 0 && (
+            {schedaAttiva === "comunicazioni" && chiSei && feed.length > 0 && (
               <div className="flex flex-wrap gap-1 border-b border-slate-100 px-2.5 py-1.5">
                 {(["", ...AMBITI] as const).map((a) => {
                   const nonLetteQui = feed.filter(
@@ -326,7 +378,11 @@ function Feed({
               </p>
             ) : feed.length === 0 ? (
               <p className="px-4 py-8 text-center text-sm text-slate-400">
-                {comunicazioni ? "Nessuna comunicazione per te." : "Nessuna notifica."}
+                {schedaAttiva === "comunicazioni"
+                  ? "Nessuna comunicazione per te."
+                  : schedaAttiva
+                    ? `Nessuna notifica in ${CATEGORIA_AVVISO_LABELS[schedaAttiva]}.`
+                    : "Nessuna notifica."}
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
@@ -374,7 +430,7 @@ function Feed({
                             {/* il tipo tra parentesi si salta quando il
                                 testo comincia già con quella parola
                                 ("Notifica: … (Notifica)" si legge male) */}
-                            {!comunicazioni &&
+                            {!eComunicazione(n) &&
                               !n.testo
                                 .toLowerCase()
                                 .startsWith(

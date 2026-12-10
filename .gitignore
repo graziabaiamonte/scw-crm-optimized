@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /.next-prova/
+/.next-e2e/
 /out/
 
 # production
@@ -48,3 +49,8 @@ next-env.d.ts
 
 # esportazioni Word/Excel per l uso quotidiano: si rigenerano, non si versionano
 /esportazioni
+
+# test automatici con Playwright (10/12/2026): sessioni salvate e report
+/e2e/.auth/
+/playwright-report/
+/test-results/

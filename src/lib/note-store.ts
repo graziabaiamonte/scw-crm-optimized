@@ -99,6 +99,30 @@ export function duplicaNota(
   });
 }
 
+/**
+ * IL CLIENTE DELLE NOTE SEGUE L'AZIENDA (10/12/2026, task L3 del piano
+ * «stile Jira»). Le note tengono il cliente solo per NOME (`cliente`,
+ * niente codice): rinominando o unendo un'azienda il nome scritto qui
+ * restava quello vecchio e la nota spariva dalla scheda cliente. Si
+ * sostituisce il nome vecchio (stesse lettere, maiuscole e spazi a parte)
+ * con quello nuovo. Con `prova` conta soltanto. Lo usano i PASSI di
+ * rinomina-azienda.ts e unisci-aziende.ts.
+ */
+export function rinominaClienteInNote(vecchio: string, nuovo: string, prova = false): number {
+  const norma = (s?: string) => (s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const da = norma(vecchio);
+  const a = nuovo.trim();
+  if (!da || !a || da === norma(a)) return 0;
+  let n = 0;
+  const next = read().map((x) => {
+    if (norma(x.cliente) !== da) return x;
+    n++;
+    return { ...x, cliente: a };
+  });
+  if (n > 0 && !prova) write(next);
+  return n;
+}
+
 export function segnaLetta(id: string, letta = true) {
   write(read().map((n) => (n.id === id ? { ...n, letta } : n)));
 }

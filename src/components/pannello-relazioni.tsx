@@ -29,6 +29,7 @@ import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-
 import { useTutteInterazioni, ultimoStepFatto, TIPO_INTERAZIONE_LABELS } from "@/lib/interazioni-store";
 import { cn } from "@/lib/utils";
 import { useRole } from "@/components/role-context";
+import { vedeEconomia } from "@/lib/roles";
 import { useContesto, TIPO_CONTESTO_LABELS } from "@/lib/contesto-store";
 import {
   useCosti,
@@ -107,7 +108,8 @@ export function PannelloRelazioni() {
 
   // I COSTI sono soldi: li vede solo la Proprietà/Amministrazione, come i
   // prezzi. E vivono sulla scheda AZIENDA, dove il Rendiconto li attribuisce.
-  const vedeCosti = role === "admin" || role === "responsabile";
+  // (10/12/2026, task I3) la regola dei soldi sta in roles.ts
+  const vedeCosti = vedeEconomia(role);
 
   // Il nome dell'azienda = la sua cartella su «Progetti Attivi»: lo
   // sfoglia-documenti parte da lì (25/08/2026)

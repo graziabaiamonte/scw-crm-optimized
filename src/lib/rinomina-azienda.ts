@@ -22,6 +22,8 @@ import { rinominaAziendaInTicket } from "@/lib/tickets-store";
 import { rinominaAziendaInCosti } from "@/lib/costi-store";
 import { rinominaAziendaInContratti } from "@/lib/contratti-store";
 import { rinominaAziendaNeiReport } from "@/lib/report-store";
+import { rinominaAziendaInReportMensili } from "@/lib/report-mensili-store";
+import { rinominaClienteInNote } from "@/lib/note-store";
 import { registraModifica } from "@/lib/modifiche-store";
 import { chiSeiAdesso } from "@/lib/team-store";
 import { avvisaCollegamenti } from "@/lib/avvisi-collegamenti";
@@ -43,6 +45,10 @@ const PASSI: [string, string, Passo][] = [
   ["costo", "costi", rinominaAziendaInCosti],
   ["contratto", "contratti", rinominaAziendaInContratti],
   ["filtro dei report", "filtri dei report", rinominaAziendaNeiReport],
+  // (10/12/2026, task L3) mancavano: il nome nei report mensili e il
+  // cliente delle note (che hanno SOLO il nome: si cambia quello vecchio)
+  ["report mensile", "report mensili", rinominaAziendaInReportMensili],
+  ["nota", "note", (_id, nuovo, vecchio, prova) => rinominaClienteInNote(vecchio, nuovo, prova)],
 ];
 
 export type Conteggio = { uno: string; tanti: string; n: number };

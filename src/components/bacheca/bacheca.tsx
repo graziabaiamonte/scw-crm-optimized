@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation";
 import {
   COLONNE,
   cambiaSegnale,
+  cardProgetto,
   cardVisibili,
   corsiaDi,
   filtraCard,
@@ -34,11 +35,14 @@ import { useCompiti } from "@/lib/compiti-store";
 import { useTickets } from "@/lib/tickets-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { useChiSei, useTeam } from "@/lib/team-store";
+import { useTimerStep } from "@/lib/tempi-step-store";
+import { progettiInCorso } from "@/lib/step-in-corso";
 import { useRole } from "@/components/role-context";
-import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
 import { type AzioniCard } from "@/components/bacheca/card-bacheca";
+import { PopupProgetto } from "@/components/bacheca/popup-progetto";
 import { ColonnaDellaBacheca } from "@/components/bacheca/colonna-bacheca";
 import { CorsieDellaBacheca } from "@/components/bacheca/corsie-bacheca";
+import { RoadmapDellaBacheca } from "@/components/bacheca/roadmap-bacheca";
 import { FiltriDellaBacheca } from "@/components/bacheca/filtri-bacheca";
 import { EsitoDelloSpostamento } from "@/components/bacheca/esito-spostamento";
 
@@ -46,7 +50,7 @@ import { EsitoDelloSpostamento } from "@/components/bacheca/esito-spostamento";
 export function hrefCard(c: CardBacheca): string | null {
   if (c.tipo === "compito") return `/calendario?apri=cp-${c.id}`;
   if (c.tipo === "comunicazione") return `/assistenza?apri=${c.id}`;
-  return null; // il progetto si apre nella Sveglia, che non ha indirizzo
+  return null; // il progetto si apre nel popup (la Bacheca) o nella Sveglia
 }
 
 export function Bacheca({
@@ -69,6 +73,7 @@ export function Bacheca({
   const tickets = useTickets();
   const gruppi = useGruppi();
   const team = useTeam();
+  const timers = useTimerStep();
   const io = useChiSei();
   const { role } = useRole();
   const vedeTutto = role === "admin" || role === "responsabile";
@@ -79,6 +84,19 @@ export function Bacheca({
       cardVisibili({ lavori, compiti, tickets, gruppi, io, vedeTutto, membriDi }),
     [lavori, compiti, tickets, gruppi, io, vedeTutto, membriDi],
   );
+  // ▶ CHI STA LAVORANDO ADESSO (10/12/2026, task F2): i timer accesi sugli
+  // step riempiono `stepInCorso` delle card progetto. È un passaggio a
+  // parte, dopo `cardVisibili`: accendere o spegnere un timer non rifà
+  // tutte le card, e solo quelle dei progetti toccati diventano oggetti
+  // nuovi (le altre restano le stesse e la card `memo` non si ridisegna).
+  const conInCorso = useMemo(() => {
+    const perProgetto = progettiInCorso(timers, team);
+    if (perProgetto.size === 0) return tutte;
+    return tutte.map((c) => {
+      const chi = c.tipo === "progetto" ? perProgetto.get(c.id) : undefined;
+      return chi ? { ...c, stepInCorso: chi } : c;
+    });
+  }, [tutte, timers, team]);
 
   // il testo arriva «in ritardo»: la casella risponde subito, la bacheca dopo
   const testo = useDeferredValue(filtri.testo);
@@ -86,7 +104,7 @@ export function Bacheca({
   const cliente = bloccaCliente ?? filtri.cliente;
   const viste = useMemo(
     () =>
-      filtraCard(tutte, {
+      filtraCard(conInCorso, {
         soloMiei: false, // già risolto in `persona`
         persona,
         cliente,
@@ -95,9 +113,21 @@ export function Bacheca({
         testo,
         tuttiIFatti: filtri.tuttiIFatti,
         corsie: false, // è un modo di guardare, non un filtro
+        mesi: false, // idem
       }),
-    [tutte, testo, persona, cliente, filtri.tipi, filtri.priorita, filtri.tuttiIFatti],
+    [conInCorso, testo, persona, cliente, filtri.tipi, filtri.priorita, filtri.tuttiIFatti],
   );
+  // (10/12/2026) Le colonne e le corsie mostrano 10 card alla volta e
+  // ricordano quante ne hai aperte con «Mostra altre». Quando cambiano i
+  // filtri si riparte da 10: questa impronta va nella `key` e le rimonta.
+  const impronta = JSON.stringify([
+    persona,
+    cliente,
+    filtri.tipi,
+    filtri.priorita,
+    testo,
+    filtri.tuttiIFatti,
+  ]);
   const perColonna = useMemo(() => {
     const r: Record<ColonnaBacheca, CardBacheca[]> = { da_fare: [], in_corso: [], fatto: [] };
     viste.forEach((c) => r[c.colonna].push(c));
@@ -136,11 +166,26 @@ export function Bacheca({
     else setInSospeso({ esito, card });
   }, []);
 
+  // 📋 IL POPUP DEL PROGETTO (10/12/2026, richiesta dell'utente): il clic su
+  // una card progetto apre al centro sezioni e step (popup-progetto.tsx),
+  // non più la Sveglia, che resta a un clic dal popup. Si tiene solo l'id:
+  // progetto e card si rileggono a ogni disegno, così il popup è sempre
+  // aggiornato (uno step spuntato da un collega si vede subito).
+  const [progettoAperto, setProgettoAperto] = useState("");
+  const lavoroAperto = progettoAperto
+    ? lavori.find((l) => l.id === progettoAperto)
+    : undefined;
+  const cardAperta = lavoroAperto
+    ? (conInCorso.find((c) => c.chiave === `progetto:${lavoroAperto.id}`) ??
+      cardProgetto(lavoroAperto))
+    : undefined;
+  const chiudiProgetto = useCallback(() => setProgettoAperto(""), []);
+
   const apri = useCallback(
     (card: CardBacheca) => {
       const href = hrefCard(card);
       if (href) router.push(href);
-      else apriProgettoNellaSveglia(card.id);
+      else setProgettoAperto(card.id);
     },
     [router],
   );
@@ -156,9 +201,10 @@ export function Bacheca({
     [sposta, apri],
   );
 
-  // la card lasciata in una colonna: si cerca tra quelle visibili
-  const lascia = (verso: ColonnaBacheca) => {
-    const card = viste.find((c) => c.chiave === trascino);
+  // la card lasciata in una colonna: si cerca tra quelle visibili (la
+  // chiave arriva dal rilascio stesso; `trascino` è il ripiego)
+  const lascia = (verso: ColonnaBacheca, chiave: string) => {
+    const card = viste.find((c) => c.chiave === (chiave || trascino));
     setTrascino("");
     if (card) sposta(card, verso);
   };
@@ -173,8 +219,11 @@ export function Bacheca({
         nascondiCliente={!!bloccaCliente}
       />
 
-      {filtri.corsie ? (
+      {filtri.mesi ? (
+        <RoadmapDellaBacheca key={impronta} card={viste} />
+      ) : filtri.corsie ? (
         <CorsieDellaBacheca
+          key={impronta}
           card={viste}
           azioni={azioni}
           trascino={trascino}
@@ -184,7 +233,7 @@ export function Bacheca({
         <div className="grid gap-3 md:grid-cols-3">
           {COLONNE.map((c) => (
             <ColonnaDellaBacheca
-              key={c}
+              key={`${c}|${impronta}`}
               colonna={c}
               card={perColonna[c]}
               nomi={nomi}
@@ -196,6 +245,10 @@ export function Bacheca({
             />
           ))}
         </div>
+      )}
+
+      {lavoroAperto && cardAperta && (
+        <PopupProgetto lavoro={lavoroAperto} card={cardAperta} onChiudi={chiudiProgetto} />
       )}
 
       {inSospeso && (

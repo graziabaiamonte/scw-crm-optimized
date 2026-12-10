@@ -2917,9 +2917,14 @@ async function spingi(t: Tabella, elenco: Record_[]) {
   // La spia torna verde solo se questa spinta ha DAVVERO portato qualcosa:
   // una passata a vuoto non deve coprire il rosso di un errore precedente
   // (successo: l'errore sui progetti spariva dietro un "tutto ok" a vuoto).
+  // (10/12/2026) …e mai mentre si sta ancora SCARICANDO all'avvio: una
+  // spinta piccola in mezzo (es. i progressivi) accendeva il verde prima
+  // della fine dello scarico, e quello che si toccava in quei secondi
+  // restava solo nel browser. Lo hanno scoperto i test con Playwright.
+  // A fine scarico il verde lo accende avviaSincronizzazione.
   if (operazioni > 0 || stato.fase !== "errore")
     setStato({
-      fase: "attiva",
+      fase: stato.fase === "scarico" ? "scarico" : "attiva",
       dettaglio: undefined,
       spinte: stato.spinte + operazioni,
     });
@@ -3391,6 +3396,27 @@ export async function avviaSincronizzazione(): Promise<boolean> {
     ticket: "crm-tickets",
     ticket_commenti: "crm-tickets",
     notifiche: "crm-notifiche",
+    // (10/12/2026, piano «stile Jira», task E1) anche i COMPITI (con la
+    // loro check-list) e i TIMER DEGLI STEP: un collega che sposta un
+    // compito nella Bacheca o avvia il timer di uno step si deve vedere
+    // senza ricaricare. Sono archivi di righe piccole; la fusione è la
+    // stessa dell'accensione (ricevuta, lapidi, «il DB vince sullo stesso
+    // id»), quindi niente di nuovo nel modo di fondere: cambia solo QUANDO
+    // la si fa. Per queste tabelle il banner «Novità dai colleghi» non si
+    // accende più (il `return` qui sotto, dopo `rifondiDalVivo`). Provato
+    // prima sul solo database di prova: se pesasse, basta togliere queste
+    // tre righe e si torna al banner.
+    compiti: "crm-compiti",
+    compito_checklist: "crm-compiti",
+    step_timer: "crm-step-timer",
+  };
+  // Quanto aspettare, per archivio, prima di rifondere: più avvisi di fila
+  // diventano un giro solo. Chi non è qui usa ATTESA_DAL_VIVO_BASE. I
+  // compiti aspettano un po' di più: spostarne uno manda l'avviso del
+  // compito e quelli delle righe della sua check-list (10/12/2026, E1).
+  const ATTESA_DAL_VIVO_BASE = 1200;
+  const ATTESA_DAL_VIVO: Record<string, number> = {
+    "crm-compiti": 2000,
   };
   const fusioneDalVivo = new Map<
     string,
@@ -3435,7 +3461,7 @@ export async function avviaSincronizzazione(): Promise<boolean> {
           rifondiDalVivo(chiave);
         }
       }
-    }, 1200);
+    }, ATTESA_DAL_VIVO[chiave] ?? ATTESA_DAL_VIVO_BASE);
   };
 
   const canale = supabase.channel("crm-novita");
@@ -3460,7 +3486,8 @@ export async function avviaSincronizzazione(): Promise<boolean> {
           // senza chiave non si sa di chi è: vale la regola di prima
           return;
         }
-        // comunicazioni e notifiche: entrano da sole, senza ricaricare
+        // comunicazioni, notifiche, compiti e timer degli step: entrano da
+        // soli, senza ricaricare e senza il banner «Novità dai colleghi»
         const dalVivo = ARCHIVI_DAL_VIVO[nome];
         if (dalVivo) {
           rifondiDalVivo(dalVivo);

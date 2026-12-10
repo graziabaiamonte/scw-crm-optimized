@@ -117,6 +117,7 @@ import {
   type Evento,
 } from "@/lib/eventi-store";
 import { useTeam, useChiSei, colorePersona, type Persona } from "@/lib/team-store";
+import { BadgeStepInCorso } from "@/components/badge-step-in-corso";
 import {
   chiVedeStep,
   nomiStep,
@@ -4385,6 +4386,8 @@ function PannelloStep({
         >
           {stato === "fatto" ? "Fatto" : "Da fare"}
         </span>
+        {/* ▶ chi ha il timer acceso qui adesso (10/12/2026, task F2) */}
+        <BadgeStepInCorso stepId={s.id} grande />
         {/* la nota del preventivo per questo step (20/11/2026) */}
         <span className="ml-auto">
           <IconaNotaPreventivo

@@ -81,9 +81,11 @@ export type CardBacheca = {
   conChecklist?: boolean;
   /** solo progetti: lo stato salvato (serve al menu «⋯» della card) */
   stato?: StatoLavoro;
-  /** solo progetti: chi ha un timer acceso su uno step adesso. Per ora
-   *  resta vuoto: lo riempie lo «step in corso» (task F2 del piano). */
-  stepInCorso?: { personaId: string; iniziale: string }[];
+  /** solo progetti: chi ha un timer acceso su uno step adesso. Qui nasce
+   *  vuoto; lo riempie la Bacheca con `progettiInCorso` di
+   *  lib/step-in-corso.ts (10/12/2026, task F2), in un passaggio a parte
+   *  così i timer non rifanno tutte le card. */
+  stepInCorso?: { personaId: string; iniziale: string; nome?: string }[];
 };
 
 export type FiltriBacheca = {
@@ -105,6 +107,10 @@ export type FiltriBacheca = {
   /** «Raggruppa per cliente»: una riga per cliente invece delle colonne
    *  (è un modo di guardare, non un filtro: `filtraCard` lo ignora) */
   corsie: boolean;
+  /** «Per mese» (10/12/2026, task D3): la roadmap dei progetti del Report,
+   *  con gli stessi progetti filtrati. Anche questo è un modo di guardare:
+   *  con `mesi` acceso `corsie` non conta. */
+  mesi: boolean;
 };
 
 export const FILTRI_VUOTI: FiltriBacheca = {
@@ -116,6 +122,7 @@ export const FILTRI_VUOTI: FiltriBacheca = {
   testo: "",
   tuttiIFatti: false,
   corsie: false,
+  mesi: false,
 };
 
 // ── I FILTRI NELL'INDIRIZZO ─────────────────────────────────────────────
@@ -124,7 +131,7 @@ export const FILTRI_VUOTI: FiltriBacheca = {
 // la Dashboard apre «le mie» con /bacheca?mie=1. Si scrivono solo i filtri
 // diversi da quelli di partenza: /bacheca senza niente = FILTRI_VUOTI.
 //   mie=1 · persona=<id> · cliente=<id> · tipi=progetto,compito ·
-//   priorita=alta · q=testo · corsie=1 · fatti=tutti
+//   priorita=alta · q=testo · corsie=1 · fatti=tutti · vista=mesi
 
 const TUTTI_I_TIPI: TipoCard[] = ["progetto", "compito", "comunicazione"];
 const PRIORITA_VALIDE: Priorita[] = ["alta", "media", "bassa"];
@@ -146,6 +153,7 @@ export function filtriDaUrl(sp: { get(nome: string): string | null }): FiltriBac
     testo: sp.get("q") ?? "",
     tuttiIFatti: sp.get("fatti") === "tutti",
     corsie: sp.get("corsie") === "1",
+    mesi: sp.get("vista") === "mesi",
   };
 }
 
@@ -160,7 +168,8 @@ export function urlDaFiltri(f: FiltriBacheca): string {
     sp.set("tipi", TUTTI_I_TIPI.filter((t) => f.tipi.includes(t)).join(","));
   if (f.priorita) sp.set("priorita", f.priorita);
   if (f.testo.trim()) sp.set("q", f.testo.trim());
-  if (f.corsie) sp.set("corsie", "1");
+  if (f.mesi) sp.set("vista", "mesi");
+  else if (f.corsie) sp.set("corsie", "1");
   if (f.tuttiIFatti) sp.set("fatti", "tutti");
   return sp.toString();
 }
@@ -592,4 +601,51 @@ export function cambiaSegnale(
     ? cardId.slice("progetto:".length)
     : cardId;
   setStatoLavoro(id, segnale ?? "in_corso");
+}
+
+// ── LA PILLOLA DELLO STATO NELLA SVEGLIA (10/12/2026, task F3) ──────────
+// Dalla riga di un progetto nella Sveglia si sceglie lo stato con una
+// pillola-menu: Da fare · In corso · ⛔ Bloccato · ⏳ In attesa · Completato.
+// Non è una regola nuova: passa da `spostamento()` e `cambiaSegnale()` qui
+// sopra, quindi conferme e rifiuti sono gli stessi della Bacheca.
+
+export type SceltaStatoProgetto =
+  | ColonnaBacheca
+  | "bloccato"
+  | "attesa_cliente";
+
+export const SCELTE_STATO_PROGETTO: SceltaStatoProgetto[] = [
+  "da_fare",
+  "in_corso",
+  "bloccato",
+  "attesa_cliente",
+  "fatto",
+];
+
+/** Come si legge lo stato del progetto (la pillola). */
+export function sceltaAttuale(card: CardBacheca): SceltaStatoProgetto {
+  return card.colonna === "in_corso" && card.segnale ? card.segnale : card.colonna;
+}
+
+/** Cosa succede scegliendo `scelta` dalla pillola di un progetto. */
+export function sceltaStatoProgetto(
+  card: CardBacheca,
+  scelta: SceltaStatoProgetto,
+): EsitoSpostamento {
+  if (scelta === sceltaAttuale(card)) return NIENTE;
+  if (scelta === "bloccato" || scelta === "attesa_cliente") {
+    // un segnale vale solo «In corso»: da Fatto prima ci si deve poter tornare
+    if (card.colonna === "fatto") {
+      const esce = spostamento(card, "in_corso");
+      if (esce.tipo !== "ok") return esce;
+    }
+    return { tipo: "ok", azione: () => cambiaSegnale(card.id, scelta) };
+  }
+  // «In corso» su un progetto già in colonna ma col segnale: lo toglie
+  if (scelta === card.colonna) {
+    return card.segnale
+      ? { tipo: "ok", azione: () => cambiaSegnale(card.id, null) }
+      : NIENTE;
+  }
+  return spostamento(card, scelta);
 }

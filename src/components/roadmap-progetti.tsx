@@ -20,7 +20,8 @@ import { avanzamento, fonteDi, type DatiFonti } from "@/lib/fonti-report";
 import { inizioProgetto, semaforo, type ColoreSemaforo } from "@/lib/scadenza-progetto";
 import { progettoChiuso, type Lavoro } from "@/lib/lavori-store";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
-import { ContaNote, NoteDelProgetto, NoteDelloStep } from "@/components/note-avanzamento";
+import { ContaNote, NoteDelProgetto } from "@/components/note-avanzamento";
+import { SezioniDelProgetto } from "@/components/sezioni-del-progetto";
 import { cn } from "@/lib/utils";
 
 export type VistaRoadmap = "mesi" | "prodotti" | "clienti";
@@ -204,11 +205,15 @@ export function RoadmapProgetti({
   righe,
   dati,
   vista,
+  perVolta,
 }: {
   /** le righe del report, già filtrate */
   righe: Record<string, unknown>[];
   dati: DatiFonti;
   vista: VistaRoadmap;
+  /** (10/12/2026) solo vista «mesi»: quanti progetti per mese si mostrano
+   *  prima di «Mostra altri». Lo passa la Bacheca; senza, tutti come prima. */
+  perVolta?: number;
 }) {
   const progetti = useProgetti(righe, dati);
   const oggi = meseDi(new Date());
@@ -331,7 +336,7 @@ export function RoadmapProgetti({
         ))}
       </div>
 
-      {vista === "mesi" && <VistaMesi mesi={mesi} oggi={oggi} l={visibili} onApri={apriProgetto} onGruppo={apriGruppo} />}
+      {vista === "mesi" && <VistaMesi mesi={mesi} oggi={oggi} l={visibili} onApri={apriProgetto} onGruppo={apriGruppo} perVolta={perVolta} />}
       {vista === "prodotti" && <VistaProdotti mesi={mesi} oggi={oggi} l={visibili} onApri={apriProgetto} onGruppo={apriGruppo} />}
       {vista === "clienti" && <VistaClienti mesi={mesi} oggi={oggi} l={visibili} onGruppo={apriGruppo} />}
       {senzaMese.length > 0 && (
@@ -362,7 +367,7 @@ type PropsVista = {
 };
 
 /** A — ogni mese una colonna, i progetti in cascata per cliente e preventivo */
-function VistaMesi({ mesi, oggi, l, onApri, onGruppo }: PropsVista) {
+function VistaMesi({ mesi, oggi, l, onApri, onGruppo, perVolta }: PropsVista & { perVolta?: number }) {
   return (
     <div className="overflow-x-auto pb-2" ref={(el) => {
       // si parte dal mese di oggi
@@ -388,25 +393,66 @@ function VistaMesi({ mesi, oggi, l, onApri, onGruppo }: PropsVista) {
                 </span>
                 <ContaUrgenze l={q} />
               </button>
-              <div className="flex flex-col gap-2.5 p-2">
-                {gruppi.length === 0 && <p className="px-1 text-xs text-slate-400">Nessun progetto in questo mese.</p>}
-                {gruppi.map((g) => {
-                  const [c, pv] = g.split("|");
-                  const lista = q.filter((p) => p.cliente === c && p.preventivo === pv).sort(perData);
-                  return (
-                    <div key={g} className="flex flex-col gap-1.5">
-                      <button type="button" onClick={() => onGruppo(`${c} · ${nomeMese(m)}`, lista)} className="px-0.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 hover:text-teal-700">
-                        {c} · {pv.split(" · ")[0]}
-                      </button>
-                      {lista.map((p) => <Card key={p.id} p={p} onApri={onApri} />)}
-                    </div>
-                  );
-                })}
-              </div>
+              <ProgettiDelMese m={m} q={q} gruppi={gruppi} perVolta={perVolta} onApri={onApri} onGruppo={onGruppo} />
             </div>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+/** Il corpo di un mese: i progetti in cascata per cliente e preventivo.
+ *  (10/12/2026) Con `perVolta` (lo passa la Bacheca) si disegnano solo i
+ *  primi N progetti del mese, poi «Mostra altri» ne aggiunge altri N; i
+ *  gruppi restano nell'ordine di prima, si taglia solo dove si arriva. */
+function ProgettiDelMese({
+  m,
+  q,
+  gruppi,
+  perVolta,
+  onApri,
+  onGruppo,
+}: {
+  m: string;
+  q: Progetto[];
+  gruppi: string[];
+  perVolta?: number;
+  onApri: (p: Progetto) => void;
+  onGruppo: (titolo: string, l: Progetto[]) => void;
+}) {
+  const [quanti, setQuanti] = useState(perVolta ?? Infinity);
+  const liste = gruppi.map((g) => {
+    const [c, pv] = g.split("|");
+    const lista = q.filter((p) => p.cliente === c && p.preventivo === pv).sort(perData);
+    return { g, c, pv, lista };
+  });
+  // quanti progetti stanno nei gruppi prima di ognuno: si taglia lì
+  const prima = liste.map((_, i) => liste.slice(0, i).reduce((t, x) => t + x.lista.length, 0));
+  const blocchi = liste.map((b, i) => ({
+    ...b,
+    mostrati: b.lista.slice(0, Math.max(0, quanti - prima[i])),
+  }));
+  const altri = q.length - Math.min(q.length, quanti);
+  return (
+    <div className="flex flex-col gap-2.5 p-2">
+      {gruppi.length === 0 && <p className="px-1 text-xs text-slate-400">Nessun progetto in questo mese.</p>}
+      {blocchi
+        .filter((b) => b.mostrati.length > 0)
+        .map(({ g, c, pv, lista, mostrati }) => (
+          <div key={g} className="flex flex-col gap-1.5">
+            <button type="button" onClick={() => onGruppo(`${c} · ${nomeMese(m)}`, lista)} className="px-0.5 text-left text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 hover:text-teal-700">
+              {c} · {pv.split(" · ")[0]}
+            </button>
+            {mostrati.map((p) => <Card key={p.id} p={p} onApri={onApri} />)}
+          </div>
+        ))}
+      {perVolta && altri > 0 && (
+        <button type="button" onClick={() => setQuanti((n) => n + perVolta)} className="rounded-md py-1 text-xs font-medium text-slate-600 hover:bg-white">
+          Mostra altri {Math.min(altri, perVolta)}
+          {altri > perVolta && <span className="text-slate-400"> (di {altri})</span>}
+        </button>
+      )}
     </div>
   );
 }
@@ -583,37 +629,9 @@ function PannelloDettaglio({
         )}
         {/* LE NOTE (07/12/2026): la nota viola e le comunicazioni sul progetto */}
         <NoteDelProgetto lavoro={p.lavoro} />
-        {(p.lavoro.sezioni ?? []).map((sez) => {
-          const conta = sez.step.filter((s) => !s.nonPrevisto);
-          return (
-            <div key={sez.id ?? sez.nome} className="space-y-0.5">
-              <h4 className="flex justify-between text-sm font-semibold text-slate-800">
-                {sez.nome}
-                <span className="text-xs font-normal text-slate-500">{conta.filter((s) => s.fatto).length} di {conta.length}</span>
-              </h4>
-              {sez.step.length === 0 && <p className="text-xs text-slate-400">Nessuno step.</p>}
-              {sez.step.map((s) => (
-                <div key={s.id} className={cn("grid grid-cols-[1.1rem_1fr_auto] items-baseline gap-2 border-b border-dashed border-slate-200 py-1 text-[13px]", s.nonPrevisto && "opacity-50")}>
-                  <span className={cn("text-center font-bold", s.fatto ? "text-emerald-600" : "text-slate-400")}>{s.fatto ? "✓" : "○"}</span>
-                  <span className="text-slate-700">
-                    {s.testo}
-                    {s.nonPrevisto && <span className="text-[11px] text-slate-400"> (non previsto)</span>}
-                    {/* tutte le note dello step (07/12/2026): viola, diario 📝 e comunicazioni */}
-                    <NoteDelloStep lavoro={p.lavoro} sezione={sez.nome} step={s} />
-                  </span>
-                  <span className="text-right text-[11px] text-slate-500">
-                    {s.fatto
-                      ? `${giornoIt(s.fattoAt)}${s.fattoDaNome ? ` · ${s.fattoDaNome}` : ""}`
-                      : s.assegnatoNome
-                        ? `a ${s.assegnatoNome}`
-                        : "da fare"}
-                    {s.minuti ? ` · ${Math.floor(s.minuti / 60)}h${String(s.minuti % 60).padStart(2, "0")}` : ""}
-                  </span>
-                </div>
-              ))}
-            </div>
-          );
-        })}
+        {/* (10/12/2026) l'elenco sezioni e step sta in sezioni-del-progetto.tsx,
+            lo stesso del popup della Bacheca */}
+        <SezioniDelProgetto lavoro={p.lavoro} />
       </>
     );
   } else {

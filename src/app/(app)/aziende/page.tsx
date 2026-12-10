@@ -3,11 +3,10 @@
 // AZIENDE — lista tabellare stile vtenext sull'anagrafica aziende
 // (il record è il Contatto attuale; la classificazione è la "relazione").
 import { useMemo, useState } from "react";
-import Link from "next/link";
-import { Building2, Plus, X, ArrowLeft, ArrowUpRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Building2, Plus, X } from "lucide-react";
 import { useRole } from "@/components/role-context";
 import { ListaTabella, type Colonna } from "@/components/lista-tabella";
-import { SchedaAzienda } from "@/components/scheda-azienda";
 import { MultiScelta } from "@/components/multi-scelta";
 import {
   AssegnatoA,
@@ -24,7 +23,6 @@ import {
 } from "@/lib/interazioni-store";
 import { useOpportunita, opportunitaDi, faseLeggibile } from "@/lib/opportunita-store";
 import { useNumeri } from "@/lib/progressivi-store";
-import { useContestoAttivo } from "@/lib/contesto-store";
 import { useChiSei, useTeam } from "@/lib/team-store";
 import { useGruppi } from "@/lib/gruppi-store";
 import { BottoneSalva, AvvisoCampo } from "@/components/bottone-salva";
@@ -63,15 +61,7 @@ export default function AziendePage() {
   // per la colonna «Ultimo step» (09/09/2026)
   const interazioni = useTutteInterazioni();
   const opportunita = useOpportunita();
-  // Azienda aperta in scheda SOPRA l'elenco (come per i Contatti).
-  const [apertaId, setApertaId] = useState<string | null>(null);
-  const aperta = contatti.find((c) => c.id === apertaId) ?? null;
-  // Le RELAZIONI di destra seguono l'azienda aperta in scheda.
-  useContestoAttivo(
-    aperta
-      ? { tipo: "azienda", id: aperta.id, titolo: aperta.azienda || aperta.nome }
-      : null,
-  );
+  const router = useRouter();
 
   // Fornitori visibili solo a referente + capo (regola confermata).
   const zone = zoneVisibili(role);
@@ -108,12 +98,13 @@ export default function AziendePage() {
   // questo ruolo vede), così il numero di un'azienda è sempre lo stesso.
   const numeri = useNumeri("aziende", contatti);
 
-  // Apre la scheda dell'azienda: l'elenco resta visibile sotto.
+  // Apre DIRETTAMENTE la scheda cliente completa (10/12/2026): prima il clic
+  // mostrava qui sopra la vecchia scheda «Dati» con il link «Apri la scheda
+  // completa»; ora quel passaggio in più non c'è, i dati stanno comunque
+  // nella scheda «Dati» della scheda completa, e «ritorno» riporta qui.
   const apriScheda = (r: Contatto) => {
     setCreaAperto(false);
-    setApertaId(r.id);
-    if (typeof window !== "undefined")
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    router.push(`/vendita/${r.id}?ritorno=/aziende`);
   };
 
   const colonne: Colonna<Contatto>[] = [
@@ -278,30 +269,23 @@ export default function AziendePage() {
             <Building2 className="h-6 w-6" /> Aziende
           </h1>
           <p className="text-sm text-slate-500">
-            {aperta
-              ? "Scheda dell'azienda."
-              : `Tutte le ragioni sociali: prospect, clienti, partner${
-                  zone.includes("fornitore") ? ", fornitori" : ""
-                }.`}
+            {`Tutte le ragioni sociali: prospect, clienti, partner${
+              zone.includes("fornitore") ? ", fornitori" : ""
+            }.`}
           </p>
         </div>
         {/* Il pulsante Password sta DENTRO la scheda della singola azienda */}
-        {!aperta && (
-          <button
-            type="button"
-            onClick={() => {
-              setApertaId(null);
-              setCreaAperto((v) => !v);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-          >
-            {creaAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {creaAperto ? "Chiudi" : "Crea"}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => setCreaAperto((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700"
+        >
+          {creaAperto ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {creaAperto ? "Chiudi" : "Crea"}
+        </button>
       </div>
 
-      {creaAperto && !aperta && (
+      {creaAperto && (
         <CreaAzienda
           aziende={righe}
           onDone={() => setCreaAperto(false)}
@@ -309,33 +293,8 @@ export default function AziendePage() {
         />
       )}
 
-      {/* O l'elenco O la scheda: aperta un'azienda, la lista generale sparisce. */}
-      {aperta ? (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setApertaId(null)}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-800"
-            >
-              <ArrowLeft className="h-4 w-4" /> Torna all&apos;elenco
-            </button>
-            {/* la scheda cliente «tutto in uno» (09/12/2026, Fase B) */}
-            <Link
-              href={`/vendita/${aperta.id}?ritorno=/aziende`}
-              className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline"
-            >
-              Apri la scheda completa <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          </div>
-          <SchedaAzienda
-            contatto={aperta}
-            tutte={contatti}
-            onChiudi={() => setApertaId(null)}
-          />
-        </>
-      ) : (
-        <>
+      {/* Il clic su un'azienda apre la scheda completa in /vendita/[id]. */}
+      <>
         <div className="flex flex-wrap items-center gap-2">
           {chipZone.map(([z, etichetta]) => (
             <button
@@ -361,8 +320,7 @@ export default function AziendePage() {
           onElimina={(r) => removeContatto(r.id)}
           vuoto="Nessuna azienda. Tocca Crea o importa da Excel dalla pagina Vendita."
         />
-        </>
-      )}
+      </>
     </div>
   );
 }

@@ -37,8 +37,14 @@ import { useCompiti } from "@/lib/compiti-store";
 import { useCosti } from "@/lib/costi-store";
 import { useReport, visibiliA } from "@/lib/report-store";
 import { apriProgettoNellaSveglia } from "@/components/progetti-alert";
+import { vedeEconomia } from "@/lib/roles";
 
-const PER_GRUPPO = 5; // risultati per contenitore: la lista resta leggibile
+// Risultati per contenitore: la lista resta leggibile. (10/12/2026, piano
+// «stile Jira», task G4) Da 5 a 8; se ce ne sono di più, in fondo al
+// gruppo si dice quanti e, dove esiste una pagina che sa filtrare (la
+// Bacheca per progetti, compiti e comunicazioni), «vedi tutti» la apre già
+// filtrata con la stessa ricerca.
+const PER_GRUPPO = 8;
 
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
@@ -84,7 +90,7 @@ export function GlobalSearch() {
   const match = (...parts: (string | undefined | null)[]) =>
     parts.filter(Boolean).join(" ").toLowerCase().includes(query);
 
-  const vedeSoldi = role === "admin" || role === "responsabile";
+  const vedeSoldi = vedeEconomia(role);
   const zone = zoneVisibili(role);
 
   // ── ogni contenitore, filtrato dalla stessa domanda ────────────────────
@@ -103,63 +109,52 @@ export function GlobalSearch() {
             c.partitaIva,
           ),
         )
-        .slice(0, PER_GRUPPO)
     : [];
   const personeRes = query
     ? persone
         .filter((p) => match(p.nome, p.aziendaNome, p.ruolo, p.email, p.telefono))
-        .slice(0, PER_GRUPPO)
     : [];
   const serviziRes = query
     ? servizi
         .filter((s) => match(s.codice, s.nome, s.categoria))
-        .slice(0, PER_GRUPPO)
     : [];
   const preventiviRes = query
     ? preventivi
         .filter((p) =>
           match(p.cliente, ...p.righe.map((r) => r.nome), ...p.righe.map((r) => r.codice)),
         )
-        .slice(0, PER_GRUPPO)
     : [];
   const progettiRes = query
     ? lavori
         .filter((l) => match(l.titolo, l.cliente, l.servizioCodice))
-        .slice(0, PER_GRUPPO)
     : [];
   const pianiRes = query
     ? piani
         .filter((x) =>
           match(x.clienteNome, x.servizioNome, x.obiettivo, etichettaMese(x.mese)),
         )
-        .slice(0, PER_GRUPPO)
     : [];
   const ticketRes = query
     ? tickets
         .filter((t) => match(t.titolo, t.aziendaNome, t.descrizione))
-        .slice(0, PER_GRUPPO)
     : [];
   const eventiRes = query
     ? eventi
         .filter((e) => match(e.titolo, e.contattoNome, ...(e.personaNomi ?? [])))
-        .slice(0, PER_GRUPPO)
     : [];
   const compitiRes = query
     ? compiti
         .filter((c) => match(c.titolo, c.cliente, c.assegnatoNome))
-        .slice(0, PER_GRUPPO)
     : [];
   const reportRes = query
     ? visibiliA(report, chiSei?.id ?? null, role === "admin")
         .filter((r) => match(r.nome, r.tipologia))
-        .slice(0, PER_GRUPPO)
     : [];
   const costiRes =
     query && vedeSoldi
       ? costi
           .filter((c) => match(c.descrizione, c.aziendaNome, c.tipo))
-          .slice(0, PER_GRUPPO)
-      : [];
+        : [];
 
   const nessuno =
     query &&
@@ -178,6 +173,9 @@ export function GlobalSearch() {
     ].every((r) => r.length === 0);
 
   const chiudi = () => setOpen(false);
+  // «vedi tutti» nella Bacheca, filtrata per tipo e con la stessa ricerca
+  const inBacheca = (tipo: string) =>
+    `/bacheca?${new URLSearchParams({ tipi: tipo, q: q.trim() }).toString()}`;
   const euro = (v: number) =>
     v.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
 
@@ -236,11 +234,11 @@ export function GlobalSearch() {
               )}
 
               {aziendeRes.length > 0 && (
-                <Group label="Aziende">
-                  {aziendeRes.map((c) => (
+                <Group label="Aziende" totale={aziendeRes.length} onGo={chiudi}>
+                  {aziendeRes.slice(0, PER_GRUPPO).map((c) => (
                     <Row
                       key={c.id}
-                      href={`/vendita/${c.id}`}
+                      href={`/vendita/${c.id}?scheda=panoramica`}
                       icon={Building2}
                       title={c.azienda || c.nome}
                       subtitle={[
@@ -258,8 +256,8 @@ export function GlobalSearch() {
               )}
 
               {personeRes.length > 0 && (
-                <Group label="Contatti">
-                  {personeRes.map((p) => (
+                <Group label="Contatti" totale={personeRes.length} onGo={chiudi}>
+                  {personeRes.slice(0, PER_GRUPPO).map((p) => (
                     <Row
                       key={p.id}
                       href={`/contatti?apri=${p.id}`}
@@ -275,8 +273,8 @@ export function GlobalSearch() {
               )}
 
               {serviziRes.length > 0 && (
-                <Group label="Prodotti/Servizi">
-                  {serviziRes.map((s) => (
+                <Group label="Prodotti/Servizi" totale={serviziRes.length} onGo={chiudi}>
+                  {serviziRes.slice(0, PER_GRUPPO).map((s) => (
                     <Row
                       key={s.id}
                       href={`/prodotti?apri=${s.id}`}
@@ -290,8 +288,8 @@ export function GlobalSearch() {
               )}
 
               {preventiviRes.length > 0 && (
-                <Group label="Preventivi">
-                  {preventiviRes.map((p) => (
+                <Group label="Preventivi" totale={preventiviRes.length} onGo={chiudi}>
+                  {preventiviRes.slice(0, PER_GRUPPO).map((p) => (
                     <Row
                       key={p.id}
                       href={`/preventivi?apri=${p.id}`}
@@ -305,8 +303,8 @@ export function GlobalSearch() {
               )}
 
               {progettiRes.length > 0 && (
-                <Group label="Progetti">
-                  {progettiRes.map((l) => (
+                <Group label="Progetti" totale={progettiRes.length} tutti={inBacheca("progetto")} onGo={chiudi}>
+                  {progettiRes.slice(0, PER_GRUPPO).map((l) => (
                     <Row
                       key={l.id}
                       icon={AlarmClock}
@@ -329,8 +327,8 @@ export function GlobalSearch() {
               )}
 
               {pianiRes.length > 0 && (
-                <Group label="Piani mensili">
-                  {pianiRes.map((x) => (
+                <Group label="Piani mensili" totale={pianiRes.length} onGo={chiudi}>
+                  {pianiRes.slice(0, PER_GRUPPO).map((x) => (
                     <Row
                       key={x.id}
                       href={`/piani?apri=${x.id}`}
@@ -346,8 +344,8 @@ export function GlobalSearch() {
               )}
 
               {ticketRes.length > 0 && (
-                <Group label="Comunicazioni">
-                  {ticketRes.map((t) => (
+                <Group label="Comunicazioni" totale={ticketRes.length} tutti={inBacheca("comunicazione")} onGo={chiudi}>
+                  {ticketRes.slice(0, PER_GRUPPO).map((t) => (
                     <Row
                       key={t.id}
                       href={`/assistenza?apri=${t.id}`}
@@ -361,8 +359,8 @@ export function GlobalSearch() {
               )}
 
               {eventiRes.length > 0 && (
-                <Group label="Eventi">
-                  {eventiRes.map((e) => (
+                <Group label="Eventi" totale={eventiRes.length} onGo={chiudi}>
+                  {eventiRes.slice(0, PER_GRUPPO).map((e) => (
                     <Row
                       key={e.id}
                       href="/calendario"
@@ -386,11 +384,13 @@ export function GlobalSearch() {
               )}
 
               {compitiRes.length > 0 && (
-                <Group label="Compiti">
-                  {compitiRes.map((c) => (
+                <Group label="Compiti" totale={compitiRes.length} tutti={inBacheca("compito")} onGo={chiudi}>
+                  {compitiRes.slice(0, PER_GRUPPO).map((c) => (
                     <Row
                       key={c.id}
-                      href="/calendario"
+                      // (10/12/2026, G4) dritto sul compito: il calendario
+                      // lo apre se ha una data, altrimenti resta su oggi
+                      href={`/calendario?apri=cp-${c.id}`}
                       icon={ListTodo}
                       title={c.titolo}
                       subtitle={[c.cliente, c.assegnatoNome]
@@ -403,8 +403,8 @@ export function GlobalSearch() {
               )}
 
               {reportRes.length > 0 && (
-                <Group label="Report">
-                  {reportRes.map((r) => (
+                <Group label="Report" totale={reportRes.length} onGo={chiudi}>
+                  {reportRes.slice(0, PER_GRUPPO).map((r) => (
                     <Row
                       key={r.id}
                       href={`/report?apri=${r.id}`}
@@ -418,8 +418,8 @@ export function GlobalSearch() {
               )}
 
               {costiRes.length > 0 && (
-                <Group label="Costi">
-                  {costiRes.map((c) => (
+                <Group label="Costi" totale={costiRes.length} onGo={chiudi}>
+                  {costiRes.slice(0, PER_GRUPPO).map((c) => (
                     <Row
                       key={c.id}
                       href={`/vendita/${c.aziendaId}`}
@@ -447,15 +447,39 @@ export function GlobalSearch() {
 
 function Group({
   label,
+  totale,
+  tutti,
+  onGo,
   children,
 }: {
   label: string;
+  /** quanti risultati in tutto (se sono più di PER_GRUPPO lo si dice) */
+  totale: number;
+  /** la pagina che li mostra tutti, già filtrata (se esiste) */
+  tutti?: string;
+  onGo: () => void;
   children: React.ReactNode;
 }) {
+  const altri = totale - PER_GRUPPO;
   return (
     <div>
-      <div className="px-4 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-        {label}
+      <div className="flex items-baseline justify-between px-4 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+        <span>{label}</span>
+        {altri > 0 && (
+          tutti ? (
+            <Link
+              href={tutti}
+              onClick={onGo}
+              className="normal-case tracking-normal text-teal-700 hover:underline"
+            >
+              vedi tutti nella Bacheca ({totale})
+            </Link>
+          ) : (
+            <span className="font-normal normal-case tracking-normal">
+              altri {altri}: scrivi di più per restringere
+            </span>
+          )
+        )}
       </div>
       <ul className="py-1">{children}</ul>
     </div>

@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Landmark,
   ClipboardList,
+  CalendarRange,
   type LucideIcon,
 } from "lucide-react";
 
@@ -120,6 +121,14 @@ const BANDI: NavItem = { href: "/bandi", label: "Bandi", icon: Landmark };
 const ORDINI: NavItem = { href: "/ordini", label: "Ordini fornitori", icon: ClipboardList };
 // Amministrazione del CRM: utenti, gruppi e (in futuro) altri pannelli.
 const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon: ShieldCheck };
+// PIANI MENSILI NEL MENU (10/12/2026, piano «stile Jira», task D2): fino a
+// oggi ai piani si arrivava solo dal giro mensile della sveglia ⏰ o dalla
+// ricerca. Ora sono una sezione dei gruppi, accesa di partenza a chi li
+// prepara o li controlla (operativi, Amministrazione, Proprietà) e non ai
+// venditori. ⚠️ La sezione decide SOLO la voce di menu: la pagina /piani
+// non si blocca mai (vedi `sezioneDaPercorso`), perché gli operativi ci
+// arrivano dalla sveglia anche se il loro gruppo non ha ancora la voce.
+const PIANI: NavItem = { href: "/piani", label: "Piani mensili", icon: CalendarRange };
 
 // Il CALENDARIO non sta più nel menu laterale: si apre dall'icona dedicata
 // in alto a destra, accanto agli alert (vedi AppShell).
@@ -130,12 +139,12 @@ const SUPER_ADMIN: NavItem = { href: "/super-admin", label: "Super Admin", icon:
 const NAV_BY_ROLE: Record<Exclude<Role, "operativo">, NavItem[]> = {
   venditore: [OGGI, CONTATTI, AZIENDE, VENDITE, PREVENTIVI, BANDI, REPORT, ASSISTENZA],
   responsabile: [
-    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, BANDI, REPORT,
-    NEWSLETTER, ASSISTENZA,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, PIANI, BANDI,
+    REPORT, NEWSLETTER, ASSISTENZA,
   ],
   admin: [
-    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, BANDI, REPORT,
-    NEWSLETTER, ORDINI, ASSISTENZA, SUPER_ADMIN,
+    OGGI, CONTATTI, AZIENDE, VENDITE, PRODOTTI, PREVENTIVI, PIANI, BANDI,
+    REPORT, NEWSLETTER, ORDINI, ASSISTENZA, SUPER_ADMIN,
   ],
 };
 
@@ -146,7 +155,7 @@ export function navFor(role: Role, capabilities: Capability[]): NavItem[] {
   // di menù per la produzione, che non esiste.
   const items: NavItem[] = [OGGI];
   if (capabilities.includes("preventivista")) items.push(PRODOTTI, PREVENTIVI);
-  items.push(REPORT, ASSISTENZA);
+  items.push(PIANI, REPORT, ASSISTENZA);
   return items;
 }
 
@@ -160,6 +169,7 @@ export type SezioneCrm =
   | "aziende"
   | "prodotti"
   | "preventivi"
+  | "piani"
   | "report"
   | "newsletter"
   | "assistenza"
@@ -175,6 +185,7 @@ export const SEZIONI: { key: SezioneCrm; nav: NavItem }[] = [
   { key: "aziende", nav: AZIENDE },
   { key: "prodotti", nav: PRODOTTI },
   { key: "preventivi", nav: PREVENTIVI },
+  { key: "piani", nav: PIANI },
   { key: "report", nav: REPORT },
   { key: "newsletter", nav: NEWSLETTER },
   { key: "assistenza", nav: ASSISTENZA },
@@ -218,6 +229,9 @@ export function sezioneDaPercorso(percorso: string): SezioneCrm | null {
   const s = SEZIONI.find(
     (x) => x.nav.href !== "/" && percorso.startsWith(x.nav.href),
   );
+  // (10/12/2026, task D2) i piani mensili sono una voce di menu, non una
+  // porta chiusa: chi arriva a /piani dalla sveglia deve poterli aprire
+  if (s?.key === "piani") return null;
   return s ? s.key : null;
 }
 

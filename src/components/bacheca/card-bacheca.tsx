@@ -22,6 +22,7 @@ import {
   type TipoCard,
 } from "@/lib/bacheca";
 import { PRIORITA_BADGE, PRIORITA_TESTO } from "@/lib/lavori-store";
+import { chiStaLavorando } from "@/lib/step-in-corso";
 
 /** Quello che si può fare con una card: lo decide la Bacheca. */
 export type AzioniCard = {
@@ -196,6 +197,25 @@ export const CardDellaBacheca = memo(function CardDellaBacheca({
           {scadenza.testo}
         </span>
       </div>
+
+      {/* ▶ CHI CI STA LAVORANDO ADESSO (10/12/2026, task F2): chi ha il
+          timer acceso su uno step di questo progetto */}
+      {(card.stepInCorso?.length ?? 0) > 0 && (
+        <p
+          className="mt-1.5 flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] text-emerald-800"
+          title={chiStaLavorando(
+            card.stepInCorso!.map((x) => ({ ...x, nome: x.nome ?? "" })),
+          )}
+        >
+          <span aria-hidden>▶</span>
+          <span className="font-bold">
+            {card.stepInCorso!.map((x) => x.iniziale).join(" ")}
+          </span>
+          <span>
+            {card.stepInCorso!.length === 1 ? "sta lavorando" : "stanno lavorando"} a uno step
+          </span>
+        </p>
+      )}
 
       {card.segnale && (
         <p className="mt-1.5 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800">

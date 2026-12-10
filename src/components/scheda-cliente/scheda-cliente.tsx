@@ -4,14 +4,17 @@
 // Jira», mock 4 della pagina grafica). Aprendo un'azienda si trova tutto in
 // un posto, diviso in schede come le cartelle di un raccoglitore:
 //   Panoramica · Attività · Progetti · Preventivi e contratti ·
-//   Piani e report · Comunicazioni · Documenti · Dati
+//   Panoramica · Anagrafica · Attività · Progetti · Preventivi e contratti ·
+//   Piani e report · Comunicazioni · Documenti
 // L'INDIRIZZO NON CAMBIA (/vendita/<id>): i link di notifiche e ricerca
 // funzionano come prima. La scheda scelta sta in `?scheda=`, l'interruttore
 // «Includi le società del gruppo» in `?gruppo=1`; `?ritorno=` resta com'era.
 //
-//  · DATI è la scheda azienda di sempre (`SchedaAzienda`), invariata.
-//    Per fornitori, partner e prospect si parte da lì; per i clienti dalla
-//    Panoramica.
+//  · ANAGRAFICA è la scheda azienda di sempre (`SchedaAzienda`), invariata.
+//    (10/12/2026, richiesta dell'utente) Prima si chiamava «Dati», stava in
+//    fondo e fornitori, partner e prospect si aprivano lì. Ora si parte
+//    SEMPRE dalla Panoramica, per tutte le aziende, e l'anagrafica è la
+//    seconda linguetta. I vecchi link `?scheda=dati` aprono l'Anagrafica.
 //  · Le schede non attive NON si montano (niente display:none): così non
 //    si calcola tutto insieme, e la Bacheca gira solo se la si guarda.
 //  · I numeri accanto ai nomi vengono da `useCollegatiCliente`, la stessa
@@ -19,7 +22,7 @@
 //  · Chi non ha la sezione Aziende (gli operativi di partenza) arriva qui
 //    dalle notifiche e vede solo Panoramica, Attività e Progetti (task B8,
 //    vedi `schedaClienteCompleta` in roles.ts).
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Lock } from "lucide-react";
 import {
@@ -52,24 +55,27 @@ import { cn } from "@/lib/utils";
 
 export type ChiaveScheda =
   | "panoramica"
+  | "anagrafica"
   | "attivita"
   | "progetti"
   | "preventivi"
   | "piani"
   | "comunicazioni"
-  | "documenti"
-  | "dati";
+  | "documenti";
 
 const SCHEDE: { key: ChiaveScheda; label: string }[] = [
   { key: "panoramica", label: "Panoramica" },
+  { key: "anagrafica", label: "Anagrafica" },
   { key: "attivita", label: "Attività" },
   { key: "progetti", label: "Progetti" },
   { key: "preventivi", label: "Preventivi e contratti" },
   { key: "piani", label: "Piani e report" },
   { key: "comunicazioni", label: "Comunicazioni" },
   { key: "documenti", label: "Documenti" },
-  { key: "dati", label: "Dati" },
 ];
+
+/** La prima linguetta, per tutte le aziende (10/12/2026). */
+const INIZIALE: ChiaveScheda = "panoramica";
 
 /** Le schede di lavoro: quelle che vede anche chi non ha la sezione
  *  Aziende (task B8). Niente anagrafica, preventivi né documenti. */
@@ -97,7 +103,19 @@ export function SchedaCliente({
     () => !!madreDi(tutte, contatto) || figlieDi(tutte, contatto.id).length > 0,
     [tutte, contatto],
   );
-  const conGruppo = haGruppo && params.get("gruppo") === "1";
+  // (10/12/2026) L'interruttore risponde SUBITO: prima seguiva solo
+  // l'indirizzo, che cambia dopo `router.replace`, e nel frattempo React
+  // rimetteva la casella com'era (con la pagina lenta sembrava che il clic
+  // non prendesse; l'hanno trovato i test con Playwright, B-V). Ora vale
+  // lo stato locale, che si riallinea quando l'indirizzo cambia da fuori.
+  const gruppoDaUrl = params.get("gruppo") === "1";
+  const [gruppoVoluto, setGruppoVoluto] = useState(gruppoDaUrl);
+  const [gruppoUrlPrima, setGruppoUrlPrima] = useState(gruppoDaUrl);
+  if (gruppoDaUrl !== gruppoUrlPrima) {
+    setGruppoUrlPrima(gruppoDaUrl);
+    setGruppoVoluto(gruppoDaUrl);
+  }
+  const conGruppo = haGruppo && gruppoVoluto;
 
   const collegati = useCollegatiCliente(contatto.id, conGruppo);
   const sospeso = useProgettoSospeso();
@@ -119,11 +137,11 @@ export function SchedaCliente({
   const disponibili = completa
     ? SCHEDE
     : SCHEDE.filter((s) => SOLO_LAVORO.includes(s.key));
-  const iniziale: ChiaveScheda =
-    completa && relazioneDi(contatto) !== "cliente" ? "dati" : "panoramica";
-  const richiesta = params.get("scheda");
+  // i vecchi link (preferiti, notifiche) dicono ancora «dati»
+  const chiesta = params.get("scheda");
+  const richiesta = chiesta === "dati" ? "anagrafica" : chiesta;
   const scheda: ChiaveScheda =
-    disponibili.find((s) => s.key === richiesta)?.key ?? iniziale;
+    disponibili.find((s) => s.key === richiesta)?.key ?? INIZIALE;
 
   // cambia un parametro dell'indirizzo lasciando gli altri (es. ?ritorno=)
   const imposta = (patch: Record<string, string | null>) => {
@@ -132,7 +150,7 @@ export function SchedaCliente({
     const s = q.toString();
     router.replace(s ? `${pathname}?${s}` : pathname, { scroll: false });
   };
-  const vaiA = (k: ChiaveScheda) => imposta({ scheda: k === iniziale ? null : k });
+  const vaiA = (k: ChiaveScheda) => imposta({ scheda: k === INIZIALE ? null : k });
 
   const numeri = useNumeri("aziende", tutte);
   const madre = madreDi(tutte, contatto);
@@ -159,7 +177,10 @@ export function SchedaCliente({
             <input
               type="checkbox"
               checked={conGruppo}
-              onChange={(e) => imposta({ gruppo: e.target.checked ? "1" : null })}
+              onChange={(e) => {
+                setGruppoVoluto(e.target.checked);
+                imposta({ gruppo: e.target.checked ? "1" : null });
+              }}
               className="h-4 w-4 rounded border-slate-300"
             />
             Includi le società del gruppo
@@ -242,7 +263,7 @@ export function SchedaCliente({
       {scheda === "documenti" && (
         <DocumentiCliente azienda={contatto} documenti={collegati.documenti} />
       )}
-      {scheda === "dati" && (
+      {scheda === "anagrafica" && (
         <SchedaAzienda contatto={contatto} tutte={tutte} onChiudi={onChiudi} />
       )}
     </div>

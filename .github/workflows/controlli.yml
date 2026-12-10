@@ -1,0 +1,31 @@
+# CONTROLLI AUTOMATICI (10/12/2026, piano «stile Jira», task C2).
+# A ogni push e a ogni pull request GitHub ricontrolla i tipi (tsc) e le
+# regole di scrittura del codice (eslint), come si fa a mano a fine task.
+# Non serve nessuna variabile: tsc e lint non passano da
+# scripts/dev-prova.mjs e non parlano col database (build, dev e start sì,
+# per questo qui non ci sono).
+#
+# ⚠️ Il lint per ora NON blocca (`continue-on-error: true`): ci sono ancora
+# gli errori della baseline (37 al 09/12/2026). Quando il task C1 li avrà
+# corretti si toglie quella riga e il lint diventa bloccante come tsc.
+name: Controlli
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  controlli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - run: npm ci
+      - name: Tipi (tsc)
+        run: npx tsc --noEmit
+      - name: Lint (non bloccante fino al task C1)
+        run: npm run lint
+        continue-on-error: true

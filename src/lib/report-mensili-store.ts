@@ -18,6 +18,7 @@
 import { useSyncExternalStore } from "react";
 import { salvaLocale, leggiLocale, onScrittaAltrove } from "@/lib/storage-sicuro";
 import { timbra } from "@/lib/timbro";
+import { rinominaInElenco } from "@/lib/nome-azienda-copie";
 import { firma, chiSeiAdesso } from "@/lib/team-store";
 
 // ── I TIPI ──────────────────────────────────────────────────────────────
@@ -184,6 +185,55 @@ export const useTestiReport = TESTI.use;
 export const leggiReportMensili = REPORT.read;
 
 export const idReport = (aziendaId: string, mese: string) => `${aziendaId}:${mese}`;
+
+// ── RINOMINA E UNIONE DI UN'AZIENDA (10/12/2026, task L3 del piano «stile
+// Jira»). I report mensili mancavano nei PASSI di rinomina-azienda.ts e
+// unisci-aziende.ts: rinominando un cliente il nome scritto nel report
+// restava quello vecchio, e unendo un doppione i suoi report restavano
+// agganciati alla scheda archiviata. Con `prova` contano soltanto.
+
+/** Il nome del cliente scritto nei report, allineato al nome nuovo. */
+export function rinominaAziendaInReportMensili(
+  aziendaId: string,
+  nuovo: string,
+  vecchio: string,
+  prova = false,
+): number {
+  const { next, n } = rinominaInElenco(REPORT.read(), aziendaId, nuovo, vecchio, [
+    { id: "aziendaId", nome: "aziendaNome" },
+  ]);
+  if (n > 0 && !prova) REPORT.write(next);
+  return n;
+}
+
+/** I report del doppione passano all'azienda che resta. ⚠️ Il codice del
+ *  report è «azienda:mese» (`idReport`) e la pagina del report lo cerca
+ *  così: spostando l'azienda cambia anche il codice (la riga vecchia si
+ *  cancella da sola alla spinta, come ogni riga tolta). Se l'azienda che
+ *  resta ha GIÀ il suo report di quel mese, quello del doppione resta dov'è
+ *  e lo segnala la ricerca dei resti dell'unione: due report dello stesso
+ *  mese non si fondono a macchina. */
+export function spostaAziendaInReportMensili(
+  daId: string,
+  inId: string,
+  nome: string,
+  prova = false,
+): number {
+  if (!daId || !inId || daId === inId) return 0;
+  const tutti = REPORT.read();
+  const esistenti = new Set(tutti.map((r) => r.id));
+  let n = 0;
+  const next = tutti.map((r) => {
+    if (r.aziendaId !== daId) return r;
+    const id = idReport(inId, r.mese);
+    if (esistenti.has(id)) return r;
+    esistenti.add(id);
+    n++;
+    return { ...r, id, aziendaId: inId, ...(nome.trim() ? { aziendaNome: nome.trim() } : {}) };
+  });
+  if (n > 0 && !prova) REPORT.write(next);
+  return n;
+}
 
 /** Crea il report (se non c'è) con la proposta del CRM. */
 export function creaReport(r: Pick<ReportMensile, "aziendaId" | "aziendaNome" | "mese" | "dati">): string {

@@ -8,6 +8,7 @@
 import { Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRole } from "@/components/role-context";
+import { vedeEconomia } from "@/lib/roles";
 import { useChiSei } from "@/lib/team-store";
 import { useReport, visibiliA, FORMA_LABELS } from "@/lib/report-store";
 import {
@@ -37,7 +38,8 @@ function StampaReport() {
   const dati = useDatiFonti();
 
   const isAdmin = role === "admin";
-  const vedeSoldi = role === "admin" || role === "responsabile";
+  // (10/12/2026, task I3) la regola dei soldi sta in roles.ts
+  const vedeSoldi = vedeEconomia(role);
   const report = visibiliA(tutti, chiSei?.id ?? null, isAdmin).find(
     (r) => r.id === params.get("id"),
   );

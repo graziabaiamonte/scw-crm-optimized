@@ -24,6 +24,10 @@ if (!["dev", "build", "start"].includes(comando)) throw new Error(`Comando scono
 if (existsSync(".env.prova")) process.loadEnvFile(".env.prova");
 
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
-const argomenti = comando === "build" ? [next, "build"] : [next, comando, "-p", "3012"];
+// (10/12/2026) PORTA cambia la porta (di solito 3012): i test automatici
+// (playwright.config.ts) avviano un server loro sulla 3022, con una
+// cartella di compilazione loro, senza toccare quello di chi lavora.
+const porta = process.env.PORTA || "3012";
+const argomenti = comando === "build" ? [next, "build"] : [next, comando, "-p", porta];
 const figlio = spawn(process.execPath, argomenti, { stdio: "inherit", env: process.env });
 figlio.on("exit", (codice) => process.exit(codice ?? 0));
