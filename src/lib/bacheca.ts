@@ -35,6 +35,7 @@ import {
 } from "@/lib/tickets-store";
 import { membriTotali, type Gruppo } from "@/lib/gruppi-store";
 import { semaforo, type Semaforo } from "@/lib/scadenza-progetto";
+import { chiVedeStep, nomiStep } from "@/lib/lo-vedono";
 import type { Capability } from "@/lib/roles";
 
 export type ColonnaBacheca = "da_fare" | "in_corso" | "fatto";
@@ -111,6 +112,12 @@ export type FiltriBacheca = {
    *  con gli stessi progetti filtrati. Anche questo è un modo di guardare:
    *  con `mesi` acceso `corsie` non conta. */
   mesi: boolean;
+  /** «Calendario» (10/12/2026, richiesta dell'utente): ogni step dei
+   *  progetti nel giorno in cui è programmato, più le consegne, i compiti
+   *  («entro») e le comunicazioni, a mese o a settimana (`vociCalendario`). Anche questo è un modo di
+   *  guardare, non un filtro: con `mesi` acceso non conta, e vince su
+   *  `corsie`. */
+  calendario: boolean;
 };
 
 export const FILTRI_VUOTI: FiltriBacheca = {
@@ -123,6 +130,7 @@ export const FILTRI_VUOTI: FiltriBacheca = {
   tuttiIFatti: false,
   corsie: false,
   mesi: false,
+  calendario: false,
 };
 
 // ── I FILTRI NELL'INDIRIZZO ─────────────────────────────────────────────
@@ -131,7 +139,8 @@ export const FILTRI_VUOTI: FiltriBacheca = {
 // la Dashboard apre «le mie» con /bacheca?mie=1. Si scrivono solo i filtri
 // diversi da quelli di partenza: /bacheca senza niente = FILTRI_VUOTI.
 //   mie=1 · persona=<id> · cliente=<id> · tipi=progetto,compito ·
-//   priorita=alta · q=testo · corsie=1 · fatti=tutti · vista=mesi
+//   priorita=alta · q=testo · corsie=1 · fatti=tutti · vista=mesi ·
+//   vista=calendario
 
 const TUTTI_I_TIPI: TipoCard[] = ["progetto", "compito", "comunicazione"];
 const PRIORITA_VALIDE: Priorita[] = ["alta", "media", "bassa"];
@@ -154,6 +163,7 @@ export function filtriDaUrl(sp: { get(nome: string): string | null }): FiltriBac
     tuttiIFatti: sp.get("fatti") === "tutti",
     corsie: sp.get("corsie") === "1",
     mesi: sp.get("vista") === "mesi",
+    calendario: sp.get("vista") === "calendario",
   };
 }
 
@@ -169,6 +179,7 @@ export function urlDaFiltri(f: FiltriBacheca): string {
   if (f.priorita) sp.set("priorita", f.priorita);
   if (f.testo.trim()) sp.set("q", f.testo.trim());
   if (f.mesi) sp.set("vista", "mesi");
+  else if (f.calendario) sp.set("vista", "calendario");
   else if (f.corsie) sp.set("corsie", "1");
   if (f.tuttiIFatti) sp.set("fatti", "tutti");
   return sp.toString();
@@ -355,6 +366,10 @@ export function cardVisibili(params: {
   /** chi c'è in un gruppo (sottogruppi compresi). Facoltativo: senza, lo
    *  si calcola da `gruppi`, ma UNA volta per gruppo e non per progetto. */
   membriDi?: (gruppoId: string) => string[];
+  /** (10/12/2026) anche i compiti oltre i GIORNI_ORIZZONTE_COMPITI: li
+   *  chiede la vista Calendario, dove si sfogliano i mesi avanti e una
+   *  serie lontana sta nel suo giorno senza ingombrare niente. */
+  senzaOrizzonte?: boolean;
 }): CardBacheca[] {
   const { lavori, compiti, tickets, gruppi, io, vedeTutto } = params;
   const adesso = params.adesso ?? new Date();
@@ -378,7 +393,7 @@ export function cardVisibili(params: {
         (c.ancheA ?? []).includes(io.id) ||
         (!c.assegnatoA && c.creatoDaId === io.id));
     if (!mio && !vedeTutto) return;
-    if (!compitoInBacheca(c, orizzonte)) return;
+    if (!params.senzaOrizzonte && !compitoInBacheca(c, orizzonte)) return;
     card.push(cardCompito(c));
   });
 
@@ -476,6 +491,164 @@ export function filtraCard(
       // senza scadenza in fondo
       return (a.scadenza ?? "9999").localeCompare(b.scadenza ?? "9999");
     });
+}
+
+// ── IL CALENDARIO (10/12/2026, richiesta dell'utente) ───────────────────
+
+/** Il giorno di una data come «AAAA-MM-GG», sull'ora DI CASA. Una data
+ *  senza ora (la consegna dei progetti) si prende così com'è; una con l'ora
+ *  passa da `Date`, perché `toISOString` darebbe l'ora di Greenwich e a
+ *  mezzanotte in Italia tornerebbe il giorno prima (lo stesso difetto
+ *  corretto l'08/09 nel calendario). "" se la data non si capisce. */
+export function giornoDi(iso: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return chiaveGiornoLocale(d);
+}
+
+/** «AAAA-MM-GG» di un giorno, sull'ora di casa. */
+export function chiaveGiornoLocale(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const g = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${g}`;
+}
+
+/** Che cosa sta su un giorno del calendario. */
+export type TipoVoceCalendario = "step" | "consegna" | "compito" | "comunicazione";
+
+/** Una riga del calendario. `card` è quello che si apre col clic: per gli
+ *  step e le consegne è la card del loro progetto (si apre il popup). */
+export type VoceCalendario = {
+  chiave: string;
+  tipo: TipoVoceCalendario;
+  /** «AAAA-MM-GG» sull'ora di casa */
+  giorno: string;
+  /** «09:30»: solo gli step, che in agenda hanno un orario */
+  ora?: string;
+  titolo: string;
+  /** cliente e progetto (step e consegne) o cliente (il resto) */
+  sottotitolo?: string;
+  personeNomi: string[];
+  fatta: boolean;
+  inRitardo: boolean;
+  card: CardBacheca;
+};
+
+/** L'ordine dentro un giorno: prima le consegne, poi gli step per orario,
+ *  poi compiti e comunicazioni. */
+const PESO_VOCE: Record<TipoVoceCalendario, number> = {
+  consegna: 0,
+  step: 1,
+  compito: 2,
+  comunicazione: 3,
+};
+
+/**
+ * IL CALENDARIO A STEP (10/12/2026, richiesta dell'utente: «tutti i task
+ * nelle relative giornate»). Dalle card già filtrate della Bacheca:
+ *  · ogni PROGETTO dà uno step per ogni suo step programmato (`quando`), nel
+ *    giorno e all'ora in cui è in agenda — come «Step progetti» della pagina
+ *    Calendario — più la consegna, se ha una data;
+ *  · compiti e comunicazioni restano una riga sola, al loro giorno.
+ * Con una persona scelta (o «Solo i miei») degli step si tengono solo quelli
+ * che quella persona ha in calendario (`chiVedeStep`), non tutti quelli del
+ * progetto. Quello che non ha nessun giorno finisce in `senzaData`: compiti
+ * e comunicazioni senza data, progetti senza consegna e senza step in agenda.
+ */
+export function vociCalendario(params: {
+  card: CardBacheca[];
+  lavori: Lavoro[];
+  /** "" = tutti; altrimenti solo gli step di questa persona */
+  persona: string;
+  oggi?: Date;
+}): { perGiorno: Map<string, VoceCalendario[]>; senzaData: CardBacheca[] } {
+  const { card, persona } = params;
+  const oggi = params.oggi ?? new Date();
+  const chiaveOggi = chiaveGiornoLocale(oggi);
+  const lavoroDi = new Map(params.lavori.map((l) => [l.id, l]));
+  const perGiorno = new Map<string, VoceCalendario[]>();
+  const senzaData: CardBacheca[] = [];
+  const metti = (v: VoceCalendario) => {
+    const l = perGiorno.get(v.giorno);
+    if (l) l.push(v);
+    else perGiorno.set(v.giorno, [v]);
+  };
+
+  card.forEach((c) => {
+    if (c.tipo !== "progetto") {
+      const giorno = c.scadenza ? giornoDi(c.scadenza) : "";
+      if (!giorno) {
+        senzaData.push(c);
+        return;
+      }
+      metti({
+        chiave: c.chiave,
+        tipo: c.tipo,
+        giorno,
+        titolo: c.titolo,
+        sottotitolo: c.clienteNome,
+        personeNomi: c.personeNomi,
+        fatta: c.colonna === "fatto",
+        inRitardo: scaduta(c, oggi),
+        card: c,
+      });
+      return;
+    }
+
+    const l = lavoroDi.get(c.id);
+    let messe = 0;
+    const progetto = [c.clienteNome, c.titolo].filter(Boolean).join(" · ");
+    if (c.scadenza) {
+      const giorno = giornoDi(c.scadenza);
+      if (giorno) {
+        messe++;
+        metti({
+          chiave: `consegna:${c.id}`,
+          tipo: "consegna",
+          giorno,
+          titolo: `🏁 Consegna: ${c.titolo}`,
+          sottotitolo: c.clienteNome,
+          personeNomi: c.personeNomi,
+          fatta: c.colonna === "fatto",
+          inRitardo: scaduta(c, oggi),
+          card: c,
+        });
+      }
+    }
+    (l?.sezioni ?? []).forEach((sez) =>
+      sez.step.forEach((s) => {
+        if (!s.quando || s.nonPrevisto) return;
+        if (persona && !chiVedeStep(l!, s).includes(persona)) return;
+        const quando = new Date(s.quando);
+        if (Number.isNaN(quando.getTime())) return;
+        const giorno = chiaveGiornoLocale(quando);
+        messe++;
+        metti({
+          chiave: `step:${c.id}:${s.id}`,
+          tipo: "step",
+          giorno,
+          ora: quando.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }),
+          titolo: s.testo,
+          sottotitolo: progetto,
+          personeNomi: nomiStep(l!, s),
+          fatta: s.fatto,
+          inRitardo: !s.fatto && giorno < chiaveOggi,
+          card: c,
+        });
+      }),
+    );
+    if (messe === 0) senzaData.push(c);
+  });
+
+  perGiorno.forEach((voci) =>
+    voci.sort(
+      (a, b) =>
+        PESO_VOCE[a.tipo] - PESO_VOCE[b.tipo] ||
+        (a.ora ?? "").localeCompare(b.ora ?? ""),
+    ),
+  );
+  return { perGiorno, senzaData };
 }
 
 /** Scaduta: la data è prima di oggi e la card non è ancora in Fatto.

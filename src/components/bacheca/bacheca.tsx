@@ -43,6 +43,7 @@ import { PopupProgetto } from "@/components/bacheca/popup-progetto";
 import { ColonnaDellaBacheca } from "@/components/bacheca/colonna-bacheca";
 import { CorsieDellaBacheca } from "@/components/bacheca/corsie-bacheca";
 import { RoadmapDellaBacheca } from "@/components/bacheca/roadmap-bacheca";
+import { CalendarioDellaBacheca } from "@/components/bacheca/calendario-bacheca";
 import { FiltriDellaBacheca } from "@/components/bacheca/filtri-bacheca";
 import { EsitoDelloSpostamento } from "@/components/bacheca/esito-spostamento";
 
@@ -79,10 +80,22 @@ export function Bacheca({
   const vedeTutto = role === "admin" || role === "responsabile";
 
   const membriDi = useMemo(() => memoMembri(gruppi), [gruppi]);
+  // 📅 nel Calendario (10/12/2026) si sfogliano i mesi avanti: lì entrano
+  // anche i compiti delle serie oltre l'orizzonte dei 30 giorni
+  const senzaOrizzonte = filtri.calendario && !filtri.mesi;
   const tutte = useMemo(
     () =>
-      cardVisibili({ lavori, compiti, tickets, gruppi, io, vedeTutto, membriDi }),
-    [lavori, compiti, tickets, gruppi, io, vedeTutto, membriDi],
+      cardVisibili({
+        lavori,
+        compiti,
+        tickets,
+        gruppi,
+        io,
+        vedeTutto,
+        membriDi,
+        senzaOrizzonte,
+      }),
+    [lavori, compiti, tickets, gruppi, io, vedeTutto, membriDi, senzaOrizzonte],
   );
   // ▶ CHI STA LAVORANDO ADESSO (10/12/2026, task F2): i timer accesi sugli
   // step riempiono `stepInCorso` delle card progetto. È un passaggio a
@@ -111,11 +124,23 @@ export function Bacheca({
         tipi: filtri.tipi,
         priorita: filtri.priorita,
         testo,
-        tuttiIFatti: filtri.tuttiIFatti,
+        // nel Calendario le cose passate già fatte restano nel loro giorno
+        // (barrate): il limite delle due settimane vale per la colonna
+        tuttiIFatti: filtri.tuttiIFatti || senzaOrizzonte,
         corsie: false, // è un modo di guardare, non un filtro
         mesi: false, // idem
+        calendario: false, // idem
       }),
-    [conInCorso, testo, persona, cliente, filtri.tipi, filtri.priorita, filtri.tuttiIFatti],
+    [
+      conInCorso,
+      testo,
+      persona,
+      cliente,
+      filtri.tipi,
+      filtri.priorita,
+      filtri.tuttiIFatti,
+      senzaOrizzonte,
+    ],
   );
   // (10/12/2026) Le colonne e le corsie mostrano 10 card alla volta e
   // ricordano quante ne hai aperte con «Mostra altre». Quando cambiano i
@@ -221,6 +246,15 @@ export function Bacheca({
 
       {filtri.mesi ? (
         <RoadmapDellaBacheca key={impronta} card={viste} />
+      ) : filtri.calendario ? (
+        // niente `key={impronta}`: cambiando i filtri il mese che stai
+        // guardando resta quello
+        <CalendarioDellaBacheca
+          card={viste}
+          lavori={lavori}
+          persona={persona}
+          onApri={apri}
+        />
       ) : filtri.corsie ? (
         <CorsieDellaBacheca
           key={impronta}

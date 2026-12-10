@@ -144,7 +144,9 @@ export function FiltriDellaBacheca({
 
       {/* COME SI GUARDA (10/12/2026, task D3): era la sola casella
           «Raggruppa per cliente»; ora tre modi, uno alla volta. «Per mese»
-          è la roadmap dei progetti del Report con gli stessi filtri. */}
+          è la roadmap dei progetti del Report con gli stessi filtri.
+          (10/12/2026) In più «Calendario»: tutte le card sui giorni della
+          loro data, a mese o a settimana. */}
       <div
         role="group"
         aria-label="Vista"
@@ -152,9 +154,25 @@ export function FiltriDellaBacheca({
       >
         {(
           [
-            ["colonne", "Colonne", !filtri.corsie && !filtri.mesi, { corsie: false, mesi: false }],
-            ["corsie", "Per cliente", filtri.corsie && !filtri.mesi, { corsie: true, mesi: false }],
-            ["mesi", "Per mese", filtri.mesi, { corsie: false, mesi: true }],
+            [
+              "colonne",
+              "Colonne",
+              !filtri.corsie && !filtri.mesi && !filtri.calendario,
+              { corsie: false, mesi: false, calendario: false },
+            ],
+            [
+              "corsie",
+              "Per cliente",
+              filtri.corsie && !filtri.mesi && !filtri.calendario,
+              { corsie: true, mesi: false, calendario: false },
+            ],
+            ["mesi", "Per mese", filtri.mesi, { corsie: false, mesi: true, calendario: false }],
+            [
+              "calendario",
+              "Calendario",
+              filtri.calendario && !filtri.mesi,
+              { corsie: false, mesi: false, calendario: true },
+            ],
           ] as const
         ).map(([chiave, nome, attiva, patch]) => (
           <button
@@ -181,6 +199,7 @@ export function FiltriDellaBacheca({
               ...FILTRI_VUOTI,
               corsie: filtri.corsie,
               mesi: filtri.mesi,
+              calendario: filtri.calendario,
               // il cliente fisso della scheda non si azzera
               cliente: nascondiCliente ? filtri.cliente : "",
             })
